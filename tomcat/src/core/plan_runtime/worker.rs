@@ -146,6 +146,75 @@ fn choose(
     }
     Ok((name, todos))
 }
+impl PlanRuntime {
+    /// Side-effect-free admission for new Worker arguments. Check the entire batch before
+    /// creating any checkout. Git, permissions, slots and name leases are checked at launch.
+    pub fn validate_worker_dispatch(&self, role: SubagentType, args: &Value) -> Result<(), String> {
+        if role != SubagentType::User {
+            return Err("only the main Agent dispatches Workers".into());
+        }
+        if self.mode() == crate::core::session::AgentMode::Plan {
+            return Err("PLAN mode is read-only: use Explorer rather than Worker".into());
+        }
+        let items = args["tasks"]
+            .as_array()
+            .filter(|v| !v.is_empty())
+            .ok_or("tasks must be a non-empty array")?;
+        if items.len() > crate::core::agent_registry::MAX_CHILDREN_PER_AGENT as usize {
+            return Err("too many dispatch tasks".into());
+        }
+        if args
+            .get("run_in_background")
+            .is_some_and(|v| !v.is_boolean())
+        {
+            return Err("run_in_background must be boolean".into());
+        }
+        let groups = groups(
+            self.executing_plan_id()
+                .and_then(|_| self.active_plan_path())
+                .as_deref(),
+        )?;
+        let active = self.workers.active.lock();
+        let mut names = std::collections::HashSet::new();
+        for item in items {
+            if item["type"] != "worker" {
+                return Err(
+                    "use separate batches for Explorer investigations and Worker jobs".into(),
+                );
+            }
+            if item.get("id").is_some() {
+                return Err(
+                    "dispatch_agent creates new children; omit id or use resume_agent".into(),
+                );
+            }
+            for field in ["repo", "name"] {
+                if !item[field].is_null() && !item[field].is_string() {
+                    return Err(format!("Worker {field} must be a string or null"));
+                }
+            }
+            for field in ["description", "prompt"] {
+                if item[field].as_str().is_none_or(|s| s.trim().is_empty()) {
+                    return Err(format!("Worker needs non-empty {field}"));
+                }
+            }
+            let d = item["description"].as_str().unwrap().trim();
+            if d.chars().any(char::is_control) || d.chars().count() > 120 {
+                return Err("invalid Worker description".into());
+            }
+            if let Some(name) = item["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                choose(Some(name), &groups, &active)?;
+                if !names.insert(name.to_lowercase()) {
+                    return Err(format!("duplicate Worker name in batch: {name}"));
+                }
+            }
+        }
+        Ok(())
+    }
+}
 impl Workers {
     pub(crate) fn bind(&self, deps: ProdReviewerDeps) {
         let _ = self.deps.set(deps);

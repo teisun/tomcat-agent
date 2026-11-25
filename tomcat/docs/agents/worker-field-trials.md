@@ -11,14 +11,15 @@
 
 每次用独立克隆、独立父会话。按用户最新授权，由 Agent 在隔离 VS Code 中安装和操作，使用独立 HOME、用户配置和扩展目录；不安装到日常环境、不重启用户共享服务。下文剧本的「用户」操作由试验驱动执行，不替产品跳过提问或审批。记录开发构建的 CLI 与扩展版本、提交 SHA、`tomcat.path`、实际模型标识和推理强度。基线主 Agent 和 Worker 都使用 nickmjiang GPT‑6.2 Sol。若用 Astra 诊断，单列结果，不替换 Sol 基线。
 
-安装并确认版本后，从 `tomcat/` 运行探针。先在独立终端导出 `NICKMJIANG_API_KEY`（不要把值写进任务卡），给本轮指定一个**尚不存在的绝对目录**：
+从 `tomcat-vscode-ext/` 运行 `npm run compile`、`npm exec -- tsc -p e2e-harness/tsconfig.json`，再运行 `npm run trial:workers -- /absolute/spec.json`。spec 包含 `cli, cliSha, vsix, vsixSha`、`repos: [{source, base, arm}]`、`journey: {steps, answers?, forbidWorkers?}`；可用 `frozenPlan: {file, sha}` 导入未绑定计划。每次新建私有 HOME、克隆、扩展与用户数据目录，两个 SHA 都校验；空 steps 只验证真实安装，不读取密钥。动作见 `tomcat-vscode-ext/src/test/workerTrial.ts`。记录的 actions 是用户操作，不是测试命令重叠或报告送达的替代证据。
+
+安装并确认版本后，用同一 revision 构建并固定探针测试二进制。运行器仅将项目 `tomcat/.env` 的指定键传入该测试进程，不导出到当前 shell。模型配置用已核对的 Sol Responses 路由；输出目录应是**尚不存在的绝对路径**：
 
 ```sh
-TOMCAT_TEST_EXPORTED_ENV_ONLY=1 TOMCAT_WORKER_PROBE_ARTIFACTS="$PWD/target/probe-sol-01" \
-  cargo test --test worker_real_llm_probe_tests worker_decision_probes -- --ignored --exact
+node scripts/run-worker-probes.mjs "$PROBE_BIN" "$NEW_OUTPUT" "$TRIAL_MODELS_TOML"
 ```
 
-基线的推理强度为 `high`。`baseline.json` 记录配置，`P1-1.json` 等文件分别记录决定与中止证据。不达标时可设置 `TOMCAT_WORKER_PROBE_CASE=1` 至 `5` 只复跑对应题；Astra 诊断另设目录并指定 `TOMCAT_WORKER_PROBE_MODEL=nickmjiang/gpt-6.2-astra`。
+基线的推理强度为 `high`。`baseline.json` 记录配置，`P1-1.json` 等文件分别记录决定与中止证据。不达标时可在脚本命令末尾加 `1` 至 `5` 只复跑对应题；Astra 诊断另设目录并指定 `TOMCAT_WORKER_PROBE_MODEL=nickmjiang/gpt-6.2-astra`。
 
 ## 已选题目（1A、2A、3A、4A）
 

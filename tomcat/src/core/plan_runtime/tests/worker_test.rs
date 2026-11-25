@@ -209,6 +209,22 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         .unwrap_err()
         .contains("resume_agent"));
     task.as_object_mut().unwrap().remove("id");
+    let admission = |items: Vec<Value>| {
+        rt.validate_worker_dispatch(
+            crate::core::agent_loop::SubagentType::User,
+            &json!({"tasks":items}),
+        )
+    };
+    assert!(admission(vec![task.clone()]).is_ok());
+    let mut stale = task.clone();
+    stale["id"] = Value::Null;
+    assert!(admission(vec![task.clone(), stale])
+        .unwrap_err()
+        .contains("resume_agent"));
+    assert!(admission(vec![task.clone(), task.clone()])
+        .unwrap_err()
+        .contains("duplicate"));
+    assert!(git(repo, &["branch", "--list", "tomcat/worker-*"]).is_empty());
     let env_dir = repo.join(".agents");
     std::fs::create_dir_all(&env_dir).unwrap();
     let env_file = env_dir.join("worker.env");

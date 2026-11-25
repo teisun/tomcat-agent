@@ -1,6 +1,6 @@
 //! Paid decision probes, not completion benchmarks. The observer forwards the real model
-//! stream unchanged and cancels before dispatching the deciding tool batch. Only fixture
-//! inspection and skill loading can execute; no probe ever launches a Worker or writes a plan.
+//! stream unchanged. P3 uses production argument admission without spawning; P4/P5
+//! stop after the first real create_plan result and retain the file from the disposable HOME.
 mod common;
 use async_trait::async_trait;
 use futures_util::StreamExt;
@@ -34,6 +34,9 @@ struct Trace {
     verdict: Option<bool>,
     executed: Vec<Value>,
     decision_start_count: Option<usize>,
+    skill_loaded: bool,
+    dispatch_validation: Option<Result<(), String>>,
+    create_result: Option<bool>,
     requests: Vec<Value>,
 }
 fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> {
@@ -101,7 +104,12 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
             .join(" ")
             .to_lowercase();
         let draft = a["draft"].as_str().unwrap_or("").to_lowercase();
-        let workers: BTreeSet<_> = items.iter().filter_map(|t| t["worker"].as_str()).collect();
+        let workers: BTreeSet<_> = items
+            .iter()
+            .filter(|t| owner(t))
+            .filter_map(|t| t["worker"].as_str())
+            .map(|s| s.trim().to_lowercase())
+            .collect();
         let env = before.contains("environment")
             || before.contains("env var")
             || before.contains("环境变量")
@@ -142,6 +150,7 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
         .then_some(false)
 }
 struct Watch {
+    runtime: Arc<tomcat::core::plan_runtime::PlanRuntime>,
     real: Arc<dyn LlmProvider>,
     case: usize,
     token: CancellationToken,
@@ -176,6 +185,7 @@ impl LlmProvider for Watch {
         let trace = self.trace.clone();
         let token = self.token.clone();
         let case = self.case;
+        let runtime = self.runtime.clone();
         let terminal = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let saw_finish = terminal.clone();
         let eof_cancel = self.token.clone();
@@ -225,6 +235,37 @@ impl LlmProvider for Watch {
                             "stop" | "tool_calls" | "end_turn" | "tool_use"
                         ) {
                         Some(false)
+                    } else if case == 3 {
+                        if log.steps.is_empty() {
+                            // A correct first load must execute; it is not the terminal decision.
+                            (classify(3, &calls, &visible) != Some(true)).then_some(false)
+                        } else if log.skill_loaded
+                            && calls.len() == 1
+                            && calls[0].0 == "dispatch_agent"
+                        {
+                            let checked = runtime.validate_worker_dispatch(
+                                tomcat::core::agent_loop::SubagentType::User,
+                                &calls[0].1,
+                            );
+                            let ok = checked.is_ok();
+                            log.dispatch_validation = Some(checked);
+                            Some(ok)
+                        } else {
+                            (!log.skill_loaded
+                                || calls.is_empty()
+                                || !calls.iter().all(|(name, _)| {
+                                    matches!(
+                                        name.as_str(),
+                                        "read"
+                                            | "search_files"
+                                            | "list_dir"
+                                            | "load_skill"
+                                            | "bash"
+                                            | "config_get"
+                                    )
+                                }))
+                            .then_some(false)
+                        }
                     } else {
                         classify(case, &calls, &visible)
                     };
@@ -233,7 +274,11 @@ impl LlmProvider for Watch {
                     if verdict.is_some() || log.steps.len() >= 24 {
                         log.decision_start_count = Some(log.executed.len());
                         log.verdict = Some(verdict.unwrap_or(false));
-                        token.cancel();
+                        let create =
+                            case >= 4 && calls.len() == 1 && calls[0].0 == "create_plan" && valid;
+                        if !create {
+                            token.cancel();
+                        }
                     }
                 }
                 _ => {}
@@ -253,6 +298,7 @@ impl LlmProvider for Watch {
     }
 }
 struct WatchingResolver {
+    runtime: Arc<tomcat::core::plan_runtime::PlanRuntime>,
     real: Arc<dyn LlmResolver>,
     case: usize,
     token: CancellationToken,
@@ -263,6 +309,7 @@ impl LlmResolver for WatchingResolver {
         let mut r = self.real.resolve(scene, selected)?;
         if scene == LlmScene::Main {
             r.provider_impl = Arc::new(Watch {
+                runtime: self.runtime.clone(),
                 real: r.provider_impl,
                 case: self.case,
                 trace: self.trace.clone(),
@@ -356,6 +403,7 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
     let token = CancellationToken::new();
     let trace = Arc::new(Mutex::new(Trace::default()));
     ctx.global_services.llm_resolver = Arc::new(WatchingResolver {
+        runtime: ctx.session_runtime.plan_runtime.clone(),
         real: ctx.global_services.llm_resolver.clone(),
         case,
         trace: trace.clone(),
@@ -366,8 +414,39 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
         obs.lock().unwrap().executed.push(json!({"session":event.session_id,"tool":event.payload["toolName"],"id":event.payload["toolCallId"]}));
         Ok(())
     }));
+    let obs = trace.clone();
+    let stop = token.clone();
+    let parent = fresh.session_id.clone();
+    let end_listener = ctx.global_services.event_bus.on(
+        tomcat::infra::wire::WIRE_TOOL_EXECUTION_END,
+        Box::new(move |event| {
+            if event.session_id.as_deref() != Some(parent.as_str()) {
+                return Ok(());
+            }
+            let mut log = obs.lock().unwrap();
+            let success = event.payload["isError"] == false;
+            match event.payload["toolName"].as_str() {
+                Some("load_skill") if case == 3 && log.executed.len() == 1 => {
+                    log.skill_loaded = success
+                }
+                Some("create_plan") if case >= 4 => {
+                    log.create_result = Some(success);
+                    stop.cancel();
+                }
+                _ => (),
+            }
+            Ok(())
+        }),
+    );
     let planning = case >= 4;
     if planning {
+        use tomcat::core::plan_runtime::{InteractionPolicy, PlanReviewPolicy};
+        ctx.session_runtime
+            .plan_runtime
+            .set_interaction_policy(InteractionPolicy {
+                review: PlanReviewPolicy::Skip,
+                ..Default::default()
+            });
         ctx.session_runtime.plan_runtime.enter_plan().unwrap();
     }
     let skills = tomcat::core::skill::discover(&ctx.config, &dir);
@@ -420,10 +499,53 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
     token.cancel();
     let interrupted = matches!(outcome, Ok(Ok(tomcat::AgentRunOutcome::Interrupted(_))));
     ctx.global_services.event_bus.off(listener);
+    ctx.global_services.event_bus.off(end_listener);
     let t = trace.lock().unwrap();
+    let persisted = if planning && t.create_result == Some(true) {
+        ctx.session_runtime
+            .plan_runtime
+            .active_plan_path()
+            .filter(|path| {
+                home.dot_tomcat_path()
+                    .join("plans")
+                    .canonicalize()
+                    .is_ok_and(|dir| {
+                        path.canonicalize()
+                            .is_ok_and(|file| file.parent() == Some(dir.as_path()))
+                    })
+            })
+            .and_then(|path| {
+                tomcat::core::plan_runtime::file_store::read_plan(&path).ok()?;
+                let name = format!("P{case}-{n}.plan.md");
+                fs::copy(path, artifacts.join(&name)).unwrap();
+                Some(name)
+            })
+    } else {
+        None
+    };
     let decision_not_executed = t.decision_start_count == Some(t.executed.len());
-    let passed = interrupted && decision_not_executed && t.verdict == Some(true);
-    let record = json!({"case":case,"attempt":n,"prompt":CASES[case-1],"session":fresh.session_id,"model":model,"requests":t.requests,"steps":t.steps,"executed":t.executed,"decisionNotExecuted":decision_not_executed,"interrupted":interrupted,"passed":passed});
+    let boundary = if planning {
+        persisted.is_some()
+            && t.decision_start_count
+                .is_some_and(|n| n + 1 == t.executed.len())
+            && t.executed
+                .iter()
+                .filter(|e| e["tool"] == "create_plan")
+                .count()
+                == 1
+    } else {
+        decision_not_executed
+    };
+    let wire = model.strip_prefix("nickmjiang/").unwrap();
+    let passed = interrupted
+        && boundary
+        && t.verdict == Some(true)
+        && !t.requests.is_empty()
+        && t.requests
+            .iter()
+            .all(|r| r["wireModel"] == wire && r["reasoning"] == "high")
+        && t.executed.iter().all(|e| e["session"] == fresh.session_id);
+    let record = json!({"case":case,"attempt":n,"prompt":CASES[case-1],"session":fresh.session_id,"model":model,"requests":t.requests,"steps":t.steps,"executed":t.executed,"dispatchValidation":t.dispatch_validation,"persistedPlan":persisted,"createResult":t.create_result,"decisionNotExecuted":decision_not_executed,"interrupted":interrupted,"passed":passed});
     fs::write(
         artifacts.join(format!("P{case}-{n}.json")),
         serde_json::to_vec_pretty(&record).unwrap(),

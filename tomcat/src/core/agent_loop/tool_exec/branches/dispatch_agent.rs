@@ -19,26 +19,8 @@ pub(in super::super) async fn handle_dispatch_agent(
         .as_array()
         .is_some_and(|items| items.iter().any(|v| v["type"] == "worker"))
     {
-        if ctx.subagent_type != crate::core::agent_loop::SubagentType::User {
-            return Err("only the main Agent dispatches Workers".into());
-        }
-        if runtime.mode() == crate::core::session::AgentMode::Plan {
-            return Err("PLAN mode is read-only: use Explorer rather than Worker".into());
-        }
+        runtime.validate_worker_dispatch(ctx.subagent_type, args)?;
         let items = args["tasks"].as_array().expect("validated array");
-        if args
-            .get("run_in_background")
-            .is_some_and(|v| !v.is_boolean())
-        {
-            return Err("run_in_background must be boolean".into());
-        }
-        // Don't start half of a malformed mixed-role request, then ask the caller to retry it.
-        if items.iter().any(|item| item["type"] != "worker") {
-            return Err("use separate batches for Explorer investigations and Worker jobs".into());
-        }
-        if items.len() > crate::core::agent_registry::MAX_CHILDREN_PER_AGENT as usize {
-            return Err("too many dispatch tasks".into());
-        }
         let mut results = Vec::new();
         for (index, item) in items.iter().enumerate() {
             let result = runtime

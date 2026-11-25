@@ -289,7 +289,8 @@
     "accept:image": "tsx scripts/run-vscode-image-acceptance.ts",
     "accept:connectors": "tsx scripts/run-vscode-connectors-acceptance.ts",
     "package:vsix": "tsx scripts/package-vsix.ts",
-    "verify:vsix": "tsx scripts/run-vscode-verify-vsix.ts"
+    "verify:vsix": "tsx scripts/run-vscode-verify-vsix.ts",
+    "trial:workers": "tsx scripts/run-vscode-worker-trial.ts"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
