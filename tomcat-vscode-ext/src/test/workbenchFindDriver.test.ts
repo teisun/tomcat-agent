@@ -14,6 +14,14 @@ describe("read-only frame discovery", () => {
     expect(send.mock.calls.every(([method]) => method === "Runtime.evaluate")).toBe(true);
     expect(send.mock.calls[0][1].expression).not.toContain(".click(");
   });
+  it("only attaches the trial to a visible chat frame, even if a hidden copy has matching assets", async () => {
+    const send = async (_method: string, params: Record<string, unknown>) => {
+      const document = {visibilityState: params.contextId === 1 ? 'hidden' : 'visible', scripts: [{src:'chat.js'}], querySelector: () => ({})};
+      return {result:{value:Function('document', `return ${params.expression}`)(document)}};
+    };
+    expect(await probeRenderedContext({send},1,'.tc-shell',true)).toBeNull();
+    expect(await probeRenderedContext({send},2,'.tc-shell',true)).toEqual({assets:['chat.js']});
+  });
   it("does not swallow or retry unrelated protocol failures", async () => {
     const error = new Error("CDP -32000: permission denied");
     const send = vi.fn().mockRejectedValue(error);

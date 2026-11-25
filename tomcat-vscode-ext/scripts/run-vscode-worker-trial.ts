@@ -73,7 +73,7 @@ async function main() {
   const baseEnv={...scopeEnv,TOMCAT_VSCODE_TEST_DEFAULT_CWD:cwd,TOMCAT_VSCODE_TEST_SUPPRESS_EXIT_PROMPT:'1'};
   await seedChatUserSettings(profile);const settings=sub('profile','User','settings.json');
   await fs.writeFile(settings,JSON.stringify({...JSON.parse(await fs.readFile(settings,'utf8')),'tomcat.path':cli,'tomcat.plan.buildModel':model,
-    'telemetry.telemetryLevel':'off','extensions.autoUpdate':false,'extensions.autoCheckUpdates':false,'update.mode':'none','security.workspace.trust.enabled':false}));
+    'window.dialogStyle':'custom','telemetry.telemetryLevel':'off','extensions.autoUpdate':false,'extensions.autoCheckUpdates':false,'update.mode':'none','security.workspace.trust.enabled':false}));
   const write=(name:string,body:string)=>fs.writeFile(sub('.tomcat',name),body,{mode:0o600,flag:'wx'});
   await write('mcp.json','{"mcpServers":{}}');
   await write('tomcat.config.toml',`[llm]\ndefault_model = "${model}"\ntitle_model = "${model}"\n[llm.thinking]\nenabled = true\nlevel = "high"\n[context]\ncompaction_model = "${model}"\n[subagents.worker]\nmodel = "${model}"\n[workspace]\nworkspace_roots = ${JSON.stringify(repos)}\n`);
@@ -84,9 +84,18 @@ async function main() {
   command(resolveVsCodeCli(),[...flags,'--install-extension',vsix],cwd,baseEnv);
   const installed=command(resolveVsCodeCli(),[...flags,'--list-extensions','--show-versions'],cwd,baseEnv);
   assert.match(installed,/tomcat-agent\.tomcat-vscode-ext@/);
-  const metadata={home,out,cli,cliSha:spec.cliSha,vsixSha:spec.vsixSha,version:command(cli,['--version'],cwd,baseEnv),installed,extensions,repos,baselines:spec.repos.map(r=>r.base),model,plan,journey:spec.journey};
+  const port=await reserveLoopbackPort();
+  const metadata={home,out,cdpPort:port,cli,cliSha:spec.cliSha,vsixSha:spec.vsixSha,version:command(cli,['--version'],cwd,baseEnv),installed,extensions,repos,baselines:spec.repos.map(r=>r.base),model,plan,journey:spec.journey};
   const manifest=path.join(out,'run.json');await fs.writeFile(manifest,JSON.stringify(metadata,null,2));
-  const port=await reserveLoopbackPort();const bin=resolveVsCodeExecutable();const tests=path.join(ext,'out','test','workerTrial.js');await fs.access(tests);
+  const bin=resolveVsCodeExecutable();const tests=path.join(ext,'out','test','workerTrial.js');await fs.access(tests);
+  // --extensionTestsPath suppresses real VS Code permission dialogs. Load only
+  // the observer as a development extension; Tomcat remains the installed VSIX.
+  // Its entry point is ours, never a module named by the spec or the test repo.
+  const observer=sub('trial-observer');
+  await fs.mkdir(observer);
+  await fs.writeFile(path.join(observer,'package.json'),JSON.stringify({name:'trial-observer',publisher:'tomcat',version:'0.0.1',engines:{vscode:'^1.106.0'},main:'./entry.cjs',activationEvents:['onStartupFinished']}));
+  const receipt=path.join(out,'observer-exit.json');
+  await fs.writeFile(path.join(observer,'entry.cjs'),`const fs=require('node:fs/promises');\nexports.activate=()=>{void fs.writeFile(${JSON.stringify(path.join(out,'observer-started'))},'started').then(()=>require(${JSON.stringify(tests)}).run()).then(()=>finish(true),()=>finish(false));};\nasync function finish(ok){const file=${JSON.stringify(receipt)};await fs.writeFile(file+'.tmp',JSON.stringify({ok}));await fs.rename(file+'.tmp',file);}`);
   const file=path.join(assets,'.env');let created=false,attempted=false,cancelled=false;
   const serve=(verb:string)=>JSON.parse(command(cli,['serve',verb],cwd,baseEnv));
   const status=serve('status');assert.equal(status.running,false);assert.ok(String(status.endpoint).includes(home+'/') || String(status.endpoint).includes(home.replace(/^\/private\//,'/')+'/'));
@@ -98,13 +107,23 @@ async function main() {
       const fd=await fs.open(file,'wx',0o600);created=true;try{await fd.writeFile(`NICKMJIANG_API_KEY=${key}\n`);assert.equal((await fd.stat()).mode&0o777,0o600);}finally{await fd.close();}
     }
     ctrl.signal.throwIfAborted();attempted=true;const up=serve('start');assert.equal(up.endpoint,status.endpoint);assert.ok(up.running && up.instanceId);
-    const args=[cwd,...flags,'--new-window','--locale=en','--disable-updates','--skip-welcome','--skip-release-notes','--disable-workspace-trust','--password-store=basic','--use-inmemory-secretstorage',`--remote-debugging-port=${port}`,`--extensionDevelopmentPath=${path.join(ext,'e2e-harness')}`,`--extensionTestsPath=${tests}`];
+    const args=[cwd,...flags,'--new-window','--locale=en','--disable-updates','--skip-welcome','--skip-release-notes','--disable-workspace-trust','--password-store=basic','--use-inmemory-secretstorage',`--remote-debugging-port=${port}`,`--extensionDevelopmentPath=${observer}`];
     const sig=AbortSignal.any([ctrl.signal,AbortSignal.timeout(3*60*60*1000)]);
     const child=spawn(bin,args,{env:{...baseEnv,TOMCAT_WORKER_TRIAL_MANIFEST:manifest,TOMCAT_E2E_CDP_PORT:String(port)},cwd,stdio:'ignore'});
     let force:NodeJS.Timeout|undefined;
     const stop=()=>{child.kill('SIGTERM');force=setTimeout(()=>child.kill('SIGKILL'),5000);};sig.addEventListener('abort',stop,{once:true});if(sig.aborted)stop();
-    try {const code=await new Promise<number|null>((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});assert.equal(code,0,'VS Code journey failed; inspect evidence');sig.throwIfAborted();}
-    finally{clearTimeout(force);sig.removeEventListener('abort',stop);}
+    const exited=new Promise<void>((resolve,reject)=>{child.once('error',reject);child.once('exit',()=>resolve());});
+    const observerDeadline=Date.now()+90_000;
+    try {
+      for (;;) {
+        sig.throwIfAborted();
+        const result=await fs.readFile(receipt,'utf8').catch((err:NodeJS.ErrnoException)=>{if(err.code!=='ENOENT')throw err;return '';});
+        if(result){assert.equal(JSON.parse(result).ok,true,'VS Code journey failed; inspect evidence');break;}
+        assert.ok(child.exitCode===null && child.signalCode===null,'Trial window exited without a result');
+        if(Date.now()>observerDeadline)await fs.access(path.join(out,'observer-started'));
+        await new Promise<void>(resolve=>setTimeout(resolve,1000));
+      }
+    } finally {if(child.exitCode===null && child.signalCode===null && !child.killed)stop();await exited.finally(()=>{clearTimeout(force);sig.removeEventListener('abort',stop);});}
     await fs.access(path.join(out,'journey-complete.json'));
   } finally {
     try{if(attempted){const current=serve('status');assert.equal(current.endpoint,status.endpoint);if(current.running)serve('stop');assert.equal(serve('status').running,false);}}

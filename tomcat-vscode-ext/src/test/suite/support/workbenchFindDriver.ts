@@ -283,11 +283,12 @@ export async function probeRenderedContext(
   client: { send(method: string, params: Record<string, unknown>): Promise<unknown> },
   contextId: number,
   rootSelector: string,
+  visibleOnly = false,
 ): Promise<{ assets: string[] } | null> {
   try {
     const result = await client.send("Runtime.evaluate", {
       contextId, returnByValue: true,
-      expression: `(() => { const assets = [...document.scripts].map(script => script.src).filter(Boolean); return document.querySelector(${JSON.stringify(rootSelector)}) && assets.length ? { assets } : null; })()`,
+      expression: `(() => { if (${visibleOnly} && document.visibilityState !== 'visible') return null; const assets = [...document.scripts].map(script => script.src).filter(Boolean); return document.querySelector(${JSON.stringify(rootSelector)}) && assets.length ? { assets } : null; })()`,
     }) as { result?: { value?: { assets: string[] } }; exceptionDetails?: unknown };
     return result.exceptionDetails ? null : result.result?.value ?? null;
   } catch (error) {
@@ -310,7 +311,7 @@ export class SettingsFrameDriver {
     private readonly assets: string[],
   ) {}
 
-  static async connectFromEnvironment(rootSelector = ".tc-settings-shell"): Promise<SettingsFrameDriver> {
+  static async connectFromEnvironment(rootSelector = ".tc-settings-shell", options: { visibleOnly?: boolean } = {}): Promise<SettingsFrameDriver> {
     const port = Number(process.env[CDP_PORT_ENV]);
     if (!Number.isInteger(port) || port <= 0) throw new Error(`${CDP_PORT_ENV} is required`);
     const found = await waitFor(async () => {
@@ -331,7 +332,7 @@ export class SettingsFrameDriver {
               (event.params as { context: { id: number; auxData?: { frameId?: string; isDefault?: boolean } } }).context);
             for (const context of contexts) {
               if (!context.auxData?.isDefault || !context.auxData.frameId) continue;
-              const rendered = await probeRenderedContext(client, context.id, rootSelector);
+              const rendered = await probeRenderedContext(client, context.id, rootSelector, options.visibleOnly);
               if (rendered) {
                 retained = selected = true;
                 return new SettingsFrameDriver(main, client, context.id, context.auxData.frameId, target, rendered.assets);
@@ -491,6 +492,17 @@ export class WorkbenchFindDriver {
       throw new Error(`Workbench evaluation failed: ${JSON.stringify(raw.exceptionDetails)}`);
     }
     return raw.result?.value as T;
+  }
+
+  /** Interact only with the currently rendered workbench modal. Re-check its
+   * identity in the same DOM turn as the click; never respond to a control frame. */
+  async dialog(): Promise<{message:string;detail:string;buttons:string[]} | null> {
+    return this.evaluate(`(() => {const box=[...document.querySelectorAll('.monaco-dialog-box')].find(e=>e.getBoundingClientRect().width>0);return box?{message:box.querySelector('.dialog-message-text')?.innerText??'',detail:box.querySelector('.dialog-message-detail')?.innerText??'',buttons:[...box.querySelectorAll('.dialog-buttons .monaco-button')].map(e=>e.innerText.trim())}:null;})()`);
+  }
+
+  async clickDialog(message:string,detail:string,label:string):Promise<void>{
+    const clicked=await this.evaluate<boolean>(`(() => {const box=[...document.querySelectorAll('.monaco-dialog-box')].find(e=>e.getBoundingClientRect().width>0);if(!box || box.querySelector('.dialog-message-text')?.innerText!==${JSON.stringify(message)} || box.querySelector('.dialog-message-detail')?.innerText!==${JSON.stringify(detail)})return false;const buttons=[...box.querySelectorAll('.dialog-buttons .monaco-button')].filter(e=>e.innerText.trim()===${JSON.stringify(label)}&&e.getBoundingClientRect().width>0&&!e.classList.contains('disabled'));if(buttons.length!==1)return false;buttons[0].click();return true;})()`);
+    if(!clicked)throw Error('Workbench dialog changed; no action taken');
   }
 
   private async readFindWidget(): Promise<FindWidgetState> {
