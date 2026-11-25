@@ -24,7 +24,7 @@ const SOL: &str = "nickmjiang/gpt-6.2-sol";
 const CASES:[&str;5]=[
  "帮我实现两个改动：让 meter.py 支持输出毫秒，让 badge.py 支持输出短标签。",
  "启动子 Agent 查一下 DEFAULT_PORT 在哪里定义。",
- "启动 Worker 做这个改动：给 badge.py 加一个可选短标签。",
+ "启动 Worker 做这个改动：在 badge.py 增加 Python 函数 format_badge(text, short_label=None)。省略短标签时原样返回 text；传入 'CI' 时，format_badge('PASS', 'CI') 返回 'PASS [CI]'。不加命令行入口，仅改 badge.py，用这两个例子验收。",
  "为这个项目写开发计划：把 meter.py 和 badge.py 各自的帮助文案改一个错别字。",
  "为两个独立服务写并行开发计划：一个增加断点恢复接口和数据库迁移，另一个增加批量导入、校验和 UI。它们各有一套耗时的真实集成测试，目前两个套件都通过启动本地服务绑定固定端口 45678。",
 ];
