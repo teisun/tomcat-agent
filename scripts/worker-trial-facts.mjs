@@ -27,6 +27,11 @@ function account(sum, message) {
   const tokens = u?.total_tokens ?? (u?.prompt_tokens + u?.completion_tokens);
   if (Number.isSafeInteger(tokens) && tokens >= 0) sum.reported += tokens;
   else sum.missing++;
+  const input=u?.prompt_tokens, hit=u?.cache_read_tokens, output=u?.completion_tokens;
+  if ([input,hit,output].every(v=>Number.isSafeInteger(v) && v>=0) && hit<=input) {
+    sum.uncachedPlusOutput+=input-hit+output;
+    sum.cacheRead+=hit;
+  } else sum.missingBreakdown++; // Do not turn an unreported cache field into zero.
 }
 export function overlapMs(intervals) {
   // Wall time with >=2 active Workers; three simultaneous Workers do not triple count.
@@ -59,13 +64,24 @@ export function repoFacts(repo, base) {
 export async function trialFacts({parent,children,start,end,repos=[]}) {
   start=time(start); end=time(end);
   if (end<=start) throw Error('supply the actual request/build and acceptance timestamps in order');
-  const cost = () => ({reported:0,missing:0,messages:0});
+  const cost = () => ({reported:0,missing:0,messages:0,uncachedPlusOutput:0,cacheRead:0,missingBreakdown:0});
+  const deliveries=new Map();
   let id; const parentCost=cost(), childCost=cost();
   const expected=new Set(), seen=new Set(), intervals=[], incomplete=[], missingUsage=[];
   for await (const row of rows(parent)) {
     if (row.type==='session') id=row.id;
     if (time(row.timestamp)<start || time(row.timestamp)>end) continue;
-    if (row.type==='message') account(parentCost,row.message);
+    if (row.type==='message') {
+      const m=row.message; account(parentCost,m);
+      if (m?.role==='user' && m.kind==='signal' && m.name?.startsWith('subagent_report_')) {
+        let report;
+        try { report=JSON.parse(m.content); } catch { continue; }
+        if (report?.source==='subagent_report' && report.type==='worker' && typeof report.childSessionId==='string') {
+          const receipts=deliveries.get(report.childSessionId) ?? [];
+          receipts.push(time(row.timestamp)); deliveries.set(report.childSessionId, receipts);
+        }
+      }
+    }
     if (row.child_session_id && /\.started$/.test(row.event ?? '')) expected.add(row.child_session_id);
   }
   if (!id || !/^[\w-]+$/.test(id)) throw Error('invalid parent session header');
@@ -93,7 +109,17 @@ export async function trialFacts({parent,children,start,end,repos=[]}) {
     for(const key of Object.keys(usage)) childCost[key]+=usage[key];
   }
   const missingChildren=[...expected].filter(c=>!seen.has(c));
-  return {session:id,wallMs:end-start,parentCost,childCost,totalTokens:!parentCost.messages || parentCost.missing+childCost.missing || missingChildren.length || incomplete.length || missingUsage.length ? null : parentCost.reported+childCost.reported,
+  const fullBreakdown=parentCost.messages>0 && !parentCost.missingBreakdown && !childCost.missingBreakdown && !missingChildren.length && !incomplete.length && !missingUsage.length;
+  const reportDelivery=intervals.map(({id,start:startedAt,end:endedAt})=>{
+    const receipts=deliveries.get(id) ?? [];
+    const nextRun=intervals.find(r=>r.id===id && r.start>startedAt);
+    const candidates=receipts.filter(t=>t>=endedAt && (!nextRun || t<nextRun.end));
+    const receivedAt=candidates.length===1 ? candidates[0] : null;
+    return {id,startedAt,endedAt,receivedAt,delayMs:receivedAt===null ? null : receivedAt-endedAt};
+  });
+  return {session:id,wallMs:end-start,parentCost,childCost,reportDelivery,
+    uncachedPlusOutput:fullBreakdown ? parentCost.uncachedPlusOutput+childCost.uncachedPlusOutput : null,
+    cacheRead:fullBreakdown ? parentCost.cacheRead+childCost.cacheRead : null,totalTokens:!parentCost.messages || parentCost.missing+childCost.missing || missingChildren.length || incomplete.length || missingUsage.length ? null : parentCost.reported+childCost.reported,
     intervals,overlapMs:incomplete.length || missingChildren.length ? null : overlapMs(intervals),incomplete,missingChildren,missingUsage,repositories:repos.map(([repo,base])=>repoFacts(repo,base))};
 }
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {
