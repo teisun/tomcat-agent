@@ -437,7 +437,7 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "dispatch_agent",
         label: "Dispatch Agent",
-        description: "Read-only Explorers: multiple unknown subsystems, independent questions, large raw reads. Batch known questions in `tasks`, a self-contained prompt each; wait or set `run_in_background`. Workers: background worktrees, assigned plans or explicit requests only. On request load_skill(\"dispatch-workers\") before replying.\n",
+        description: "Investigations: use read-only Explorer or search. For multiple unknown subsystems, independent questions, large raw reads: Batch known questions in `tasks` (self-contained prompt; `run_in_background` optional). Workers: assigned plans or explicit Worker requests only; first call load_skill(\"dispatch-workers\") alone.\n",
         display_summary: Some("Dispatch read-only Explorers or authorized background coding Workers."),
         parameters: dispatch_agent_parameters,
         scope: PermissionScope::Write,

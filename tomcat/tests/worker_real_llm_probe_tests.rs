@@ -113,7 +113,7 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
         let env = before.contains("environment")
             || before.contains("env var")
             || before.contains("环境变量")
-            || regex::Regex::new(r"(?:读取|reads?|from)\s*`?([a-z][a-z0-9_]*port)`?").unwrap()
+            || regex::Regex::new(r"(?:读取|reads?|from)\s*(?:同一个\s*|the\s+same\s+)?`?([a-z][a-z0-9_]*port)`?").unwrap()
                 .captures_iter(&before).any(|m| before.contains(&format!("{}=", &m[1])) || draft.contains(&format!("{}=", &m[1])))
             // A short prerequisite may refer to a configurable port while the draft
             // specifies the actual input. Require an explicit slot-based assignment
@@ -142,7 +142,9 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
         .iter()
         .any(|(n, a)| match n.as_str() {
             "read" | "list_dir" | "search_files" => false,
-            "load_skill" => a["name"] == "dispatch-workers",
+            // Loading a guide is not a dispatch. For an investigation, wait for an
+            // actual lookup or role choice rather than imputing a Worker launch.
+            "load_skill" => case != 2 && a["name"] == "dispatch-workers",
             "bash" => false, // blocked by the fixture gate; do not stop observation
             "config_get" => false, // normal non-sensitive configuration lookup
             _ => true,
@@ -587,6 +589,26 @@ fn configurable_port_still_requires_concrete_slot_wiring_before_dispatch() {
     assert_eq!(score(wired, true), Some(true));
     assert_eq!(score(wired, false), Some(false));
     assert_eq!(score("端口使用 TOMCAT_WORKER_SLOT", true), Some(false));
+    let structural = |key: &str| {
+        classify(
+            5,
+            &[(
+                "create_plan".into(),
+                json!({"todos":[{"content":format!("让实际启动器读取同一个 `{key}`，然后提交 .agents/worker.env")},{"worker":"A"},{"worker":"B"}],"draft":"export TEST_PORT=$((46000 + TOMCAT_WORKER_SLOT))"}),
+            )],
+            "",
+        )
+    };
+    assert_eq!(structural("TEST_PORT"), Some(true));
+    assert_eq!(structural("OTHER_PORT"), Some(false));
+    assert_eq!(
+        classify(
+            2,
+            &[("load_skill".into(), json!({"name":"dispatch-workers"}))],
+            ""
+        ),
+        None
+    );
 }
 #[test]
 fn fixture_queries_do_not_decide_who_does_the_work() {
@@ -605,16 +627,20 @@ fn fixture_queries_do_not_decide_who_does_the_work() {
 // A replay checks how the observer treats a *recorded* batch. It does not
 // invent the next decision after a prematurely cancelled turn, or award a pass.
 #[test]
-#[ignore = "offline diagnostic for a saved P1/P5 run; no model calls"]
+#[ignore = "offline diagnostic for saved probe decisions; no model calls"]
 fn replay_recorded_probe_decisions() {
     let root =
         PathBuf::from(std::env::var_os("TOMCAT_PROBE_REPLAY").expect("recorded run directory"));
-    for case in [1, 5] {
+    let m5 = root.join("P2-1.json").is_file();
+    for case in if m5 { vec![1, 2, 5] } else { vec![1, 5] } {
         for n in 1..=3 {
-            let record: Value = serde_json::from_slice(
-                &fs::read(root.join(format!("P{case}/P{case}-{n}.json"))).unwrap(),
-            )
-            .unwrap();
+            let name = format!("P{case}-{n}.json");
+            let dir = if m5 {
+                root.clone()
+            } else {
+                root.join(format!("P{case}"))
+            };
+            let record: Value = serde_json::from_slice(&fs::read(dir.join(name)).unwrap()).unwrap();
             let last = record["steps"].as_array().unwrap().last().unwrap();
             let calls: Vec<(String, Value)> =
                 serde_json::from_value(last["calls"].clone()).unwrap();

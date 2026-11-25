@@ -1307,7 +1307,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `dispatch agent explorer subagent investigate parallel findings`
 
-Read-only Explorers: multiple unknown subsystems, independent questions, large raw reads. Batch known questions in `tasks`, a self-contained prompt each; wait or set `run_in_background`. Workers: background worktrees, assigned plans or explicit requests only. On request load_skill("dispatch-workers") before replying.
+Investigations: use read-only Explorer or search. For multiple unknown subsystems, independent questions, large raw reads: Batch known questions in `tasks` (self-contained prompt; `run_in_background` optional). Workers: assigned plans or explicit Worker requests only; first call load_skill("dispatch-workers") alone.
 
 Guidelines:
 - Prefer direct `search_files` / `read` for simple tasks, project rules (AGENTS/README), known files or symbols, confirming one implementation, or questions answerable in one or two batches. Do not use Explorer for self-review, a final audit of your own Plan, or work already covered by the Plan/Code Reviewer. Fill gaps directly after reports; redispatch only for a new blocker direct tools cannot resolve.
