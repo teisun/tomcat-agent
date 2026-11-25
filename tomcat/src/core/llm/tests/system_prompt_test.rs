@@ -60,6 +60,8 @@ fn planning_surface_omits_package_install_but_chat_surface_keeps_it() {
             .any(|definition| definition["function"]["name"].as_str() == Some(name))
     };
 
+    assert!(!has(&planning, "resume_agent"));
+    assert!(has(&chat, "resume_agent"));
     assert!(!has(&planning, "package_install"));
     assert!(has(&chat, "package_install"));
     for (surface, expected) in [
@@ -73,7 +75,8 @@ fn planning_surface_omits_package_install_but_chat_surface_keeps_it() {
             .unwrap();
         let props = &def["function"]["parameters"]["properties"]["tasks"]["items"]["properties"];
         assert_eq!(props["type"]["enum"], serde_json::json!(expected));
-        for key in ["repo", "name", "id"] {
+        assert!(props.get("id").is_none());
+        for key in ["repo", "name"] {
             assert_eq!(props.get(key).is_some(), expected.len() == 2, "{key}");
         }
         assert_eq!(

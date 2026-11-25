@@ -79,6 +79,11 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
     const tracked=JSON.parse(mainRequests[4]).messages.filter((m:{role:string;tool_call_id?:string})=>m.role==='tool' && m.tool_call_id==='list');
     for(const c of children)assert.ok(JSON.stringify(tracked).includes(c.id));
     const pid=Number(await fs.readFile(path.join(cwd,'worker.pid'),'utf8'));assert.ok(pid>1);process.kill(pid,0);
+    for (const kind of ['shell','subagent']) {
+      const toggle = `dock-${kind}-toggle`;
+      assert.ok(await chat.evaluate<boolean>(`document.querySelector('[data-testid="${toggle}"]')?.getAttribute('aria-expanded') === 'false'`));
+      await chat.click(toggle);
+    }
     await chat.click('dock-stop-shell');
     await until(()=>{try{process.kill(pid,0);return false;}catch(e){return (e as NodeJS.ErrnoException).code==='ESRCH';}},'real shell exited');
     const child=children.find(r=>r.kind==='subagent' && r.description===names[2])!;
@@ -93,6 +98,8 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
     const verifyRows = async () => assert.ok(await chat!.evaluate<boolean>(`[...document.querySelectorAll('[data-testid="card-child-title"], [data-testid="dock-child-title"]')].every(button => {
       const row = button.closest('li'), role = button.nextElementSibling;
       if (!row || !role || getComputedStyle(row).listStyleType !== 'disc') return false;
+      const dock = row.closest('.tc-session-dock');
+      if (dock && (getComputedStyle(button).fontSize !== '12px' || getComputedStyle(dock.querySelector('.tc-session-dock__title')).fontSize !== '12px')) return false;
       const gap = role.getBoundingClientRect().left - button.getBoundingClientRect().right;
       return gap >= 0 && gap <= 8;
     })`), 'both lists indent and keep the role next to its description');

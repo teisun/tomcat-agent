@@ -27,7 +27,11 @@ impl ChildToolPolicy<'_> {
             tool_name(v).is_some_and(|name| {
                 !matches!(
                     name,
-                    "dispatch_agent" | "subagent_list" | "subagent_output" | "subagent_stop"
+                    "dispatch_agent"
+                        | "resume_agent"
+                        | "subagent_list"
+                        | "subagent_output"
+                        | "subagent_stop"
                 ) && !builtin_tool_by_name(name)
                     .is_some_and(|entry| entry.requires_user_interaction)
             })

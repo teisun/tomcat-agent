@@ -36,7 +36,7 @@ function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
         : <small className="tc-background-task__role">{role}</small>)}
       {activeTask(row) && stop && <button type="button" className="tc-background-task__stop" data-testid={`${detail ? 'card' : 'dock'}-stop-${row.kind}`} disabled={row.state === 'stopping'} aria-label={t('task.stop', { title })} onClick={() => stop(row)}>Stop</button>}
     </div>
-    {detail && <small className="tc-background-task__activity">{activeTask(row) && row.kind === 'subagent' ? row.activity || state : state}</small>}
+    {detail && <small className={`tc-background-task__activity${activeTask(row) ? ' tc-loading-shimmer' : ''}`}>{activeTask(row) && row.kind === 'subagent' ? row.activity || state : state}</small>}
   </li>;
 }
 
@@ -48,9 +48,13 @@ export function ReviewerTaskLine({ id }: { id: string }) {
 export function ChildTaskCard({ item }: { item: WebviewToolCard }) {
   const { rows } = useContext(TasksContext);
   const t = useT();
-  const own = rows.filter(r => r.kind === 'subagent' && r.toolCallId === item.toolCallId);
+  const resume = item.toolName === 'resume_agent';
+  if (resume && item.isError) return null;
+  const own = rows.filter(r => r.kind === 'subagent' && (resume
+    ? r.type === 'worker' && r.id === item.args?.id
+    : r.toolCallId === item.toolCallId));
   if (own.length) return <ul className="tc-task-list">{own.map(r => <TaskLine key={r.id} row={r} detail />)}</ul>;
-  if (item.isError) return null; // The tool row already displays the dispatch error.
+  if (item.isError || resume) return null; // The tool row already displays the dispatch error.
   const tasks = Array.isArray(item.args?.tasks) ? item.args.tasks : [];
   return <ul className="tc-task-list">{tasks.map((task, i) => <li className="tc-background-task" key={i}>
     <div className="tc-background-task__header"><span className="tc-background-task__title">{String(task?.description || task?.id || 'Explorer')}</span></div>
@@ -63,7 +67,7 @@ export function BackgroundDock() {
   const t = useT();
   return <>{(['subagent', 'shell'] as const).map(kind => {
     const active = rows.filter(r => r.kind === kind && activeTask(r));
-    return active.length ? <DockSection key={kind} label={kind} title={`${t(`dock.label.${kind}`)} · ${active.length}`} defaultExpanded testId={`dock-${kind}`}>
+    return active.length ? <DockSection key={kind} label={kind} title={`${t(`dock.label.${kind}`)} · ${active.length}`} titleClassName="tc-loading-shimmer" toggleTestId={`dock-${kind}-toggle`} testId={`dock-${kind}`}>
       <ul className={`tc-task-list tc-task-list--${kind}`}>{active.map(r => <TaskLine key={r.id} row={r} />)}</ul>
     </DockSection> : null;
   })}</>;

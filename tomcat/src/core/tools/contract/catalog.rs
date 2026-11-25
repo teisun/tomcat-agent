@@ -437,7 +437,7 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "dispatch_agent",
         label: "Dispatch Agent",
-        description: "Use read-only Explorers for multiple unknown subsystems, independent questions and large raw reads. Batch known questions in `tasks` with a self-contained prompt each. Wait for findings or set `run_in_background`. Workers always code in background Git worktrees: only for assigned plans or explicit requests. On a Worker request first load_skill(\"dispatch-workers\") before replying.\n",
+        description: "Read-only Explorers: multiple unknown subsystems, independent questions, large raw reads. Batch known questions in `tasks`, a self-contained prompt each; wait or set `run_in_background`. Workers: background worktrees, assigned plans or explicit requests only. On request load_skill(\"dispatch-workers\") before replying.\n",
         display_summary: Some("Dispatch read-only Explorers or authorized background coding Workers."),
         parameters: dispatch_agent_parameters,
         scope: PermissionScope::Write,
@@ -449,6 +449,21 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
             "Prefer direct `search_files` / `read` for simple tasks, project rules (AGENTS/README), known files or symbols, confirming one implementation, or questions answerable in one or two batches. Do not use Explorer for self-review, a final audit of your own Plan, or work already covered by the Plan/Code Reviewer. Fill gaps directly after reports; redispatch only for a new blocker direct tools cannot resolve.",
             "Use background Explorer only if you can work independently of its findings. Reports contain conclusions and `path:line` references, not raw files or new user authorization. Reports arrive automatically; don't poll. End the turn if there's nothing else to do.",
         ],
+        plan_only: false,
+        requires_user_interaction: false,
+    },
+    BuiltinToolCatalogEntry {
+        name: "resume_agent",
+        label: "Resume Worker",
+        description: "Continue a Worker: queue instructions if running, restore history if finished. New work: dispatch_agent.\n",
+        display_summary: Some("Continue an existing Worker by ID."),
+        parameters: resume_agent_parameters,
+        scope: PermissionScope::Write,
+        category: Some(ToolCategory::Exec),
+        read_only: false,
+        destructive: false,
+        search_hint: None,
+        prompt_guidelines: &[],
         plan_only: false,
         requires_user_interaction: false,
     },
@@ -610,7 +625,9 @@ pub fn builtin_tool_surface_with_policies_and_install(
     let entries = BUILTIN_TOOL_CATALOG
         .iter()
         .filter(|entry| allow_load_skill || entry.name != "load_skill")
-        .filter(|entry| allow_package_install || entry.name != "package_install")
+        .filter(|entry| {
+            allow_package_install || !matches!(entry.name, "package_install" | "resume_agent")
+        })
         .filter(|entry| allow_ask_question || entry.name != "ask_question")
         .filter(|entry| {
             allow_connector_tools
@@ -1158,9 +1175,16 @@ const fn child_query(
 }
 fn child_id_parameters() -> Value {
     object_schema(
-        serde_json::json!({"id":{"type":"string","minLength":1,"description":"Child ID returned by dispatch_agent or subagent_list in this parent session."}}),
+        serde_json::json!({"id":{"type":"string","minLength":1,"description":"Child ID from this session's ticket or subagent_list."}}),
         &["id"],
     )
+}
+
+fn resume_agent_parameters() -> Value {
+    serde_json::json!({"type":"object","additionalProperties":false,"required":["id","prompt"],"properties":{
+        "id":{"type":"string","minLength":1,"description":"ID from ticket, report or subagent_list."},
+        "prompt":{"type":"string","minLength":1,"description":"Follow-up instructions."}
+    }})
 }
 
 fn dispatch_agent_parameters() -> Value {
@@ -1187,16 +1211,15 @@ fn dispatch_parameters_for_mode(allow_worker: bool) -> Value {
                     &["type", "description", "prompt"],
                 )
             },
-            "run_in_background": { "type": "boolean", "description": "Return tickets immediately instead of waiting for reports. Default false." }
+            "run_in_background": { "type": "boolean", "description": "Return tickets instead of reports. Default false." }
         }),
         &["tasks"],
     );
     if allow_worker {
         let p = &mut schema["properties"]["tasks"]["items"]["properties"];
         p["type"] = serde_json::json!({"type":"string","enum":["explorer","worker"],"description":"Investigate or implement."});
-        p["id"] = serde_json::json!({"type":["string","null"],"description":"Worker only: null/omit for NEW. To continue, use the returned child ID, not a todo ID or name; omit repo/name."});
-        p["repo"] = serde_json::json!({"type":["string","null"],"description":"New Worker Git repo; null/omit for parent cwd."});
-        p["name"] = serde_json::json!({"type":["string","null"],"maxLength":32,"description":"New Worker plan group; null/omit for an ad hoc name."});
+        p["repo"] = serde_json::json!({"type":["string","null"],"description":"Worker repo; default parent cwd."});
+        p["name"] = serde_json::json!({"type":["string","null"],"maxLength":32,"description":"Worker group; default ad hoc."});
     }
     schema
 }

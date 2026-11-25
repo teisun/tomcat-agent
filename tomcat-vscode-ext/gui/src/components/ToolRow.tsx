@@ -263,8 +263,12 @@ export function toolCategory(toolName: string): ToolCategory {
   return "other";
 }
 
+function isChildTaskTool(item: WebviewToolCard): boolean {
+  return item.toolName === 'dispatch_agent' || item.toolName === 'resume_agent';
+}
+
 export function isActionTool(item: WebviewToolCard): boolean {
-  if (isPlanTool(item) || item.toolName === 'dispatch_agent') {
+  if (isPlanTool(item) || isChildTaskTool(item)) {
     return true;
   }
   if (isRunning(item) && isBlockingTaskOutput(item)) {
@@ -1253,7 +1257,7 @@ function shouldShowBodyByDefault(
     return false;
   }
   // Dispatch progress is visible in the child list even when raw tool details are closed.
-  if (item.toolName === 'dispatch_agent') return item.isError === true;
+  if (isChildTaskTool(item)) return item.isError === true;
   const category = toolCategory(item.toolName);
   if (category === "answer") {
     return true;
@@ -1639,7 +1643,7 @@ function areToolRowPropsEqual(prev: ToolRowProps, next: ToolRowProps): boolean {
 
 export const ToolRow = memo((props: ToolRowProps) => {
   const row = <ToolRowComponent {...props} />;
-  return props.item.toolName === 'dispatch_agent'
+  return isChildTaskTool(props.item)
     ? <div>{row}<ChildTaskCard item={props.item} /></div>
     : row;
 }, areToolRowPropsEqual);

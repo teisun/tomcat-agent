@@ -152,10 +152,32 @@ impl WorkerWorkspace {
         .map(|_| ())
     }
     /// Never attach a replacement directory, switched branch, or different repository.
-    pub(crate) fn reopen(&self) -> Result<(), String> {
+    pub(crate) fn reopen(&mut self, last_head: Option<&str>) -> Result<(), String> {
         let reference = format!("refs/heads/{}", self.branch);
-        git(&self.repo, ["rev-parse", "--verify", &reference])
-            .map_err(|_| "Worker branch unavailable; dispatch a new Worker".to_string())?;
+        let missing = self.merge_state()? == "gone";
+        if missing {
+            if !matches!(fs::symlink_metadata(&self.worktree_path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+            {
+                return Err(
+                    "Worker checkout remains but its branch is missing; inspect it before resuming"
+                        .into(),
+                );
+            }
+            let head = last_head
+                .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or(
+                    "Worker branch is missing without a recorded head; restore it before resuming",
+                )?;
+            let base = git(&self.repo, ["rev-parse", "--verify", "HEAD^{commit}"])?;
+            if !git_output(&self.repo, ["merge-base", "--is-ancestor", head, &base])?
+                .status
+                .success()
+            {
+                return Err("Worker branch is missing and its last head is not in the current checkout; restore the branch or switch back before resuming".into());
+            }
+            self.base_commit = base;
+            return self.create();
+        }
         match fs::symlink_metadata(&self.worktree_path) {
             Ok(meta) if meta.is_dir() => {
                 let git_dir = |p: &Path| {

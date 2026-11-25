@@ -141,7 +141,7 @@ fn choose(
         .find(|(_, (n, _))| n.to_lowercase() == name.to_lowercase())
     {
         return Err(format!(
-            "{name} is running ({id}); supply id to append work"
+            "{name} is running ({id}); use resume_agent with this id to append work"
         ));
     }
     Ok((name, todos))
@@ -161,6 +161,23 @@ impl Workers {
         item: &'a Value,
         tool_call: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<Value, String>> {
+        self.launch(rt, item, tool_call, false)
+    }
+    pub(crate) fn resume<'a>(
+        &'a self,
+        rt: &'a Arc<PlanRuntime>,
+        item: &'a Value,
+        tool_call: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Result<Value, String>> {
+        self.launch(rt, item, tool_call, true)
+    }
+    fn launch<'a>(
+        &'a self,
+        rt: &'a Arc<PlanRuntime>,
+        item: &'a Value,
+        tool_call: &'a str,
+        continuing: bool,
+    ) -> futures_util::future::BoxFuture<'a, Result<Value, String>> {
         Box::pin(async move {
             let text = |key: &str| {
                 item[key]
@@ -170,22 +187,20 @@ impl Workers {
                     .ok_or_else(|| format!("Worker needs non-empty {key}"))
             };
             let brief = text("prompt")?.to_owned();
-            let description = text("description")?.to_owned();
-            if description.chars().any(char::is_control) || description.chars().count() > 120 {
-                return Err("invalid Worker description".into());
+            if !continuing && item.get("id").is_some() {
+                return Err(
+                    "dispatch_agent creates new children; omit id or use resume_agent".into(),
+                );
             }
             let optional = |key: &str| match &item[key] {
                 Value::Null => Ok(None),
                 Value::String(s) => Ok(Some(s.trim()).filter(|s| !s.is_empty())),
                 _ => Err(format!("Worker {key} must be a string or null")),
             };
-            let resume_id = optional("id")?;
+            let resume_id = continuing.then(|| text("id")).transpose()?;
             let repo = optional("repo")?;
             let requested = optional("name")?.map(str::to_owned);
             if let Some(id) = resume_id {
-                if repo.is_some() || requested.is_some() {
-                    return Err("New Worker: set id to null and supply name/repo. Continue: use the child ID from a ticket and leave name/repo null.".into());
-                }
                 let active = self.active.lock();
                 if let Some((_, inbox)) = active.get(id) {
                     let mut q = inbox.lock();
@@ -207,9 +222,26 @@ impl Workers {
                         Path::new(&deps.agent_trail_dir),
                         &deps.parent_session_id,
                         id,
-                    )
+                    ).map_err(|err| {
+                        if err != "unknown_child" { return err; }
+                        let workers = deps.agent_registry.child_rows(&deps.parent_session_id).into_iter()
+                            .filter(|row| row.role == "worker")
+                            .map(|row| format!("{} ({}, {:?})", row.name.as_deref().unwrap_or("Worker"), row.id, row.state))
+                            .collect::<Vec<_>>();
+                        format!("Unknown Worker; use an ID from this session: [{}]. Start new work with dispatch_agent.", workers.join(", "))
+                    })
                 })
                 .transpose()?;
+            let description = match &saved {
+                Some(s) => s.description.clone(),
+                None => {
+                    let d = text("description")?;
+                    if d.chars().any(char::is_control) || d.chars().count() > 120 {
+                        return Err("invalid Worker description".into());
+                    }
+                    d.to_owned()
+                }
+            };
             let resume_identity = resume_id.zip(saved.as_ref().map(|s| s.revision));
             let target = if let Some(s) = &saved {
                 s.workspace.repo.clone()
@@ -318,8 +350,8 @@ impl Workers {
                         return Err("Worker stopped during setup".into());
                     }
                     let history = saved.as_ref().map(|s| s.history()).transpose()?;
-                    if saved.is_some() {
-                        w.reopen()?;
+                    if let Some(saved) = &saved {
+                        w.reopen(saved.last_head.as_deref())?;
                     } else {
                         w.create()?;
                     }

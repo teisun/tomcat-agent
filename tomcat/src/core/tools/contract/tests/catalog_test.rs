@@ -44,13 +44,11 @@ fn explorer_tool_surface_keeps_usage_and_dispatch_guidance() {
         tasks["maxItems"],
         crate::core::agent_registry::MAX_CHILDREN_PER_AGENT
     );
-    assert!(
-        tasks["items"]["properties"]["id"]["description"]
-            .as_str()
-            .unwrap()
-            .contains("Worker only"),
-        "resume is supported only by Worker"
-    );
+    assert!(tasks["items"]["properties"].get("id").is_none());
+    let resume = super::resume_agent_parameters();
+    assert_eq!(resume["required"], serde_json::json!(["id", "prompt"]));
+    assert_eq!(resume["properties"].as_object().unwrap().len(), 2);
+    assert_eq!(resume["additionalProperties"], false);
 
     for required in [
         "multiple unknown subsystems",

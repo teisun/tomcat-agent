@@ -4255,6 +4255,7 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 .tc-child-header strong { min-width: 0; overflow-wrap: anywhere; }
 .tc-child-header small { color: var(--vscode-descriptionForeground); }
 .tc-task-list { margin: 0; padding-block: 2px; padding-inline: 26px 6px; list-style: disc outside; }
+.tc-session-dock .tc-task-list { font-size: 12px; }
 .tc-task-list--shell { list-style: none; padding-inline-start: 8px; }
 .tc-background-task { min-width: 0; padding: 3px 4px; border-radius: 4px; }
 .tc-background-task::marker { font-size: .85em; color: var(--vscode-descriptionForeground); }

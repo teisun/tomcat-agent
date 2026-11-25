@@ -606,6 +606,7 @@ async fn execute_tool_tuple_full(
         "config_set" => branches::handle_config_set(ctx, &args, display_out).await,
         "package_install" => branches::handle_package_install(ctx, &args).await,
         "dispatch_agent" => branches::handle_dispatch_agent(ctx, &args).await,
+        "resume_agent" => branches::handle_resume_agent(ctx, &args).await,
         name @ ("subagent_list" | "subagent_stop" | "subagent_output")
             if ctx.subagent_type.is_root() =>
         {

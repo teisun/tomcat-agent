@@ -2671,9 +2671,30 @@ describe("Tomcat webview App", () => {
     snapshot.sessionViews.s1.backgroundTasks = [{kind: 'subagent', id: 'w1', type: 'worker', name: 'Jerry', description: 'API', activity: '', state: 'running', startedAt: 42, revision: 2}];
     await emitState({channel: 'state', content: snapshot, messageId: 'worker-row'});
     const dock = within(screen.getByTestId('dock-subagent'));
+    const toggle = dock.getByTestId('dock-subagent-toggle');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.querySelector('.tc-loading-shimmer')).toBeTruthy();
+    expect(dock.queryByRole('button', {name:'Jerry · API'})).toBeNull();
+    fireEvent.click(toggle);
     expect(dock.getByRole('button', {name:'Jerry · API'})).toBeTruthy();
     expect(dock.getByRole('button', {name:'Worker'})).toBeTruthy();
     expect(dock.getByRole('button', {name:'Stop Jerry · API'})).toBeTruthy();
+  });
+
+  it('shows the resumed Worker by id even if the original dispatch owns its toolCallId', async () => {
+    mount();
+    const snapshot = approvalDraftSnapshot('s1');
+    const parent = snapshot.sessionViews.s1;
+    parent.timeline = [{type:'tool', id:'card', toolCallId:'append-call', status:'complete', toolName:'resume_agent', args:{id:'w1',prompt:'continue'}, summary:'queued', isError:false}];
+    parent.backgroundTasks = [{kind:'subagent',id:'w1', type:'worker',name:'Jerry',description:'API',toolCallId:'original-call',state:'running',activity:'Checking API',startedAt:42,revision:2}];
+    await emitState({channel:'state',content:snapshot,messageId:'resumed-worker'});
+    const title = screen.getByTestId('card-child-title');
+    expect(title.textContent).toBe('Jerry · API');
+    expect(title.closest('li')?.querySelector('.tc-loading-shimmer')?.textContent).toBe('Checking API');
+    const ended = {...parent, backgroundTasks: parent.backgroundTasks.map(r => ({...r, state:'completed' as const, revision:3}))};
+    await emitState({channel:'state',content:{...snapshot,sessionViews:{...snapshot.sessionViews,s1:ended}},messageId:'worker-finished'});
+    expect(screen.queryByTestId('dock-subagent')).toBeNull();
+    expect(screen.getByTestId('card-child-title').closest('li')?.querySelector('.tc-loading-shimmer')).toBeNull();
   });
 
   it('opens the same read-only child from the dispatch card and dock without losing the draft or routing Stop as navigation',async()=>{
@@ -2692,7 +2713,7 @@ describe("Tomcat webview App", () => {
     expect(screen.getByTestId('card-child-title').textContent).toBe('Investigate');
     const editor=screen.getByTestId('composer-input');fireEvent.paste(editor,{clipboardData:{getData:(type:string)=>type==='text/plain'?'Preserve draft':''}});
     fireEvent.click(screen.getAllByRole('button',{name:'Stop Investigate'})[0]);expect(screen.queryByTestId('readonly-child-view')).toBeNull();
-    for (const index of [0,1]) {fireEvent.click(screen.getAllByRole('button',{name:'Investigate'})[index]);const view=screen.getByTestId('readonly-child-view');expect(view.textContent).toContain('Child reply');expect(view.querySelector('textarea,[contenteditable=true]')).toBeNull();fireEvent.click(screen.getByRole('button',{name:/Main conversation/}));expect(screen.getByTestId('composer-input')).toBe(editor);expect(editor.textContent).toContain('Preserve draft');}
+    for (const index of [0,1]) {if(index===1) fireEvent.click(screen.getByTestId('dock-subagent-toggle'));fireEvent.click(screen.getAllByRole('button',{name:'Investigate'})[index]);const view=screen.getByTestId('readonly-child-view');expect(view.textContent).toContain('Child reply');expect(view.querySelector('textarea,[contenteditable=true]')).toBeNull();fireEvent.click(screen.getByRole('button',{name:/Main conversation/}));expect(screen.getByTestId('composer-input')).toBe(editor);expect(editor.textContent).toContain('Preserve draft');}
     expect(postMessage.mock.calls.filter(([m])=>m.type==='viewChild').map(([m])=>m.data)).toEqual(Array(2).fill({sessionId:'s1',childId:id}));
   });
 

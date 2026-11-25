@@ -11,6 +11,12 @@ pub(in super::super) async fn handle_dispatch_agent(
         .ok_or("dispatch_agent unavailable without a parent runtime")?;
     if args["tasks"]
         .as_array()
+        .is_some_and(|tasks| tasks.iter().any(|t| t.get("id").is_some()))
+    {
+        return Err("dispatch_agent only starts new children. Omit id; use resume_agent to continue an existing Worker.".into());
+    }
+    if args["tasks"]
+        .as_array()
         .is_some_and(|items| items.iter().any(|v| v["type"] == "worker"))
     {
         if ctx.subagent_type != crate::core::agent_loop::SubagentType::User {
@@ -75,7 +81,7 @@ fn parse_tasks(args: &serde_json::Value) -> Result<(Vec<ExplorerTask>, bool), St
         if !item["repo"].is_null() || !item["name"].is_null() {
             return Err(format!("tasks[{i}]: repo and name are Worker-only fields"));
         }
-        if !item["id"].is_null() {
+        if item.get("id").is_some() {
             return Err(format!(
                 "tasks[{i}]: only Workers can resume; omit id for an Explorer investigation"
             ));

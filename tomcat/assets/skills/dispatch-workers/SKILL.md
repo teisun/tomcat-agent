@@ -26,4 +26,4 @@ The runtime supplies the checkout, branch, baseline, slot, plan and private todo
 
 ## Failure or continuation
 
-Take `id` from the ticket, report or `subagent_list` in this parent session. Continue an existing Worker when its unfinished work, private todos or context are useful. Use a fresh Worker only for a fresh baseline or independent replacement; the parent can take over a small remainder. Never guess completion from the prose alone. Ask before abandoning or forcibly deleting an unmerged branch or retained worktree.
+Take `id` from the ticket, report or `subagent_list` in this parent session. Call `resume_agent({id, prompt})` with a self-contained follow-up when its unfinished work, private todos or context are useful. This queues instructions for a running Worker or restores a finished Worker with its history. Do not pass an ID to `dispatch_agent`. Use a fresh Worker only for a fresh baseline or independent replacement; the parent can take over a small remainder. Never guess completion from the prose alone. Ask before abandoning or forcibly deleting an unmerged branch or retained worktree.

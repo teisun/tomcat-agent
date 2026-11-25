@@ -207,13 +207,23 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         .dispatch(rt, &task, "conflicting-id")
         .await
         .unwrap_err()
-        .contains("set id to null"));
-    task["id"] = json!(" ");
+        .contains("resume_agent"));
+    task.as_object_mut().unwrap().remove("id");
     let first = rt.workers.dispatch(rt, &task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
     assert_eq!(first["name"], "Jerry");
     assert_eq!(first["planTodos"], json!(["t1"]));
     let id = &first["id"];
+    let unknown = rt
+        .workers
+        .resume(rt, &json!({"id":"missing", "prompt":"retry"}), "bad-id")
+        .await
+        .unwrap_err();
+    assert!(
+        unknown.contains("Jerry")
+            && unknown.contains(id.as_str().unwrap())
+            && unknown.contains("dispatch_agent")
+    );
     let worktree = Path::new(first["worktreePath"].as_str().unwrap());
     assert!(worktree.is_dir());
     tokio::time::timeout(Duration::from_secs(15), async {
@@ -223,7 +233,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     })
     .await
     .unwrap();
-    let second_brief = json!({"type":"worker","id":id,"repo":null,"name":null,"description":"extend","prompt":"additional instruction"});
+    let second_brief = json!({"id":id,"prompt":"additional instruction"});
     main.streams
         .lock()
         .push(RecordingStreamPlan::Immediate(vec![
@@ -236,7 +246,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         ]));
     assert_eq!(
         rt.workers
-            .dispatch(rt, &second_brief, "append")
+            .resume(rt, &second_brief, "append")
             .await
             .unwrap()["appended"],
         true
@@ -274,7 +284,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     ]);
     let mut resume = second_brief.clone();
     resume["prompt"] = json!("resume after cleanup");
-    let second = rt.workers.dispatch(rt, &resume, "resume").await.unwrap();
+    let second = rt.workers.resume(rt, &resume, "resume").await.unwrap();
     for k in [
         "id",
         "branch",
@@ -301,8 +311,22 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         "second\nfirst\nbase"
     );
     assert_eq!(git(repo, &["rev-parse", "HEAD"]), base);
+    let branch = first["branch"].as_str().unwrap();
+    git(repo, &["merge", "--no-ff", "-m", "integrate", branch]);
+    let integrated = git(repo, &["rev-parse", "HEAD"]);
+    git(repo, &["branch", "-d", branch]);
+    let third = rt.workers.resume(rt, &resume, "after-merge").await.unwrap();
+    assert_eq!(third["id"], first["id"]);
+    assert_eq!(third["description"], first["description"]);
+    assert_eq!(third["baseCommit"], integrated);
+    let _ = report(rt).await;
     let reqs = requests.lock();
-    let resumed = &reqs[reqs.len() - 2];
+    let resumed = reqs
+        .iter()
+        .find(|req| {
+            req.messages.last().and_then(|m| m.text_content()) == Some("resume after cleanup")
+        })
+        .unwrap();
     let history: Vec<_> = resumed
         .messages
         .iter()

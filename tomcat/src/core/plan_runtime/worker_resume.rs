@@ -5,7 +5,10 @@ use crate::core::{
     session::{
         manager::worker_history,
         subagent_transcript::owned_child_path,
-        transcript::{read_entries_range_by_ordinal, read_entries_tail, TranscriptEntry},
+        transcript::{
+            read_entries_range_by_ordinal, read_entries_tail, read_entries_tail_before,
+            TranscriptEntry,
+        },
     },
 };
 use serde::Deserialize;
@@ -17,6 +20,9 @@ pub(super) struct SavedWorker {
     #[serde(flatten)]
     pub workspace: WorkerWorkspace,
     pub name: String,
+    pub description: String,
+    #[serde(skip)]
+    pub last_head: Option<String>,
     pub plan_path: Option<PathBuf>,
     #[serde(default)]
     pub plan_todos: Vec<String>,
@@ -27,36 +33,50 @@ pub(super) struct SavedWorker {
 }
 impl SavedWorker {
     pub fn open(root: &Path, parent: &str, id: &str) -> Result<Self, String> {
-        let path = owned_child_path(root, parent, id)
-            .map_err(|_| "No owned child record; dispatch a new Worker without id".to_owned())?;
+        let path = owned_child_path(root, parent, id)?;
         let first = read_entries_range_by_ordinal(&path, 0, 4).map_err(|e| e.to_string())?;
         if !matches!(first.first(), Some(TranscriptEntry::Custom(c)) if c.extra["subagent_type"] == "worker")
         {
-            return Err("Only a Worker can be resumed; dispatch a new Worker without id".into());
+            return Err(
+                "Only Workers can resume; dispatch an Explorer again with dispatch_agent".into(),
+            );
         }
-        let context = first
-            .iter()
-            .find_map(|entry| match entry {
-                TranscriptEntry::Custom(c)
-                    if c.extra["event"] == "worker.context" && c.extra["context"]["id"] == id =>
+        // Each restart writes a fresh context. A merged-and-deleted branch can
+        // acquire a new baseline; the first ticket is not necessarily current.
+        let mut before = None;
+        let mut revision = 0;
+        let mut last_head = None;
+        let mut saved: Self = 'pages: loop {
+            let page = read_entries_tail_before(&path, 64, before).map_err(|e| e.to_string())?;
+            for entry in page.entries.into_iter().rev() {
+                let TranscriptEntry::Custom(c) = entry else {
+                    continue;
+                };
+                if c.extra["event"] == "subagent.finished"
+                    && c.extra["row"]["id"] == id
+                    && revision == 0
                 {
-                    Some(c.extra["context"].clone())
+                    revision = c.extra["row"]["revision"].as_u64().unwrap_or(0);
+                    last_head = c.extra["report"]
+                        .as_str()
+                        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                        .and_then(|r| r["headCommit"].as_str().map(str::to_owned));
                 }
-                _ => None,
-            })
-            .ok_or("Worker setup did not finish; dispatch a new Worker without id")?;
-        let mut saved: Self = serde_json::from_value(context)
-            .map_err(|_| "invalid Worker context; dispatch a new Worker without id")?;
-        saved.revision = read_entries_tail(&path, 1)
-            .map_err(|e| e.to_string())?
-            .first()
-            .and_then(|e| match e {
-                TranscriptEntry::Custom(c) if c.extra["event"] == "subagent.finished" => {
-                    c.extra["row"]["revision"].as_u64()
+                if c.extra["event"] == "worker.context" && c.extra["context"]["id"] == id {
+                    break 'pages serde_json::from_value(c.extra["context"].clone()).map_err(
+                        |_| "Invalid Worker context; start new work with dispatch_agent",
+                    )?;
                 }
-                _ => None,
-            })
-            .unwrap_or(0);
+            }
+            before = page.next_cursor_offset;
+            if before.is_none() {
+                return Err(
+                    "Worker setup did not finish; start new work with dispatch_agent".into(),
+                );
+            }
+        };
+        saved.revision = revision;
+        saved.last_head = last_head;
         saved.path = path;
         Ok(saved)
     }

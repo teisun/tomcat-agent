@@ -83,7 +83,6 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 | `tasks[].type` | 必填字符串 | `explorer` 或 `worker`，两者不能混批。PLAN 模式仅允许 Explorer。 |
 | `tasks[].description`、`prompt` | 必填非空字符串 | 标题单行、最多 120 字符；完整指令单独交给 child。 |
 | `tasks[].repo`、`name` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；存在计划分工时，名字匹配该组未完成的 todo，不填则派临时 Worker。 |
-| `tasks[].id` | 只用于 Worker 续接 | 活跃时追加，已结束时读取本父会话的子记录、工作本与原分支。续接不允许另传 `repo` 或 `name`。 |
 | `run_in_background` | 可选布尔，省略为 false | 不接受 null。Explorer 的 false/true 分别返回报告/票据；Worker 总是后台。 |
 
 ```jsonc
@@ -98,6 +97,7 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 **任务行与历史。** `get_state.backgroundTasks` 给出当前父会话快照；`background.updated` 推送整行。`toolCallId` 关联派发卡，内部计划审查用其明确的 `childSessionId`。完成行留在父 handle；仅活跃行进 Dock。历史分页只补当前页引用的 child，优先用注册表，再校验子记录末尾；不扫描目录。在有开始但没有结束证据时显示 Interrupted。没有可靠 ID 的旧审查仍可读摘要，不凭文件名生成链接。
 
 ```text
+resume_agent({id,prompt}) → 主 Agent 非 PLAN 模式续接自己的 Worker；运行中追加，结束后恢复，不创建新身份
 subagent_list()       → {agents:[{id,type,description,state,activity,startedAt,endedAt?,revision,...}]}
 subagent_output({id}) → 活跃：状态/活动；完成或失败：子记录末尾的报告；停止：没有报告
 subagent_stop({id})   → stop_child(parent,id)；与 stop_background(kind=subagent) 同源
@@ -119,7 +119,7 @@ subagent_stop({id})   → stop_child(parent,id)；与 stop_background(kind=subag
 
 `child_reports.rs` 将 Worker 报告与 Explorer 队列分开。父回合空闲时可以被完成报告唤醒；忙时不会在工具批次之间插入，正常回答后取一份继续，避免两个合并同时进行。报告含 Git 基线/头提交、清理结果、工作本路径以及具名计划 todo 的证据；并不自动勾主计划。父 Agent 核对分支、基线和目标工作区，按到达顺序合并。`subagent_list` 会按当前 HEAD 查 `merge`（`unmerged/merged/gone`）；仓库路径等运行事实不投影到 Dock。
 
-`worker_resume.rs` 先验证记录属于本父会话和 Worker，再恢复历史与原仓库身份。干净的 worktree 已移除时，从原分支重建；保留的目录必须仍属于同一仓库、同一分支，否则拒绝。不自动丢弃脏改动。详见[用户指南](../user-guide.zh.md)及[实战验收记录](../agents/worker-field-trials.md)。
+`worker_resume.rs` 先验证记录属于本父会话和 Worker，再恢复历史与原仓库身份。干净的 worktree 已移除时，从原分支重建；若原分支也已删除，只有上次记录的头提交已在仓库当前 HEAD 内才从该 HEAD 重建同名分支，并把它记为新基线；保留的目录必须仍属于同一仓库、同一分支，否则拒绝。不自动丢弃脏改动。详见[用户指南](../user-guide.zh.md)及[实战验收记录](../agents/worker-field-trials.md)。
 
 ## 5. 文件职责图
 

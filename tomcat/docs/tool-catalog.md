@@ -1307,7 +1307,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `dispatch agent explorer subagent investigate parallel findings`
 
-Use read-only Explorers for multiple unknown subsystems, independent questions and large raw reads. Batch known questions in `tasks` with a self-contained prompt each. Wait for findings or set `run_in_background`. Workers always code in background Git worktrees: only for assigned plans or explicit requests. On a Worker request first load_skill("dispatch-workers") before replying.
+Read-only Explorers: multiple unknown subsystems, independent questions, large raw reads. Batch known questions in `tasks`, a self-contained prompt each; wait or set `run_in_background`. Workers: background worktrees, assigned plans or explicit requests only. On request load_skill("dispatch-workers") before replying.
 
 Guidelines:
 - Prefer direct `search_files` / `read` for simple tasks, project rules (AGENTS/README), known files or symbols, confirming one implementation, or questions answerable in one or two batches. Do not use Explorer for self-review, a final audit of your own Plan, or work already covered by the Plan/Code Reviewer. Fill gaps directly after reports; redispatch only for a new blocker direct tools cannot resolve.
@@ -1346,19 +1346,12 @@ Parameters:
             "type": "string",
             "description": "State the goal, scope and expected result; the child cannot see this chat."
           },
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Worker only: null/omit for NEW. To continue, use the returned child ID, not a todo ID or name; omit repo/name."
-          },
           "repo": {
             "type": [
               "string",
               "null"
             ],
-            "description": "New Worker Git repo; null/omit for parent cwd."
+            "description": "Worker repo; default parent cwd."
           },
           "name": {
             "type": [
@@ -1366,7 +1359,7 @@ Parameters:
               "null"
             ],
             "maxLength": 32,
-            "description": "New Worker plan group; null/omit for an ad hoc name."
+            "description": "Worker group; default ad hoc."
           }
         },
         "required": [
@@ -1378,12 +1371,47 @@ Parameters:
     },
     "run_in_background": {
       "type": "boolean",
-      "description": "Return tickets immediately instead of waiting for reports. Default false."
+      "description": "Return tickets instead of reports. Default false."
     }
   },
   "required": [
     "tasks"
   ]
+}
+```
+
+### `resume_agent`
+
+- Label: Resume Worker
+- Category: `exec`
+- Permission scope: `Write`
+- Read only: `false`
+- Destructive: `false`
+
+Continue a Worker: queue instructions if running, restore history if finished. New work: dispatch_agent.
+
+Parameters:
+
+```json
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "prompt"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ID from ticket, report or subagent_list."
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Follow-up instructions."
+    }
+  }
 }
 ```
 
@@ -1426,7 +1454,7 @@ Parameters:
     "id": {
       "type": "string",
       "minLength": 1,
-      "description": "Child ID returned by dispatch_agent or subagent_list in this parent session."
+      "description": "Child ID from this session's ticket or subagent_list."
     }
   },
   "required": [
@@ -1454,7 +1482,7 @@ Parameters:
     "id": {
       "type": "string",
       "minLength": 1,
-      "description": "Child ID returned by dispatch_agent or subagent_list in this parent session."
+      "description": "Child ID from this session's ticket or subagent_list."
     }
   },
   "required": [

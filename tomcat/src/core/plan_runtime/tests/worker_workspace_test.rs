@@ -29,7 +29,7 @@ fn worker_owns_one_branch_and_never_discards_dirty_files() {
     fs::create_dir(&subdir).unwrap();
     fs::write(repo.join("pending"), "source only").unwrap();
     let root = temp.path().join("workers");
-    let w = WorkerWorkspace::prepare(&root, &subdir, "parent-child-worker-a1b2").unwrap();
+    let mut w = WorkerWorkspace::prepare(&root, &subdir, "parent-child-worker-a1b2").unwrap();
     assert_eq!(w.base_commit, git(&repo, ["rev-parse", "HEAD"]).unwrap());
     assert_eq!(w.repo, canonicalize(&repo).unwrap());
     w.create().unwrap();
@@ -74,6 +74,15 @@ fn worker_owns_one_branch_and_never_discards_dirty_files() {
     assert_eq!(w.merge_state().unwrap(), "merged");
     git(&repo, ["branch", "-d", &w.branch]).unwrap();
     assert_eq!(w.merge_state().unwrap(), "gone");
+    let head = finished["headCommit"].as_str().unwrap();
+    git(&repo, ["checkout", "--detach", &w.base_commit]).unwrap();
+    assert!(w.reopen(Some(head)).is_err());
+    assert_eq!(w.merge_state().unwrap(), "gone");
+    git(&repo, ["checkout", "--detach", head]).unwrap();
+    assert!(w.reopen(None).is_err());
+    w.reopen(Some(head)).unwrap();
+    assert_eq!(w.base_commit, head);
+    assert_eq!(git(&w.worktree_path, ["rev-parse", "HEAD"]).unwrap(), head);
     assert!(WorkerWorkspace::prepare(&root, temp.path(), "not-a-repo").is_err());
     assert!(WorkerWorkspace::prepare(&root, &repo, "../escape").is_err());
 }
