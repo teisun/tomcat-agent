@@ -337,14 +337,14 @@ impl Workers {
                         .await
                         .map_err(|e| e.to_string())?;
                     let s = WorkerSlot::reserve(&root)?;
-                    let number = format!("{:02}", s.number);
+                    let number = s.number.to_string();
                     let base = match deps.primitive.child_environment() {
                         Some(v) => v,
                         None => {
                             Arc::new(EnvironmentSnapshot::capture().map_err(|e| e.to_string())?)
                         }
                     };
-                    let env = w.environment(&s, &base)?;
+                    let env = w.slot_environment(&s, &base)?;
                     slot = Some(s);
                     if token.is_cancelled() {
                         return Err("Worker stopped during setup".into());
@@ -369,6 +369,9 @@ impl Workers {
                         parent: deps.confirmation.clone(),
                         source: format!("{name} · {description}"),
                     });
+                    let env =
+                        super::worker_env::load(&deps, &w.repo, &cwd, &confirm.source, env, &token)
+                            .await?;
                     let shell = build_bash_task_registry(
                         &deps.bash_config,
                         PathBuf::from(&deps.agent_trail_dir)
@@ -473,6 +476,11 @@ impl Workers {
                         .as_object_mut()
                         .unwrap()
                         .extend(w.finish().as_object().unwrap().clone());
+                    // Failed setup has no ticket/row for end-of-turn cleanup. Only retire
+                    // a newly allocated, already merged branch; never touch a resumed one.
+                    if tx.is_some() && saved.is_none() {
+                        w.cleanup_merged_branch();
+                    }
                 }
                 if let Some(todos) = ledger {
                     let items = todos.snapshot_items();

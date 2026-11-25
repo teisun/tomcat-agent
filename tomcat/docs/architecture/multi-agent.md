@@ -115,7 +115,7 @@ subagent_stop({id})   → stop_child(parent,id)；与 stop_background(kind=subag
   → 共享 follow_up_queue → 父 Agent 核对目标、逐份合并 → 用合并证据结算 → 统一 verify
 ```
 
-`worker.rs` 解析计划分工、派发票据并装配 `ChildSession`。`worker_workspace.rs` 在 `~/.tomcat/worktrees` 下建 linked worktree，用文件锁在同一 HOME 内跨仓分配两位槽号 `01`–`16`；退出释放槽位，不删除未合并的分支。它从源 checkout 读取可选 `.agents/worker.env`，把父环境和 `${TOMCAT_WORKER_SLOT}`、`${TOMCAT_WORKTREE}` 展开到子 shell。`worker_scope.rs` 拒绝文件原语的外部写入及外部 shell cwd；审批走父会话并带来源。这不是隔离任意 shell 子进程的操作系统沙箱。
+`worker.rs` 解析计划分工、派发票据并装配 `ChildSession`。`worker_workspace.rs` 在 `~/.tomcat/worktrees` 下建 linked worktree，用文件锁在同一 HOME 内跨仓分配整数槽号 `1`–`16`（不补零）；退出释放槽位，不删除未合并的分支。`worker_env.rs` 从源 checkout 读取可选 `.agents/worker.env`；使用 Worker 的 shell、cwd 与私有环境，在确认后执行已读取的脚本，比较执行前后快照，只向子 shell 注入新增或改动的变量。失败时返回 shell 错误。`worker_scope.rs` 拒绝文件原语的外部写入及外部 shell cwd；审批走父会话并带来源。这不是隔离任意 shell 子进程的操作系统沙箱。
 
 `child_reports.rs` 将 Worker 和 Explorer 的报告送入同一条 follow_up_queue。主 Agent 忙时在工具轮之间接收，可同时收到多份；不打断阻塞工具或正在处理的合并。空闲时报告会唤醒父会话。合并只按已收到并检查过的报告逐份进行。父回合结束时运行时非强制清理已合入目标仓库 HEAD 的 Worker 分支；未合并或 Git 拒删的不动。报告含 Git 基线/头提交、清理结果、工作本路径以及具名计划 todo 的证据；并不自动勾主计划。父 Agent 核对分支、基线和目标工作区，按到达顺序合并。`subagent_list` 会按当前 HEAD 查 `merge`（`unmerged/merged/gone`）；仓库路径等运行事实不投影到 Dock。
 

@@ -289,80 +289,23 @@ impl WorkerWorkspace {
         }
         facts
     }
-    pub fn environment(
+    pub(super) fn slot_environment(
         &self,
         slot: &WorkerSlot,
         parent: &EnvironmentSnapshot,
     ) -> Result<EnvironmentSnapshot, String> {
-        let path = self.repo.join(".agents/worker.env");
-        let src = match fs::read_to_string(&path) {
-            Ok(s) => s,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        };
-        let mut values = BTreeMap::from([
-            ("TOMCAT_WORKER_SLOT".into(), format!("{:02}", slot.number)),
-            (
-                "TOMCAT_WORKTREE".into(),
-                self.worktree_path
-                    .to_str()
-                    .ok_or("worktree path is not UTF-8")?
-                    .to_owned(),
-            ),
-        ]);
-        for (i, line) in src.lines().enumerate() {
-            // dotenvy consults the *service process* for $ expansion. Protect the
-            // placeholders while decoding dotenv quotes, then expand only against
-            // this controller and this checkout. Never include the line in errors.
-            let error = || {
-                format!(
-                    "{}:{}: invalid Worker environment assignment",
-                    path.display(),
-                    i + 1
-                )
-            };
-            const MARK: &str = "\u{e000}";
-            if line.contains(MARK) {
-                return Err(error());
-            }
-            let escaped = line.replace('$', MARK);
-            let Some(pair) = dotenvy::from_read_iter(escaped.as_bytes()).next() else {
-                continue;
-            };
-            let (key, raw) = pair.map_err(|_| error())?;
-            if [
-                "TOMCAT_WORKER_SLOT",
-                "TOMCAT_WORKTREE",
-                "TOMCAT_AGENT_ACTIVE",
-            ]
-            .iter()
-            .any(|reserved| key.eq_ignore_ascii_case(reserved))
-            {
-                return Err(error());
-            }
-            let mut value = String::new();
-            let mut rest = raw.as_str();
-            while let Some((prefix, after)) = rest.split_once(MARK) {
-                value.push_str(prefix);
-                if let Some(var) = after.strip_prefix('{') {
-                    let (name, tail) = var.split_once('}').ok_or_else(error)?;
-                    value.push_str(
-                        values
-                            .get(name)
-                            .map(String::as_str)
-                            .or_else(|| parent.get(name))
-                            .ok_or_else(error)?,
-                    );
-                    rest = tail;
-                } else {
-                    value.push('$');
-                    rest = after;
-                }
-            }
-            value.push_str(rest);
-            values.insert(key, value);
-        }
-        parent.overlay(values).map_err(|e| e.to_string())
+        parent
+            .overlay(BTreeMap::from([
+                ("TOMCAT_WORKER_SLOT".into(), slot.number.to_string()),
+                (
+                    "TOMCAT_WORKTREE".into(),
+                    self.worktree_path
+                        .to_str()
+                        .ok_or("non-UTF-8 worktree path")?
+                        .to_owned(),
+                ),
+            ]))
+            .map_err(|e| e.to_string())
     }
 }
 

@@ -148,7 +148,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         tool(
             "commit-first",
             "bash",
-            json!({"command":"git add result.txt && git commit -m first"}),
+            json!({"command":"test \"$TEST_PORT\" = 3010 && git add result.txt && git commit -m first"}),
         ),
         tool(
             "ledger-one",
@@ -209,6 +209,14 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         .unwrap_err()
         .contains("resume_agent"));
     task.as_object_mut().unwrap().remove("id");
+    let env_dir = repo.join(".agents");
+    std::fs::create_dir_all(&env_dir).unwrap();
+    let env_file = env_dir.join("worker.env");
+    std::fs::write(&env_file, "PORT=${TOMCAT_FIXTURE_UNSET:?missing-port}\n").unwrap();
+    let err = rt.workers.dispatch(rt, &task, "bad-env").await.unwrap_err();
+    assert!(err.contains("missing-port"), "{err}");
+    assert!(git(repo, &["branch", "--list", "tomcat/worker-*"]).is_empty());
+    std::fs::write(&env_file, "TEST_PORT=$((3000 + TOMCAT_WORKER_SLOT * 10))\n").unwrap();
     let first = rt.workers.dispatch(rt, &task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
     assert_eq!(first["name"], "Jerry");

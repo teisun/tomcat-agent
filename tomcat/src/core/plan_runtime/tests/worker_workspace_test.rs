@@ -87,8 +87,8 @@ fn worker_owns_one_branch_and_never_discards_dirty_files() {
     assert!(WorkerWorkspace::prepare(&root, &repo, "../escape").is_err());
 }
 
-#[test]
-fn worker_slot_env_is_private_and_leases_recycle() {
+#[tokio::test]
+async fn worker_slot_env_is_private_and_leases_recycle() {
     let temp = tempfile::tempdir().unwrap();
     let repo = repository(temp.path());
     let root = temp.path().join("worktrees");
@@ -99,30 +99,36 @@ fn worker_slot_env_is_private_and_leases_recycle() {
     let parent =
         EnvironmentSnapshot::from_values(BTreeMap::from([("PARENT".into(), "inherited".into())]))
             .unwrap();
-    let env = w.environment(&one, &parent).unwrap();
-    assert_eq!(env.get("TOMCAT_WORKER_SLOT"), Some("01"));
-    let dir = repo.join(".agents");
-    fs::create_dir(&dir).unwrap();
-    let config = dir.join("worker.env");
-    fs::write(&config,"# private resources\nTEST_PORT=3${TOMCAT_WORKER_SLOT}0\nDIR=\"${TOMCAT_WORKTREE}/my resources\"\nLABEL=${PARENT}\n").unwrap();
-    let env = w.environment(&two, &parent).unwrap();
-    assert_eq!(env.get("TEST_PORT"), Some("3020"));
-    assert_eq!(env.get("LABEL"), Some("inherited"));
-    assert_eq!(
-        env.get("DIR").unwrap(),
-        format!("{}/my resources", w.worktree_path.display())
-    );
-    assert_eq!(parent.get("TEST_PORT"), None);
-    fs::write(&config, "OK=yes\n\nnot valid assignment\n").unwrap();
-    assert!(w
-        .environment(&one, &parent)
-        .unwrap_err()
-        .contains("worker.env:3"));
-    fs::write(&config, "TOMCAT_WORKER_SLOT=99\n").unwrap();
-    assert!(w.environment(&one, &parent).is_err());
-    let _rest: Vec<_> = (3..=16)
+    let token = tokio_util::sync::CancellationToken::new();
+    let env = w.slot_environment(&one, &parent).unwrap();
+    assert_eq!(env.get("TOMCAT_WORKER_SLOT"), Some("1"));
+    let rest: Vec<_> = (3..=16)
         .map(|_| WorkerSlot::reserve(&root).unwrap())
         .collect();
+    for slot in [&one, &two, &rest[5]] {
+        let base = w.slot_environment(slot, &parent).unwrap();
+        let env=super::super::worker_env::evaluate("TEST_PORT=$((3000 + TOMCAT_WORKER_SLOT * 10))\nDIR=\"${TOMCAT_WORKTREE}/my resources\"\nLABEL=${PARENT:?missing}", &repo,base,&token).await.unwrap();
+        assert_eq!(
+            env.get("TEST_PORT").unwrap().parse::<u16>().unwrap(),
+            3000 + u16::from(slot.number) * 10
+        );
+        assert_eq!(env.get("LABEL"), Some("inherited"));
+        assert_eq!(
+            env.get("DIR").unwrap(),
+            format!("{}/my resources", w.worktree_path.display())
+        );
+    }
+    assert_eq!(parent.get("TEST_PORT"), None);
+    for (script, reason) in [
+        ("TEST_PORT=${MISSING:?need-test-port}", "need-test-port"),
+        ("TOMCAT_WORKER_SLOT=99", "TOMCAT_WORKER_SLOT"),
+        ("exit 0", "snapshots"),
+    ] {
+        let err = super::super::worker_env::evaluate(script, &repo, env.clone(), &token)
+            .await
+            .unwrap_err();
+        assert!(err.contains(reason), "{err}");
+    }
     assert!(WorkerSlot::reserve(&root).is_err());
     drop(one);
     assert_eq!(WorkerSlot::reserve(&root).unwrap().number, 1);

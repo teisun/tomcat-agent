@@ -45,6 +45,7 @@ pub mod safety;
 pub mod todo_runtime;
 pub mod verify;
 pub(crate) mod worker;
+mod worker_env;
 mod worker_resume;
 mod worker_scope;
 pub(crate) mod worker_workspace;
