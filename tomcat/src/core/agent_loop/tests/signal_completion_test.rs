@@ -131,8 +131,8 @@ fn fixture(
 }
 
 #[tokio::test]
-async fn worker_reports_wait_for_answers_and_arrive_one_at_a_time() {
-    let (mut agent, requests, _, _) = fixture(vec![call(), text(), call(), text(), text()], vec![]);
+async fn worker_reports_arrive_together_at_the_next_tool_boundary() {
+    let (mut agent, requests, _, _) = fixture(vec![call(), text()], vec![]);
     let rt = crate::core::plan_runtime::PlanRuntime::new("parent");
     rt.child_reports.bind(agent.follow_up_queue.clone());
     for id in ["worker-A", "worker-B"] {
@@ -158,16 +158,7 @@ async fn worker_reports_wait_for_answers_and_arrive_one_at_a_time() {
                 .collect()
         })
         .collect();
-    assert_eq!(
-        delivered,
-        vec![
-            vec![],
-            vec![],
-            vec!["worker-A"],
-            vec!["worker-A"],
-            vec!["worker-A", "worker-B"]
-        ]
-    );
+    assert_eq!(delivered, vec![vec![], vec!["worker-A", "worker-B"]]);
     assert!(!rt.child_reports.ready());
 }
 

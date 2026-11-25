@@ -26,6 +26,41 @@ impl PlanRuntime {
             parent,
         });
     }
+    pub(crate) fn cleanup_finished_worker_branches(&self) {
+        let Some(q) = self.child_queries.get() else {
+            return;
+        };
+        for row in q.registry.child_rows(&q.parent) {
+            if !row.state.active() {
+                if let Some((w, _)) = row.workspace {
+                    w.cleanup_merged_branch();
+                }
+            }
+        }
+    }
+
+    pub(super) fn finished_worker_hint(&self, owner: &str) -> Option<String> {
+        let q = self.child_queries.get()?;
+        let row = q
+            .registry
+            .child_rows(&q.parent)
+            .into_iter()
+            .rev()
+            .find(|row| {
+                !row.state.active()
+                    && row.role == "worker"
+                    && row
+                        .name
+                        .as_ref()
+                        .is_some_and(|n| n.to_lowercase() == owner.to_lowercase())
+            })?;
+        let (workspace, _) = row.workspace?;
+        let merge = workspace.merge_state().unwrap_or("unknown");
+        Some(format!(
+            "{owner} ({}, {:?}), branch {}: {merge}. Retrieve its report with subagent_output.",
+            row.id, row.state, workspace.branch
+        ))
+    }
     pub(crate) fn has_unsettled_children(&self) -> bool {
         self.child_queries
             .get()

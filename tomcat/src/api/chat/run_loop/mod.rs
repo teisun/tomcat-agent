@@ -260,11 +260,7 @@ fn drain_planned_turn_messages(
     ctx: &ChatContext,
     input_message: Option<ChatMessage>,
 ) -> Vec<ChatMessage> {
-    let mut followups = drain_follow_up_messages(ctx);
-    if input_message.is_none() {
-        followups.extend(ctx.session_runtime.plan_runtime.child_reports.take_worker());
-    }
-    compose_planned_turn_messages_from_message(input_message, followups)
+    compose_planned_turn_messages_from_message(input_message, drain_follow_up_messages(ctx))
 }
 
 pub(crate) fn append_planned_messages_with_rehydrate_retry(

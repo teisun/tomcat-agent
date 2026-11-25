@@ -32,10 +32,10 @@ fn tool(id: &str, name: &str, args: Value) -> RecordingStreamPlan {
         }),
     ])
 }
-async fn report(rt: &PlanRuntime) -> Value {
+async fn report(rt: &PlanRuntime, queue: &Mutex<Vec<crate::core::llm::ChatMessage>>) -> Value {
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
-            if let Some(msg) = rt.child_reports.take_worker() {
+            if let Some(msg) = queue.lock().pop() {
                 return serde_json::from_str(msg.text_content().unwrap()).unwrap();
             }
             rt.child_reports.changed.notified().await;
@@ -252,7 +252,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         true
     );
     last.send("read queued instruction".into()).unwrap();
-    let done = report(rt).await;
+    let done = report(rt, &followups).await;
     assert_eq!(done["status"], "completed", "{done}");
     let facts = &done["report"];
     assert_eq!(facts["commitCount"], 1, "{facts}");
@@ -295,7 +295,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     ] {
         assert_eq!(first[k], second[k], "{k}");
     }
-    let done = report(rt).await;
+    let done = report(rt, &followups).await;
     assert_eq!(done["report"]["commitCount"], 2, "{done}");
     assert_eq!(done["report"]["planTodos"], facts["planTodos"]);
     assert_eq!(
@@ -314,12 +314,24 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     let branch = first["branch"].as_str().unwrap();
     git(repo, &["merge", "--no-ff", "-m", "integrate", branch]);
     let integrated = git(repo, &["rev-parse", "HEAD"]);
-    git(repo, &["branch", "-d", branch]);
+    let next = rt.next_action(&read_plan(&path).unwrap().frontmatter).await;
+    let crate::core::plan_runtime::NextAction::ContinueWork { remaining_work } = next else {
+        panic!("missing unfinished todo")
+    };
+    let hint = remaining_work.join(" ");
+    assert!(
+        hint.contains(id.as_str().unwrap())
+            && hint.contains("subagent_output")
+            && hint.contains("merged"),
+        "{hint}"
+    );
+    rt.cleanup_finished_worker_branches();
+    assert!(git(repo, &["branch", "--list", branch]).is_empty());
     let third = rt.workers.resume(rt, &resume, "after-merge").await.unwrap();
     assert_eq!(third["id"], first["id"]);
     assert_eq!(third["description"], first["description"]);
     assert_eq!(third["baseCommit"], integrated);
-    let _ = report(rt).await;
+    let _ = report(rt, &followups).await;
     let reqs = requests.lock();
     let resumed = reqs
         .iter()

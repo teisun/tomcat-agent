@@ -1020,7 +1020,20 @@ impl PlanRuntime {
             )
         });
         let remaining_work = remaining_work
-            .map(|todo| format!("- {} ({})", todo.id, todo.status.as_str()))
+            .map(|todo| {
+                let mut line = format!("- {} ({})", todo.id, todo.status.as_str());
+                if frontmatter.state == file_store::PlanFileState::Executing {
+                    if let Some(hint) = todo
+                        .worker
+                        .as_deref()
+                        .and_then(|name| self.finished_worker_hint(name))
+                    {
+                        line.push_str(": ");
+                        line.push_str(&hint);
+                    }
+                }
+                line
+            })
             .collect::<Vec<_>>();
         if remaining_work.is_empty() {
             NextAction::Done

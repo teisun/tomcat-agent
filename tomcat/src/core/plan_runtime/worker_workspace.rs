@@ -236,6 +236,12 @@ impl WorkerWorkspace {
             },
         )
     }
+    /// A retained checkout or a branch not merged into this checkout is never forced away.
+    pub(super) fn cleanup_merged_branch(&self) {
+        if matches!(self.merge_state(), Ok("merged")) {
+            let _ = git(&self.repo, ["branch", "-d", "--", &self.branch]);
+        }
+    }
     pub fn finish(&self) -> serde_json::Value {
         let head = git(
             &self.repo,

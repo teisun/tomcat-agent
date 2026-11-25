@@ -80,6 +80,11 @@ impl AgentLoop {
         self.start_idx = turn_start.min(messages.len());
         let outcome = self.run_inner(&mut messages).await;
         self.steering_queue.lock().close_and_clear();
+        if self.config.subagent_type.is_root() {
+            if let Some(rt) = &self.config.plan_runtime {
+                rt.cleanup_finished_worker_branches();
+            }
+        }
         self.park_messages(messages);
         outcome
     }
@@ -129,29 +134,6 @@ impl AgentLoop {
                         return AgentRunOutcome::Completed(result);
                     }
 
-                    let answered = messages.last().is_some_and(|m| {
-                        m.role == ChatMessageRole::Assistant
-                            && super::request_retry::is_normal_stop_finish_reason(
-                                m.finish_reason.as_deref(),
-                            )
-                            && m.tool_calls.as_ref().is_none_or(Vec::is_empty)
-                            && m.error_code.is_none()
-                            && m.error_message.is_none()
-                            && m.text_content().is_some_and(|text| !text.trim().is_empty())
-                    });
-                    if answered
-                        && self.config.subagent_type.is_root()
-                        && !self.cancel_token.is_cancelled()
-                    {
-                        if let Some(report) = self
-                            .config
-                            .plan_runtime
-                            .as_ref()
-                            .and_then(|rt| rt.child_reports.take_worker())
-                        {
-                            self.follow_up_queue.lock().push(report);
-                        }
-                    }
                     if self.follow_up_queue.lock().is_empty()
                         && self.steering_queue.lock().close_if_empty()
                     {

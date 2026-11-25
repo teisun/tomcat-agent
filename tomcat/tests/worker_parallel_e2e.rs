@@ -121,8 +121,8 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
         .filter_map(|m| serde_json::from_str::<Value>(m["content"].as_str()?).ok())
         .filter(|v| v["source"] == "subagent_report" && v["type"] == "worker")
         .collect();
-    if let Some(r) = reports.last() {
-        let n = reports.len();
+    for (i, r) in reports.iter().enumerate() {
+        let n = i + 1;
         let facts = &r["report"];
         let Some(branch) = facts["branch"].as_str() else {
             return answer("invalid report");
@@ -143,9 +143,11 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
                 facts["headCommit"].as_str().unwrap(),
             );
         }
-        if n == 1 {
-            return answer("first merge finished");
-        }
+    }
+    if reports.len() == 1 {
+        return answer("first merge finished");
+    }
+    if reports.len() >= 2 {
         if planned && !called("accepting") {
             return mark("accepting", "verify-all", "in_progress", "");
         }
@@ -268,6 +270,14 @@ fn drive(planned: bool) {
             ]
         ),
         "2"
+    );
+    assert!(git(root, &["branch", "--list", "tomcat/worker-*"]).is_empty());
+    assert_eq!(
+        git(root, &["worktree", "list", "--porcelain"])
+            .lines()
+            .filter(|s| s.starts_with("worktree "))
+            .count(),
+        1
     );
     let parent_end = |id: &str| {
         frames

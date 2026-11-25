@@ -12,7 +12,8 @@ async fn worker_reports_hold_plan_open_and_are_invalidated_by_parent_stop() {
     let mut fm = sample_frontmatter();
     fm.state = PlanFileState::Executing;
     let rt = PlanRuntime::new("parent");
-    rt.child_reports.bind(Default::default());
+    let queue = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    rt.child_reports.bind(queue.clone());
     let batch = rt.child_reports.batch().unwrap();
     assert_eq!(rt.next_action(&fm).await, NextAction::AwaitChildren);
     batch.publish_worker("a", "completed", serde_json::json!({}));
@@ -21,7 +22,7 @@ async fn worker_reports_hold_plan_open_and_are_invalidated_by_parent_stop() {
     let racing = rt.child_reports.batch().unwrap();
     rt.child_reports.discard();
     racing.publish_worker("late", "completed", serde_json::json!({}));
-    assert!(rt.child_reports.take_worker().is_none());
+    assert!(queue.lock().is_empty());
     assert!(matches!(
         rt.next_action(&fm).await,
         NextAction::ContinueWork { .. }
