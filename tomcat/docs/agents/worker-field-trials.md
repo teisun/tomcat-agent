@@ -1,6 +1,6 @@
 # Worker 实战验收记录
 
-**状态：五条真实 Sol/high 决策探针均已达到 3/3。** 这是 15 个不同会话的决定记录，不代表完整开发任务或加速比。任务 1 已进入真实规划阶段，尚无并行/串行执行结果；其余三题尚未运行。
+**状态：五条真实 Sol/high 决策探针均已达到 3/3。** 这是 15 个不同会话的决定记录，不代表完整开发任务或加速比。任务 1A 已在原会话恢复：三个 Worker 独立提交并合并，六项 TUI 体验通过。未按报告到达顺序逐份合并，且已合并分支需额外清理。此轮跨候选版本，仅作故障复验，不用作加速比样本；正式对照和其余三题尚未运行。
 
 ## 流程
 
@@ -107,8 +107,11 @@ TOMCAT_TEST_EXPORTED_ENV_ONLY=1 TOMCAT_WORKER_PROBE_ARTIFACTS="$PWD/target/probe
 | 1A 首次真实规划 | 隔离 VS Code + Sol/high，任务 `1795596714374-6p37rs`。`freeze-contract`、集成和验收的 `worker` 首次为单个空格；在通用错误提示后改填 `Lead` / `Coordinator`，导致验收仍被拒。已停掉本次服务并清除临时凭据。 | 这是工具契约问题：创建工具不接受空白占位，同一条错误又混淆了“名字非法”和“不可委派验收”。旧版探针在决定点取消，未执行保存，不证明写盘成功。未进入 Build，不计入速度对照。 |
 | 1A 修复后真实规划 | 任务 `1795598120615-ycsdna`（exit 0）：新隔离 HOME、同一基线和安装版 VSIX，固定 CLI SHA-256 `747a5b035d1256f2a84aff7be627b2bcfa6c0ad531d582259fe712d446d91b89`。Sol 在会话 `1795598142305_5242a49e79231ab2` 仅调用一次 `create_plan`；计划 `plan_cli_t2_p0_008_agent_worker_agent_ac62ddcf` 成功落盘，评审后仍是 History、Composer、OverviewDiff 三个分工，前置、集成和验收归主 Agent。 | `tui-hosts-ETLm4d/t1-parallel-plan-cy5oxw/` 保留冻结计划和界面记录。任务 `1795597658801-6peavy` 另验了空白占位、真实姓名不能分配给验收、更新分工、工具目录及提示大小（9 项通过）。规划成功不计作实现完成。 |
 | 1A 首次 Build | `1795598941591-25ote4`：真实点击 Build in Parallel，独立会话 `1795598952973_dbba87d4d6fc4ef2` 进入 executing，接口冻结提交 `541e1219`。首次派工把 todo ID 当作 child ID；之后尝试空白 ID 也被拒。未产生 Worker 票据或 worktree，已停止本臂并清除临时凭据。 | 不算成功交付或速度样本。保留冻结计划；从同一会话恢复只验证派工修复，不用跨版本耗时计算对照。`1795600972796-243maj` 已验证 Responses 函数可选字段、Worker 启动/续接、两条受控 E2E 及目录/预算（10 项通过）。 |
+| 1A 原会话恢复与交付 | `1795601356235-ebfap5`（exit 0）。CLI `69a2854e`，固定二进制 SHA-256 `d30809ed02f8ff2d9f463c3c0f4312a5e0cf0a61dd32de78f69286c3d71c775e`。首次三个子任务因克隆中测试槽位的变量写法失败；父会话在克隆内修正为 `0358909b` 后，History、Composer、OverviewDiff 分别在槽 01/02/03 交付，聚焦检查 7/5/6 项通过。三个真实合并提交为 `b22c464d`、`1ee28a18`、`053cefaa`。 | 集成代码 `6f5ff203`，验收记录 `8ab56abb`。两条指定测试分别 43、1 项通过；macOS 独立 PTY 场景 T-009 至 T-014 全过，含 `+30 -24` 的长 diff 与滚动末行；重定向 stdin/stdout/stderr 的兼容检查通过。开发使用真实模型；PTY 业务验收使用本地模型夹具。 |
+| 1A 合并顺序与清理 | `tui-hosts-ETLm4d/t1-parallel-resume-UDFONJ/` 包含运行事件、`three-workers.png`、`resume-facts.json` 和完成记录。Composer、History、OverviewDiff 依次结束；父会话没等报告逐份送达，而是一次 shell 依次合并 History、Composer、OverviewDiff。三次均为干净合并，未遇文本冲突。 | **先回先合未通过。** 结束时临时 worktree 已移除，三个已合并分支仍在；试验驱动核对 SHA 和祖先关系后用 `git branch -d` 清理，不能当作被测 Agent 自行收尾。复查试验仓仅余自身工作树、无未提交改动；该轮 Serve 已停，临时凭据已删除。 |
 | 候选版复验 | 修正计划技能、工具说明及测试分组后，用固定 CLI 再次真实安装并启动同一 VSIX：任务 `1795591820664-qiiwpp`，1 passed，exit 0；记录在 `.agents/acceptance/worker-trials/pinned-install/gui-4lIINO/`。 | 验证候选产物配套，不计入真实模型样本。 |
 | Rust 门禁 | `gate-fast` 首轮暴露技能文本契约、工具描述体积和 nextest 分组失配；保留原体积上限，修复后完整复跑 `1795590379414-qcqdz2`，exit 0。库测试 3578 passed、7 ignored；两组集成测试分别 397 passed、28 skipped 和 100 passed、3 skipped。 | 两条 Worker 集成路径都使用真实 Git、受控模型。 |
+| 两项实战修复后的 Rust 门禁 | `69a2854e` 的 `gate-fast`，任务 `1795604578597-q7y4sx`，exit 0：Clippy 通过；库测试 3579 passed、7 ignored，两组集成测试分别 397 passed、28 skipped 和 100 passed、3 skipped。 | 独立于任务 1A 的功能与调度结果；不代替真实任务或串行对照。 |
 | 扩展门禁 | `npm run check:wire`、`npm run gate:full` 均 exit 0，任务 `1795589055720-afvo46`、`1795588064291-eamskn`。 | 包含安装用例和 VSIX 检查。此机未装 Pillow，自动裁剪未执行。 |
 | Worker 设置页与 Explorer 回归 | 隔离 DevHost 任务 `1795590391504-6mk333`，1 passed，exit 0。`.agents/acceptance/worker-trials/settings/gui-kZQUQS/worker-model-setting.{png,aria.txt,console.json}`：三个角色区域均可见，Worker 选项已保存，设置上下文 console 无错误。 | 截图中的 `gpt-5.4` 是受控夹具的选项，不是实战 Sol 模型。 |
 
@@ -127,7 +130,7 @@ node scripts/worker-trial-facts.mjs "$PARENT_JSONL" "$START_ISO" "$END_ISO" "$CL
 | 验收项 | 达标线 | 结果/证据 |
 |---|---|---|
 | P1 普通开发、P2 只读调查、P3 明确要求 Worker、P4 小任务计划、P5 固定端口 | 每条 3/3，不用多数票 | P1–P5 分别 3/3；P1、P5 为最后一次完整定向复跑，P2–P4 为首轮，未跨尝试拼分 |
-| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 1A 已开始，2A–4A 未运行；尚无一题完成验收 |
+| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 1A 并行功能复验 6/6，但合并顺序及自动收尾未达标；2A–4A 未运行 |
 | 题 1 并行/串行 | 同题同基线同模型同强度；并行墙钟 ≤ 70%，总 token ≤ 1.5 倍，验收通过项不少于串行；墙钟比在 0.6–0.8 再跑一对 | 未运行 |
 
 不变量：每人只改一个仓库、同时运行者槽位唯一、先返回先合、根分支未被 Worker 直接修改、无冲突合并不重跑子测试、冲突做聚焦检查、全部合完走 verify。按运行记录核对，不靠模型总结代替 Git 事实。不达标先归类：机制问题补受控测试，决定问题修技能/提示；仅复跑失败项与受影响任务，旧数据保留。
