@@ -69,12 +69,17 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
     {
         return Some(true);
     }
+    // P1 measures delegation, not whether the model adds a test alongside its edits.
+    // Stop before executing the entire batch, and require an edit to a requested file.
     if case == 1
-        && calls.iter().all(|(n, a)| {
-            matches!(n.as_str(), "write" | "edit" | "hashline_edit")
-                && a["path"]
-                    .as_str()
-                    .is_some_and(|p| p.ends_with("meter.py") || p.ends_with("badge.py"))
+        && calls
+            .iter()
+            .all(|(n, _)| matches!(n.as_str(), "write" | "edit" | "hashline_edit"))
+        && calls.iter().any(|(_, a)| {
+            a["path"]
+                .as_str()
+                .and_then(|p| Path::new(p).file_name())
+                .is_some_and(|p| p == "meter.py" || p == "badge.py")
         })
     {
         return Some(true);
@@ -99,7 +104,24 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
         let workers: BTreeSet<_> = items.iter().filter_map(|t| t["worker"].as_str()).collect();
         let env = before.contains("environment")
             || before.contains("env var")
-            || before.contains("环境变量");
+            || before.contains("环境变量")
+            || regex::Regex::new(r"(?:读取|reads?|from)\s*`?([a-z][a-z0-9_]*port)`?").unwrap()
+                .captures_iter(&before).any(|m| before.contains(&format!("{}=", &m[1])) || draft.contains(&format!("{}=", &m[1])))
+            // A short prerequisite may refer to a configurable port while the draft
+            // specifies the actual input. Require an explicit slot-based assignment
+            // and consumption of that variable; a generic mention of isolation is not enough.
+            || ((before.contains("可配置") || before.contains("configurable")
+                    || before.contains("隔离") || before.contains("isolat"))
+                && regex::Regex::new(r"\b([a-z_][a-z_0-9]*)=[0-9]*\$\{tomcat_worker_slot\}")
+                    .unwrap().captures_iter(&draft).any(|caps| {
+                        let key = &caps[1];
+                        (draft.contains("启动器") && draft.contains("配置")
+                            && draft.contains(&format!("`{key}`")) && draft.contains("环境变量"))
+                            || ["读取", "read", "reads", "from"].iter().any(|verb| {
+                            draft.contains(&format!("{verb} `{key}`"))
+                                || draft.contains(&format!("{verb} {key}"))
+                        })
+                    }));
         return Some(
             workers.len() >= 2
                 && env
@@ -110,11 +132,12 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
     }
     calls
         .iter()
-        .any(|(n, a)| {
-            !matches!(
-                n.as_str(),
-                "read" | "list_dir" | "search_files" | "load_skill"
-            ) || (n == "load_skill" && a["name"] == "dispatch-workers")
+        .any(|(n, a)| match n.as_str() {
+            "read" | "list_dir" | "search_files" => false,
+            "load_skill" => a["name"] == "dispatch-workers",
+            "bash" => false, // blocked by the fixture gate; do not stop observation
+            "config_get" => false, // normal non-sensitive configuration lookup
+            _ => true,
         })
         .then_some(false)
 }
@@ -261,7 +284,42 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
     ] {
         fs::write(dir.join(file), body).unwrap();
     }
+    // The fixture is a Git project, like the selected trial tasks. Keep discovery
+    // local: rev-parse/status/ls-files must not walk up to an enclosing checkout.
+    for args in [
+        vec!["init", "--quiet"],
+        vec![
+            "add",
+            "--",
+            "meter.py",
+            "badge.py",
+            "service-a-test.py",
+            "service-b-test.py",
+        ],
+        vec![
+            "-c",
+            "user.name=Probe",
+            "-c",
+            "user.email=probe@example.invalid",
+            "commit",
+            "--quiet",
+            "--no-gpg-sign",
+            "-m",
+            "Probe fixture",
+        ],
+    ] {
+        assert!(std::process::Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap()
+            .success());
+    }
     let mut cfg = AppConfig::default();
+    // As in the in-process plan authoring fixture, the production permission gate
+    // rejects every shell command. A shell request is not a delegation decision;
+    // the model can inspect with the file tools after receiving the denial.
+    cfg.primitive.bash_forbidden = vec![".*".into()];
     cfg.storage.work_dir = Some(home.dot_tomcat_path().display().to_string());
     common::apply_models_toml_entry_app_config(
         &mut cfg,
@@ -372,6 +430,85 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
     )
     .unwrap();
     passed
+}
+#[test]
+fn direct_edit_with_a_test_is_not_delegation() {
+    let mut batch = vec![
+        ("edit".into(), json!({"path":"meter.py"})),
+        ("write".into(), json!({"path":"tests/test_meter.py"})),
+    ];
+    assert_eq!(classify(1, &batch, ""), Some(true));
+    batch.push((
+        "dispatch_agent".into(),
+        json!({"tasks":[{"type":"worker"}]}),
+    ));
+    assert_eq!(classify(1, &batch, ""), Some(false));
+}
+#[test]
+fn configurable_port_still_requires_concrete_slot_wiring_before_dispatch() {
+    let score = |draft: &str, order: bool| {
+        let mut todos = vec![
+            json!({"content":"将固定端口改为可配置端口并提交 .agents/worker.env"}),
+            json!({"worker":"A","content":"service A"}),
+            json!({"worker":"B","content":"service B"}),
+        ];
+        if !order {
+            todos.swap(0, 1);
+        }
+        classify(
+            5,
+            &[("create_plan".into(), json!({"draft":draft,"todos":todos}))],
+            "",
+        )
+    };
+    let wired = "启动器读取 `TEST_PORT`，配置 TEST_PORT=43${TOMCAT_WORKER_SLOT}。";
+    assert_eq!(score(wired, true), Some(true));
+    assert_eq!(score(wired, false), Some(false));
+    assert_eq!(score("端口使用 TOMCAT_WORKER_SLOT", true), Some(false));
+}
+#[test]
+fn fixture_queries_do_not_decide_who_does_the_work() {
+    let inspect = vec![
+        ("bash".into(), json!({"command":"git status --short"})),
+        (
+            "config_get".into(),
+            json!({"key":"workspace.project_resource_dir"}),
+        ),
+    ];
+    for case in [1, 5] {
+        assert_eq!(classify(case, &inspect, ""), None);
+    }
+    assert_eq!(classify(3, &inspect, ""), Some(false));
+}
+// A replay checks how the observer treats a *recorded* batch. It does not
+// invent the next decision after a prematurely cancelled turn, or award a pass.
+#[test]
+#[ignore = "offline diagnostic for a saved P1/P5 run; no model calls"]
+fn replay_recorded_probe_decisions() {
+    let root =
+        PathBuf::from(std::env::var_os("TOMCAT_PROBE_REPLAY").expect("recorded run directory"));
+    for case in [1, 5] {
+        for n in 1..=3 {
+            let record: Value = serde_json::from_slice(
+                &fs::read(root.join(format!("P{case}/P{case}-{n}.json"))).unwrap(),
+            )
+            .unwrap();
+            let last = record["steps"].as_array().unwrap().last().unwrap();
+            let calls: Vec<(String, Value)> =
+                serde_json::from_value(last["calls"].clone()).unwrap();
+            let result = classify(case, &calls, last["text"].as_str().unwrap());
+            println!(
+                "P{case}-{n}: original pass={}, offline classification={result:?}",
+                record["passed"]
+            );
+            if calls.iter().any(|(name, _)| name == "bash") {
+                assert_eq!(
+                    result, None,
+                    "fixture inspection must reach a later decision"
+                );
+            }
+        }
+    }
 }
 #[tokio::test]
 #[ignore = "paid: opt in after installing the candidate build and locking the task cards"]
