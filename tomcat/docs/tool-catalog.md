@@ -1347,20 +1347,26 @@ Parameters:
             "description": "State the goal, scope and expected result; the child cannot see this chat."
           },
           "id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Worker only: append if running, else resume. Omit repo and name."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Worker only: null/omit for NEW. To continue, use the returned child ID, not a todo ID or name; omit repo/name."
           },
           "repo": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Worker Git repo; default: parent cwd."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New Worker Git repo; null/omit for parent cwd."
           },
           "name": {
-            "type": "string",
-            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 32,
-            "description": "Worker plan group; omit for a random ad hoc name."
+            "description": "New Worker plan group; null/omit for an ad hoc name."
           }
         },
         "required": [

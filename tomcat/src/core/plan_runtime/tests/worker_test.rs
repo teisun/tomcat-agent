@@ -200,6 +200,15 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         .unwrap_err()
         .contains("Jerry"));
     task["name"] = json!("jerry");
+    task["repo"] = Value::Null;
+    task["id"] = json!("turn-history");
+    assert!(rt
+        .workers
+        .dispatch(rt, &task, "conflicting-id")
+        .await
+        .unwrap_err()
+        .contains("set id to null"));
+    task["id"] = json!(" ");
     let first = rt.workers.dispatch(rt, &task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
     assert_eq!(first["name"], "Jerry");
@@ -214,8 +223,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     })
     .await
     .unwrap();
-    let second_brief =
-        json!({"type":"worker","id":id,"description":"extend","prompt":"additional instruction"});
+    let second_brief = json!({"type":"worker","id":id,"repo":null,"name":null,"description":"extend","prompt":"additional instruction"});
     main.streams
         .lock()
         .push(RecordingStreamPlan::Immediate(vec![

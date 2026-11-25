@@ -405,7 +405,11 @@ pub(super) fn convert_tools_to_responses(tools: &[Value]) -> Vec<Value> {
                 Some(f) => f,
                 None => return t.clone(),
             };
-            let mut out = json!({"type": "function"});
+            // Responses may normalize an unspecified strict mode by requiring all
+            // properties. Preserve the source function's optional parameters (e.g.
+            // a new dispatch has no continuation id) and any explicit strict opt-in.
+            let mut out =
+                json!({"type": "function", "strict": func["strict"].as_bool().unwrap_or(false)});
             if let Some(name) = func.get("name").and_then(Value::as_str) {
                 out["name"] = Value::String(name.to_string());
             }

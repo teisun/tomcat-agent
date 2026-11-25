@@ -174,10 +174,17 @@ impl Workers {
             if description.chars().any(char::is_control) || description.chars().count() > 120 {
                 return Err("invalid Worker description".into());
             }
-            let resume_id = item.get("id").map(|_| text("id")).transpose()?;
+            let optional = |key: &str| match &item[key] {
+                Value::Null => Ok(None),
+                Value::String(s) => Ok(Some(s.trim()).filter(|s| !s.is_empty())),
+                _ => Err(format!("Worker {key} must be a string or null")),
+            };
+            let resume_id = optional("id")?;
+            let repo = optional("repo")?;
+            let requested = optional("name")?.map(str::to_owned);
             if let Some(id) = resume_id {
-                if item.get("repo").is_some() || item.get("name").is_some() {
-                    return Err("Worker continuation keeps its repo and name; omit both".into());
+                if repo.is_some() || requested.is_some() {
+                    return Err("New Worker: set id to null and supply name/repo. Continue: use the child ID from a ticket and leave name/repo null.".into());
                 }
                 let active = self.active.lock();
                 if let Some((_, inbox)) = active.get(id) {
@@ -206,8 +213,8 @@ impl Workers {
             let resume_identity = resume_id.zip(saved.as_ref().map(|s| s.revision));
             let target = if let Some(s) = &saved {
                 s.workspace.repo.clone()
-            } else if item.get("repo").is_some() {
-                deps.primitive.resolve_path(text("repo")?)
+            } else if let Some(repo) = repo {
+                deps.primitive.resolve_path(repo)
             } else {
                 deps.agent_workspace_dir.clone()
             };
@@ -222,11 +229,6 @@ impl Workers {
             } else {
                 BTreeMap::new()
             };
-            let requested = item
-                .get("name")
-                .map(|_| text("name"))
-                .transpose()?
-                .map(str::to_owned);
             let (model, level) = deps.resolve_model_settings(rt, Some(ModelRole::Worker));
             let tools = self.tools.read().clone();
             let runtime = resolve_subagent_runtime(

@@ -476,6 +476,10 @@ fn convert_tools_to_responses_translates_function_shape() {
     assert_eq!(out[0]["type"], "function");
     assert_eq!(out[0]["name"], "echo");
     assert_eq!(out[0]["description"], "Echo back");
+    assert_eq!(out[0]["strict"], false);
+    let mut strict = tools.clone();
+    strict[0]["function"]["strict"] = json!(true);
+    assert_eq!(convert_tools_to_responses(&strict)[0]["strict"], true);
     assert_eq!(out[0]["parameters"]["type"], "object");
 }
 

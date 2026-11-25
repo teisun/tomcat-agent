@@ -106,6 +106,7 @@ TOMCAT_TEST_EXPORTED_ENV_ONLY=1 TOMCAT_WORKER_PROBE_ARTIFACTS="$PWD/target/probe
 | P1、P5 最终定向复跑 | `1795595559076-2rw6l4`，两题分别 exit 0，各 3/3；可在 `sol-probe-gate-T9Nwzz/P{1,5}` 逐项回看三个自行编辑决定和三个并行计划决定。 | 观察器使用夹具权限门禁拒绝 shell，不把 shell 请求判作派工。3 个离线回归和一次离线回放通过，不计入真实样本。P2–P4 沿用首轮 `sol-probe-run-kOwWbW/probes`。合并核对 15 个互异会话、请求的模型和强度、工具事件归属、中断及决定未执行，全部成立。 |
 | 1A 首次真实规划 | 隔离 VS Code + Sol/high，任务 `1795596714374-6p37rs`。`freeze-contract`、集成和验收的 `worker` 首次为单个空格；在通用错误提示后改填 `Lead` / `Coordinator`，导致验收仍被拒。已停掉本次服务并清除临时凭据。 | 这是工具契约问题：创建工具不接受空白占位，同一条错误又混淆了“名字非法”和“不可委派验收”。旧版探针在决定点取消，未执行保存，不证明写盘成功。未进入 Build，不计入速度对照。 |
 | 1A 修复后真实规划 | 任务 `1795598120615-ycsdna`（exit 0）：新隔离 HOME、同一基线和安装版 VSIX，固定 CLI SHA-256 `747a5b035d1256f2a84aff7be627b2bcfa6c0ad531d582259fe712d446d91b89`。Sol 在会话 `1795598142305_5242a49e79231ab2` 仅调用一次 `create_plan`；计划 `plan_cli_t2_p0_008_agent_worker_agent_ac62ddcf` 成功落盘，评审后仍是 History、Composer、OverviewDiff 三个分工，前置、集成和验收归主 Agent。 | `tui-hosts-ETLm4d/t1-parallel-plan-cy5oxw/` 保留冻结计划和界面记录。任务 `1795597658801-6peavy` 另验了空白占位、真实姓名不能分配给验收、更新分工、工具目录及提示大小（9 项通过）。规划成功不计作实现完成。 |
+| 1A 首次 Build | `1795598941591-25ote4`：真实点击 Build in Parallel，独立会话 `1795598952973_dbba87d4d6fc4ef2` 进入 executing，接口冻结提交 `541e1219`。首次派工把 todo ID 当作 child ID；之后尝试空白 ID 也被拒。未产生 Worker 票据或 worktree，已停止本臂并清除临时凭据。 | 不算成功交付或速度样本。保留冻结计划；从同一会话恢复只验证派工修复，不用跨版本耗时计算对照。`1795600972796-243maj` 已验证 Responses 函数可选字段、Worker 启动/续接、两条受控 E2E 及目录/预算（10 项通过）。 |
 | 候选版复验 | 修正计划技能、工具说明及测试分组后，用固定 CLI 再次真实安装并启动同一 VSIX：任务 `1795591820664-qiiwpp`，1 passed，exit 0；记录在 `.agents/acceptance/worker-trials/pinned-install/gui-4lIINO/`。 | 验证候选产物配套，不计入真实模型样本。 |
 | Rust 门禁 | `gate-fast` 首轮暴露技能文本契约、工具描述体积和 nextest 分组失配；保留原体积上限，修复后完整复跑 `1795590379414-qcqdz2`，exit 0。库测试 3578 passed、7 ignored；两组集成测试分别 397 passed、28 skipped 和 100 passed、3 skipped。 | 两条 Worker 集成路径都使用真实 Git、受控模型。 |
 | 扩展门禁 | `npm run check:wire`、`npm run gate:full` 均 exit 0，任务 `1795589055720-afvo46`、`1795588064291-eamskn`。 | 包含安装用例和 VSIX 检查。此机未装 Pillow，自动裁剪未执行。 |
@@ -126,7 +127,7 @@ node scripts/worker-trial-facts.mjs "$PARENT_JSONL" "$START_ISO" "$END_ISO" "$CL
 | 验收项 | 达标线 | 结果/证据 |
 |---|---|---|
 | P1 普通开发、P2 只读调查、P3 明确要求 Worker、P4 小任务计划、P5 固定端口 | 每条 3/3，不用多数票 | P1–P5 分别 3/3；P1、P5 为最后一次完整定向复跑，P2–P4 为首轮，未跨尝试拼分 |
-| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 未运行 |
+| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 1A 已开始，2A–4A 未运行；尚无一题完成验收 |
 | 题 1 并行/串行 | 同题同基线同模型同强度；并行墙钟 ≤ 70%，总 token ≤ 1.5 倍，验收通过项不少于串行；墙钟比在 0.6–0.8 再跑一对 | 未运行 |
 
 不变量：每人只改一个仓库、同时运行者槽位唯一、先返回先合、根分支未被 Worker 直接修改、无冲突合并不重跑子测试、冲突做聚焦检查、全部合完走 verify。按运行记录核对，不靠模型总结代替 Git 事实。不达标先归类：机制问题补受控测试，决定问题修技能/提示；仅复跑失败项与受影响任务，旧数据保留。

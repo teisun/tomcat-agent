@@ -1194,9 +1194,9 @@ fn dispatch_parameters_for_mode(allow_worker: bool) -> Value {
     if allow_worker {
         let p = &mut schema["properties"]["tasks"]["items"]["properties"];
         p["type"] = serde_json::json!({"type":"string","enum":["explorer","worker"],"description":"Investigate or implement."});
-        p["id"] = serde_json::json!({"type":"string","minLength":1,"description":"Worker only: append if running, else resume. Omit repo and name."});
-        p["repo"] = serde_json::json!({"type":"string","minLength":1,"description":"Worker Git repo; default: parent cwd."});
-        p["name"] = serde_json::json!({"type":"string","minLength":1,"maxLength":32,"description":"Worker plan group; omit for a random ad hoc name."});
+        p["id"] = serde_json::json!({"type":["string","null"],"description":"Worker only: null/omit for NEW. To continue, use the returned child ID, not a todo ID or name; omit repo/name."});
+        p["repo"] = serde_json::json!({"type":["string","null"],"description":"New Worker Git repo; null/omit for parent cwd."});
+        p["name"] = serde_json::json!({"type":["string","null"],"maxLength":32,"description":"New Worker plan group; null/omit for an ad hoc name."});
     }
     schema
 }
