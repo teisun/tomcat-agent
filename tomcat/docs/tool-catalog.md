@@ -475,10 +475,12 @@ Parameters:
             "description": "Initial status. Defaults to `pending`."
           },
           "worker": {
-            "type": "string",
-            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ],
             "maxLength": 32,
-            "description": "Groups work todos by Worker; not for acceptance."
+            "description": "Delegated work only: Worker name. For parent work and final acceptance, omit or use null/empty string."
           },
           "kind": {
             "type": "string",
@@ -593,9 +595,12 @@ Parameters:
                 "description": "For `upsert` (optional) and `set_status` (required). At most three unassigned todos may be `in_progress`; `in_progress` only allowed when plan.state == executing."
               },
               "worker": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "maxLength": 32,
-                "description": "Assign work to this named Worker. Omit to preserve; empty string clears the assignment."
+                "description": "Worker name for delegated work. Omit/null preserves; empty string clears."
               },
               "todo_kind": {
                 "type": "string",

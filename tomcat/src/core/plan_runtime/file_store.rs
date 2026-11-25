@@ -81,7 +81,9 @@ pub enum PlanError {
     /// 验收 todo 是最终收口步骤，一个 plan 只能有一个。
     #[error("{}", crate::infra::i18n::tr("planFile.acceptanceLimit", &[]))]
     MultipleAcceptanceTodos,
-    #[error("Invalid Worker assignment for todo `{id}`: expected a work item and a non-empty single-line name (max 32 characters)")]
+    #[error("Todo `{id}` is not a work item: it must be parent-owned. Omit `worker` or use an empty string; do not supply a role name.")]
+    WorkerOnNonWork { id: String },
+    #[error("Invalid Worker name on todo `{id}`: use a single name of at most 32 characters without surrounding whitespace or control characters, or omit `worker` for parent-owned work.")]
     InvalidWorker { id: String },
 
     /// 写盘 IO 错误（rename / open / write 等）。
@@ -369,11 +371,13 @@ pub fn validate_frontmatter_invariants(fm: &PlanFileFrontmatter) -> Result<(), P
     }
     let mut seen = std::collections::HashSet::with_capacity(fm.todos.len());
     for t in &fm.todos {
-        if t.worker
-            .as_ref()
-            .is_some_and(|w| t.kind != TodoKind::Work || !valid_worker_name(w))
-        {
-            return Err(PlanError::InvalidWorker { id: t.id.clone() });
+        if let Some(name) = &t.worker {
+            if t.kind != TodoKind::Work {
+                return Err(PlanError::WorkerOnNonWork { id: t.id.clone() });
+            }
+            if !valid_worker_name(name) {
+                return Err(PlanError::InvalidWorker { id: t.id.clone() });
+            }
         }
         if !seen.insert(&t.id) {
             return Err(PlanError::DuplicateTodoId { id: t.id.clone() });

@@ -1,6 +1,6 @@
 # Worker 实战验收记录
 
-**状态：五条真实 Sol/high 决策探针均已达到 3/3。** 这是 15 个不同会话的决定记录，不代表完整开发任务或加速比。四项实战和串行对照尚未开始。
+**状态：五条真实 Sol/high 决策探针均已达到 3/3。** 这是 15 个不同会话的决定记录，不代表完整开发任务或加速比。任务 1 已进入真实规划阶段，尚无并行/串行执行结果；其余三题尚未运行。
 
 ## 流程
 
@@ -48,6 +48,8 @@ TOMCAT_TEST_EXPORTED_ENV_ONLY=1 TOMCAT_WORKER_PROBE_ARTIFACTS="$PWD/target/probe
 | 4A · Multica | `t4-multica` / `trial/t4-multica` | `545fef39603f35c7922f2b01fda6ff3a80cc1702` |
 
 被测产物：扩展 `0.2.22`（不捆绑 CLI），`tomcat/target/worker-field-trial.GCklcO/tomcat-workers-dev.vsix`，SHA-256 `cf8cbe5d6452f7344579c95bbfe99dcb4154e10206538d8acccb651c40fc403f`；`tomcat.path` 使用固定副本 `tomcat/target/worker-field-candidate.B6qTVs/debug/tomcat`（`0.2.3`），SHA-256 `c72617f7d46ca28c70342bc9542f352f4bdf08c93c1f264aa6bf749caff30996`，不随 Cargo 在不同测试特性间重建而变化。VSIX 已在隔离 VS Code 1.106.0 中真实安装并配合该 CLI 运行，日常扩展及服务未更换。
+
+实战候选更新：提交 `595245b2f711773ff1d856040909924ab9758193` 把探针发现的前置 todo 问题修进规划参考。任务 `1795596273909-2h06ia` 构建并固定 CLI `tomcat/target/worker-field-candidate-r2.kQT5M1/debug/tomcat`（SHA-256 `4295e778f77cf0f60b84c4a6722498b6bffa214df9e9cc7558bcbc442f8cf823`），VSIX 摘要不变。任务 `1795596366978-qdy6nd` 对 1A 两个干净的同基线克隆分别安装 `0.2.22`，在不同的临时 HOME 启停各自的 Serve 并核对版本与实例。只做宿主预检，未配置服务端凭据、未发出实战模型请求、未点 Build；不计入墙钟对照。
 
 ### 1A · 终端 TUI（三块并行，对照串行）
 
@@ -102,6 +104,8 @@ TOMCAT_TEST_EXPORTED_ENV_ONLY=1 TOMCAT_WORKER_PROBE_ARTIFACTS="$PWD/target/probe
 | 离线回放后定向复跑 | `1795594230803-u7768o` 回放六个旧样本，仅用于检查判定器；`1795594257484-6ks8gd` 重新请求 Sol/high，两项的三次样本均到达决定点，P1 2/3、P5 1/3。 | P1 第三个样本自行编辑两个目标文件并新增 `test_output.py`，没有派 Worker，但被文件名限制判负。P5 两份计划把 `.agents/worker.env` 的具体路径写在正文，前置 todo 只写隔离与提交，未通过当前判定。保留原始分数，按计划要求复核；不靠重复调用挑选绿样本。 |
 | 前置 todo 修订 | `1795594927048-m55xya`，P1 1/3、P5 0/3。修订并行规划参考，要求把读取哪个环境变量及提交 `.agents/worker.env` 写在派工前的 todo，而不只写在正文。 | 四份未到决定点；一份前置 todo 已写明读取 `TEST_PORT` 和槽位配置，但判定器没有识别。旧结果保留。 |
 | P1、P5 最终定向复跑 | `1795595559076-2rw6l4`，两题分别 exit 0，各 3/3；可在 `sol-probe-gate-T9Nwzz/P{1,5}` 逐项回看三个自行编辑决定和三个并行计划决定。 | 观察器使用夹具权限门禁拒绝 shell，不把 shell 请求判作派工。3 个离线回归和一次离线回放通过，不计入真实样本。P2–P4 沿用首轮 `sol-probe-run-kOwWbW/probes`。合并核对 15 个互异会话、请求的模型和强度、工具事件归属、中断及决定未执行，全部成立。 |
+| 1A 首次真实规划 | 隔离 VS Code + Sol/high，任务 `1795596714374-6p37rs`。`freeze-contract`、集成和验收的 `worker` 首次为单个空格；在通用错误提示后改填 `Lead` / `Coordinator`，导致验收仍被拒。已停掉本次服务并清除临时凭据。 | 这是工具契约问题：创建工具不接受空白占位，同一条错误又混淆了“名字非法”和“不可委派验收”。旧版探针在决定点取消，未执行保存，不证明写盘成功。未进入 Build，不计入速度对照。 |
+| 1A 修复后真实规划 | 任务 `1795598120615-ycsdna`（exit 0）：新隔离 HOME、同一基线和安装版 VSIX，固定 CLI SHA-256 `747a5b035d1256f2a84aff7be627b2bcfa6c0ad531d582259fe712d446d91b89`。Sol 在会话 `1795598142305_5242a49e79231ab2` 仅调用一次 `create_plan`；计划 `plan_cli_t2_p0_008_agent_worker_agent_ac62ddcf` 成功落盘，评审后仍是 History、Composer、OverviewDiff 三个分工，前置、集成和验收归主 Agent。 | `tui-hosts-ETLm4d/t1-parallel-plan-cy5oxw/` 保留冻结计划和界面记录。任务 `1795597658801-6peavy` 另验了空白占位、真实姓名不能分配给验收、更新分工、工具目录及提示大小（9 项通过）。规划成功不计作实现完成。 |
 | 候选版复验 | 修正计划技能、工具说明及测试分组后，用固定 CLI 再次真实安装并启动同一 VSIX：任务 `1795591820664-qiiwpp`，1 passed，exit 0；记录在 `.agents/acceptance/worker-trials/pinned-install/gui-4lIINO/`。 | 验证候选产物配套，不计入真实模型样本。 |
 | Rust 门禁 | `gate-fast` 首轮暴露技能文本契约、工具描述体积和 nextest 分组失配；保留原体积上限，修复后完整复跑 `1795590379414-qcqdz2`，exit 0。库测试 3578 passed、7 ignored；两组集成测试分别 397 passed、28 skipped 和 100 passed、3 skipped。 | 两条 Worker 集成路径都使用真实 Git、受控模型。 |
 | 扩展门禁 | `npm run check:wire`、`npm run gate:full` 均 exit 0，任务 `1795589055720-afvo46`、`1795588064291-eamskn`。 | 包含安装用例和 VSIX 检查。此机未装 Pillow，自动裁剪未执行。 |

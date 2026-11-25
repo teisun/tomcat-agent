@@ -224,7 +224,12 @@ async fn worker_assignment_can_change_in_planning_and_execution_without_rewritin
         if executing {
             mark_plan_executing(&rt, &plan_id, "session-a");
         }
-        for (name, expected) in [("Jerry", Some("Jerry")), ("", None)] {
+        for (name, expected) in [
+            ("Jerry", Some("Jerry")),
+            (" ", None),
+            ("Jerry", Some("Jerry")),
+            ("", None),
+        ] {
             let args = serde_json::from_value(serde_json::json!({"plan_id":plan_id, "ops":[{"kind":"upsert", "id":"t1", "worker":name}]})).unwrap();
             let out = update_plan::execute(&rt, args).await.unwrap();
             assert_eq!(out["items"][0]["worker"].as_str(), expected);

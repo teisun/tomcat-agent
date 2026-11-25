@@ -168,7 +168,10 @@ pub fn execute(
             status: t.status,
             evidence: Vec::new(),
             kind: t.kind,
-            worker: t.worker.clone(),
+            worker: t
+                .worker
+                .as_deref()
+                .and_then(super::shared_todo_ops::worker_assignment),
         })
         .collect();
     // 复用 ops 引擎的不变量校验：duplicate id / bounded in_progress

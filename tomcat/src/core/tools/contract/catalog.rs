@@ -786,7 +786,7 @@ fn shared_todo_op_item_schema(
         "status": todo_status_property(status_description)
     });
     if include_todo_kind {
-        upsert_properties["worker"] = serde_json::json!({"type":"string","maxLength":32,"description":"Assign work to this named Worker. Omit to preserve; empty string clears the assignment."});
+        upsert_properties["worker"] = serde_json::json!({"type":["string","null"],"maxLength":32,"description":"Worker name for delegated work. Omit/null preserves; empty string clears."});
         upsert_properties["todo_kind"] = serde_json::json!({
             "type": "string",
             "enum": ["work", "acceptance"],
@@ -1386,7 +1386,7 @@ fn create_plan_parameters() -> Value {
                             "enum": ["pending", "in_progress", "completed", "cancelled"],
                             "description": "Initial status. Defaults to `pending`."
                         },
-                        "worker": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Groups work todos by Worker; not for acceptance." },
+                        "worker": { "type": ["string", "null"], "maxLength": 32, "description": "Delegated work only: Worker name. For parent work and final acceptance, omit or use null/empty string." },
                         "kind": {
                             "type": "string",
                             "enum": ["work", "acceptance"],

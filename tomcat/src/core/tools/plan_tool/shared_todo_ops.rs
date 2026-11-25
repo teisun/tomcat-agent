@@ -162,6 +162,12 @@ pub fn apply_shared_todo_ops(
     Ok(())
 }
 
+/// A blank tool input denotes parent-owned work; preserve nonblank names verbatim
+/// so the plan file's name validator still rejects malformed assignments.
+pub(super) fn worker_assignment(name: &str) -> Option<String> {
+    (!name.trim().is_empty()).then(|| name.to_owned())
+}
+
 fn apply_upsert(
     todos: &mut Vec<TodoItem>,
     id: &str,
@@ -181,7 +187,7 @@ fn apply_upsert(
             existing.kind = todo_kind;
         }
         if let Some(worker) = worker {
-            existing.worker = (!worker.is_empty()).then(|| worker.to_owned());
+            existing.worker = worker_assignment(worker);
         }
         return Ok(());
     }
@@ -198,7 +204,7 @@ fn apply_upsert(
             content: content.clone(),
             status: status.unwrap_or(TodoStatus::Pending),
             evidence: Vec::new(),
-            worker: worker.filter(|name| !name.is_empty()).map(str::to_owned),
+            worker: worker.and_then(worker_assignment),
             kind: todo_kind.unwrap_or(TodoKind::Work),
         })],
     )?;
