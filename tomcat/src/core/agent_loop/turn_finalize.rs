@@ -53,7 +53,10 @@ async fn completion_guard_instruction(plan_runtime: &PlanRuntime) -> Option<Stri
         .and_then(|path| file_store::read_plan(&path).ok())?;
 
     let next_action = plan_runtime.next_action(&plan.frontmatter).await;
-    if matches!(&next_action, NextAction::Done | NextAction::HandOff { .. }) {
+    if matches!(
+        &next_action,
+        NextAction::Done | NextAction::AwaitChildren | NextAction::HandOff { .. }
+    ) {
         return None;
     }
     if plan_runtime
@@ -157,6 +160,9 @@ pub(super) async fn finalize_turn_after_text_with_usage(
         if agent.completion_guard_injections >= MAX_COMPLETION_GUARD_INJECTIONS {
             if agent.config.subagent_type.is_root() {
                 if let Some(runtime) = agent.config.plan_runtime.as_ref() {
+                    if runtime.has_unsettled_children() {
+                        return Ok(TurnOutcome::Finished);
+                    }
                     if let Err(error) = runtime.hand_back_stalled_plan("injection_cap", None) {
                         warn!(%error, "failed to hand back plan after completion-guard cap");
                     }

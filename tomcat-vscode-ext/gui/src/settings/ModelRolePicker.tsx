@@ -29,7 +29,7 @@ interface ModelRolePickerProps {
 /** Points a model role at a connected catalog entry; saved values remain host-owned. */
 export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId }: ModelRolePickerProps) {
   const t = useT();
-  const isChild = role === 'explorer' || role === 'plan_reviewer';
+  const isChild = role !== 'default' && role !== 'utility';
   const labelRole = isChild ? 'child' : role;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");

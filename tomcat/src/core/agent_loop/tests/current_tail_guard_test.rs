@@ -227,6 +227,7 @@ async fn collapse_to_branch_summary_keeps_planning_snapshot() {
                     id: "t1".to_string(),
                     content: "step pending".to_string(),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 },
@@ -234,6 +235,7 @@ async fn collapse_to_branch_summary_keeps_planning_snapshot() {
                     id: "t2".to_string(),
                     content: "step active".to_string(),
                     status: TodoStatus::InProgress,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 },
@@ -399,6 +401,7 @@ async fn preheat_starts_at_tool_round_when_ratio_reaches_half() {
                 id: "step".into(),
                 content: "captured step".into(),
                 status: TodoStatus::Pending,
+                worker: None,
                 evidence: vec![],
                 kind: Default::default(),
             });

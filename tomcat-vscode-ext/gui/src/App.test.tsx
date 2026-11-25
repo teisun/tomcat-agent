@@ -2665,6 +2665,17 @@ describe("Tomcat webview App", () => {
     ).toBe(true);
   });
 
+  it('shows the Worker name and role in the dock without repository plumbing', async () => {
+    mount();
+    const snapshot = approvalDraftSnapshot('s1');
+    snapshot.sessionViews.s1.backgroundTasks = [{kind: 'subagent', id: 'w1', type: 'worker', name: 'Jerry', description: 'API', activity: '', state: 'running', startedAt: 42, revision: 2}];
+    await emitState({channel: 'state', content: snapshot, messageId: 'worker-row'});
+    const dock = within(screen.getByTestId('dock-subagent'));
+    expect(dock.getByRole('button', {name:'Jerry · API'})).toBeTruthy();
+    expect(dock.getByRole('button', {name:'Worker'})).toBeTruthy();
+    expect(dock.getByRole('button', {name:'Stop Jerry · API'})).toBeTruthy();
+  });
+
   it('opens the same read-only child from the dispatch card and dock without losing the draft or routing Stop as navigation',async()=>{
     const {postMessage}=mount();const state=approvalDraftSnapshot('s1');const parent=state.sessionViews.s1;
     const id='s1-child-explorer';parent.timeline=[{type:'tool',id:'card',toolCallId:'call',status:'complete',toolName:'dispatch_agent',args:{tasks:[{description:'Investigate',type:'explorer'}]},summary:'ticket',isError:false}];parent.busy=false;

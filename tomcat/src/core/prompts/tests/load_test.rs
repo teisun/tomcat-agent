@@ -678,6 +678,7 @@ fn dispatch_agent_is_described_rather_than_listed_bare() {
 fn every_tool_named_in_a_template_exists_in_the_catalog() {
     /// 反引号里的非工具标识符：字段名、枚举值、外部命令。
     const NON_TOOL_IDENTIFIERS: &[&str] = &[
+        "worker", // plan todo assignment field
         "aborted",
         "acceptance",
         "acceptance_commands",

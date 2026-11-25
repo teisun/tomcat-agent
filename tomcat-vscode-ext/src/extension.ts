@@ -432,8 +432,8 @@ export const nativeConfirmationHandler: ControlRequestHandler = async (frame, co
   const allowOnce = { title: t("host.allowOnce") };
   const allowRoot = { title: t("host.allowFolder") };
   const choice = await vscode.window.showWarningMessage(
-    preview,
-    { modal: true },
+    typeof request?.source === 'string' ? t('host.workerApproval', {name:request.source}) : preview,
+    typeof request?.source === 'string' ? { modal: true, detail: preview } : { modal: true },
     allowOnce,
     ...(suggestedRoot ? [allowRoot] : []),
   );

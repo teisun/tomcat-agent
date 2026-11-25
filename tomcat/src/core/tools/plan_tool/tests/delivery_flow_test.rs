@@ -19,12 +19,14 @@ fn create_plan_keeps_only_llm_authored_todos_and_enforces_one_acceptance() {
         &runtime,
         create_args(vec![
             create_plan::TodoArg {
+                worker: None,
                 id: "work".into(),
                 content: "implement the change".into(),
                 status: TodoStatus::Pending,
                 kind: TodoKind::Work,
             },
             create_plan::TodoArg {
+                worker: None,
                 id: "acceptance".into(),
                 content: "验收：复核改动并回归验证".into(),
                 status: TodoStatus::Pending,
@@ -42,12 +44,14 @@ fn create_plan_keeps_only_llm_authored_todos_and_enforces_one_acceptance() {
         &runtime,
         create_args(vec![
             create_plan::TodoArg {
+                worker: None,
                 id: "acceptance-a".into(),
                 content: "验收 A".into(),
                 status: TodoStatus::Pending,
                 kind: TodoKind::Acceptance,
             },
             create_plan::TodoArg {
+                worker: None,
                 id: "acceptance-b".into(),
                 content: "验收 B".into(),
                 status: TodoStatus::Pending,
@@ -73,6 +77,7 @@ async fn reviewer_feedback_can_add_one_acceptance_todo_and_trigger_verify_hint()
     let out = create_plan::execute(
         &runtime,
         create_args(vec![create_plan::TodoArg {
+            worker: None,
             id: "work".into(),
             content: "implement the change".into(),
             status: TodoStatus::Pending,
@@ -90,6 +95,7 @@ async fn reviewer_feedback_can_add_one_acceptance_todo_and_trigger_verify_hint()
             path: None,
             replace: false,
             ops: vec![update_plan::UpdateOp::Upsert {
+                worker: None,
                 id: "acceptance".into(),
                 content: Some("验收：复核改动并验证".into()),
                 status: Some(TodoStatus::Pending),
@@ -147,12 +153,14 @@ async fn update_plan_rejects_a_second_acceptance_and_completes_when_all_todos_ar
         &runtime,
         create_args(vec![
             create_plan::TodoArg {
+                worker: None,
                 id: "work".into(),
                 content: "implement the change".into(),
                 status: TodoStatus::Pending,
                 kind: TodoKind::Work,
             },
             create_plan::TodoArg {
+                worker: None,
                 id: "acceptance".into(),
                 content: "验收：复核改动并验证".into(),
                 status: TodoStatus::Pending,
@@ -171,6 +179,7 @@ async fn update_plan_rejects_a_second_acceptance_and_completes_when_all_todos_ar
             path: None,
             replace: false,
             ops: vec![update_plan::UpdateOp::Upsert {
+                worker: None,
                 id: "another-acceptance".into(),
                 content: Some("验收：不应存在".into()),
                 status: None,
@@ -224,6 +233,7 @@ async fn update_plan_rejects_a_second_acceptance_and_completes_when_all_todos_ar
             path: None,
             replace: false,
             ops: vec![update_plan::UpdateOp::Upsert {
+                worker: None,
                 id: "follow-up".into(),
                 content: Some("address follow-up".into()),
                 status: Some(TodoStatus::Pending),

@@ -85,7 +85,7 @@ export interface ModelEntryInput {
   supportedSpeeds?: Speed[] | null;
   thinkingFormat?: null | string;
 }
-export type ModelRole = "explorer" | "plan_reviewer";
+export type ModelRole = "explorer" | "worker" | "plan_reviewer";
 
 export type ModelSource = "builtin" | "user";
 
@@ -370,6 +370,7 @@ export interface ServeTodoItem {
   evidence?: string[];
   id: string;
   status: string;
+  worker?: null | string;
 }
 export type ServeToolEvent = {
   command?: null | string;

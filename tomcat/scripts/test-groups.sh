@@ -57,6 +57,7 @@ TOMCAT_INTEGRATION_FEATURE_TESTS=(
 TOMCAT_INTEGRATION_MANUAL_TESTS=(
   single_list_real_llm_long_session_e2e
   current_tail_guard_real_llm_e2e
+  worker_real_llm_probe_tests
   resume_hydration_perf
   verify_skill_browser_scripts
   model_presets_live_smoke_tests
@@ -89,6 +90,7 @@ TOMCAT_INTEGRATION_SERIAL_TESTS=(
   acp_stdio_e2e
   acp_observer_e2e
   serve_rewind_and_resend
+  worker_parallel_e2e
 )
 
 # 真 LLM E2E（需当前 Responses target 对应 key；默认是 NickMjiang Astra）。

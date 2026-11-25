@@ -60,12 +60,14 @@ pub fn fresh_planning_plan(rt: &PlanRuntime) -> String {
             draft: "fresh draft body".into(),
             todos: vec![
                 create_plan::TodoArg {
+                    worker: None,
                     id: "t1".into(),
                     content: "step 1".into(),
                     status: TodoStatus::Pending,
                     kind: TodoKind::Work,
                 },
                 create_plan::TodoArg {
+                    worker: None,
                     id: "t2".into(),
                     content: "step 2".into(),
                     status: TodoStatus::Pending,
@@ -247,6 +249,7 @@ pub fn good_args_with_todo() -> create_plan::CreatePlanArgs {
         goal: "g".into(),
         draft: "draft body content".into(),
         todos: vec![create_plan::TodoArg {
+            worker: None,
             id: "t1".into(),
             content: "step".into(),
             status: TodoStatus::Pending,
@@ -272,6 +275,7 @@ pub fn write_plan_file_at(
             id: "step1".into(),
             content: "do the thing".into(),
             status: TodoStatus::Pending,
+            worker: None,
             evidence: Vec::new(),
             kind: TodoKind::Work,
         }],

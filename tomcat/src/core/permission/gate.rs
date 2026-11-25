@@ -45,6 +45,12 @@ pub trait PermissionGate: Send + Sync {
     /// 检查一个原语对路径的访问。
     fn check(&self, op: PrimitiveOperation, path: &str) -> Result<PermissionDecision, AppError>;
 
+    /// An ordinary session may start in any readable cwd. Scoped sessions can narrow
+    /// the execution directory independently of their (possibly broader) read access.
+    fn validate_bash_cwd(&self, _cwd: &Path) -> Result<(), AppError> {
+        Ok(())
+    }
+
     /// 检查一条 bash 命令（可能包含路径，由实现内部解析）。
     fn check_bash(&self, command: &str) -> Result<PermissionDecision, AppError>;
 

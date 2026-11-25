@@ -30,6 +30,10 @@ Body paragraph.
 `;
 
 describe("parsePlanDocument", () => {
+  it("keeps Worker assignment after nested evidence", () => {
+    const doc = RUNTIME_PLAN.replace("  content: First task", "  content: First task\n  evidence:\n  - 'build: ok'\n  worker: Jerry");
+    expect(parsePlanDocument(doc).todos[0]).toEqual({ content: "First task", id: "t1", status: "pending", worker: "Jerry" });
+  });
   it("parses runtime frontmatter with four todo states, planId and state", () => {
     const parsed = parsePlanDocument(RUNTIME_PLAN);
     expect(parsed.title).toBe("Build the plan preview custom editor");

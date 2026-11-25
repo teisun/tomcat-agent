@@ -22,6 +22,7 @@ async fn run_ended_while_executing_hands_back_visibly() {
                 id: "work".into(),
                 content: "finish implementation".into(),
                 status: TodoStatus::Pending,
+                worker: None,
                 evidence: Vec::new(),
                 kind: TodoKind::Work,
             }],

@@ -328,6 +328,7 @@ fn concurrent_write_plan_serialized_by_lock() {
                 id: format!("t{i}-a"),
                 content: format!("a-{i}"),
                 status: TodoStatus::Pending,
+                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }];
@@ -341,6 +342,7 @@ fn concurrent_write_plan_serialized_by_lock() {
                 id: format!("t{i}-b"),
                 content: format!("b-{i}"),
                 status: TodoStatus::Pending,
+                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }];
@@ -669,6 +671,7 @@ fn control_snapshot_chooses_plan_todos_then_scratchpad_then_none() {
                 id: "scratch".into(),
                 content: "keep investigating".into(),
                 status: TodoStatus::InProgress,
+                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             });

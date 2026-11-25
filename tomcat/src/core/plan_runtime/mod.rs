@@ -44,6 +44,10 @@ pub mod review;
 pub mod safety;
 pub mod todo_runtime;
 pub mod verify;
+pub(crate) mod worker;
+mod worker_resume;
+mod worker_scope;
+pub(crate) mod worker_workspace;
 
 #[cfg(test)]
 mod tests;
@@ -91,6 +95,7 @@ pub struct DisputedFinding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NextAction {
     Done,
+    AwaitChildren,
     HandOff {
         reason: &'static str,
         open_findings: Vec<review::Finding>,
@@ -105,6 +110,7 @@ impl NextAction {
     pub const fn phase(&self) -> &'static str {
         match self {
             Self::Done => "done",
+            Self::AwaitChildren => "await_children",
             Self::HandOff { .. } => "handoff",
             Self::RunVerify => "run_verify",
             Self::ContinueWork { .. } => "continue_work",
@@ -116,6 +122,7 @@ impl NextAction {
     pub fn instruction(&self) -> String {
         match self {
             Self::Done => String::new(),
+            Self::AwaitChildren => "Background agents are active or have queued reports. Do not poll; their reports will be delivered.".into(),
             Self::HandOff {
                 reason,
                 open_findings,
@@ -306,6 +313,7 @@ pub struct PlanRuntime {
     verifier: Mutex<Option<Arc<dyn VerifierDispatcher>>>,
     /// 只读勘察子 Agent 派发器（`dispatch_agent` 工具的后端）。
     explorer: Mutex<Option<Arc<dyn ExplorerDispatcher>>>,
+    pub(crate) workers: worker::Workers,
     pub child_reports: Arc<child_reports::ChildReports>,
     child_queries: std::sync::OnceLock<child_queries::ChildQueries>,
     /// `[plan].verify_gate` 当前值：`soft`（默认）或 `gate`。
@@ -473,6 +481,7 @@ impl PlanRuntime {
             code_reviewer: Mutex::new(None),
             verifier: Mutex::new(None),
             explorer: Mutex::new(None),
+            workers: Default::default(),
             child_reports: Default::default(),
             child_queries: Default::default(),
             verify_gate_mode: RwLock::new("soft".into()),
@@ -987,6 +996,11 @@ impl PlanRuntime {
         if frontmatter.state == file_store::PlanFileState::Completed {
             return NextAction::Done;
         }
+        if frontmatter.state == file_store::PlanFileState::Executing
+            && self.has_unsettled_children()
+        {
+            return NextAction::AwaitChildren;
+        }
         if self.completion_guard_is_stalled(&frontmatter.plan_id).await {
             return NextAction::HandOff {
                 reason: "stalled",
@@ -1091,6 +1105,7 @@ impl PlanRuntime {
                 "open_findings_count": match next_action {
                     NextAction::HandOff { open_findings, .. } => open_findings.len(),
                     NextAction::Done
+                    | NextAction::AwaitChildren
                     | NextAction::RunVerify
                     | NextAction::ContinueWork { .. } => 0,
                 },

@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import { activeTask, type BackgroundTask, type ChildTask } from '../../../src/shared/backgroundTasks';
+import { activeTask, childRoleLabel, type BackgroundTask, type ChildTask } from '../../../src/shared/backgroundTasks';
 import { useT } from '../i18n/LocaleProvider';
 import type { WebviewToolCard } from '../types';
 import { DockSection } from './DockSection';
@@ -14,7 +14,7 @@ export interface TaskView {
 export const TasksContext = createContext<TaskView>({ rows: [] });
 
 export function roleLabel(role: ChildTask['type']) {
-  return role === 'explorer' ? 'Explorer' : 'Plan Reviewer';
+  return childRoleLabel[role];
 }
 export function stateLabel(state: BackgroundTask['state']) {
   return state[0].toUpperCase() + state.slice(1);
@@ -23,7 +23,7 @@ export function stateLabel(state: BackgroundTask['state']) {
 function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
   const { stop, open, settings, shellTitle } = useContext(TasksContext);
   const t = useT();
-  const title = row.kind === 'shell' ? shellTitle?.(row) || row.command : row.description;
+  const title = row.kind === 'shell' ? shellTitle?.(row) || row.command : row.name ? `${row.name} · ${row.description}` : row.description;
   const role = row.kind === 'subagent' && roleLabel(row.type);
   const state = stateLabel(row.state);
   return <li className="tc-background-task" data-task-id={row.id} data-state={row.state}>

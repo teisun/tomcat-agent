@@ -163,7 +163,7 @@ pub(super) async fn run_request(
     result
 }
 
-fn is_normal_stop_finish_reason(reason: Option<&str>) -> bool {
+pub(super) fn is_normal_stop_finish_reason(reason: Option<&str>) -> bool {
     matches!(reason.map(str::trim), Some("stop" | "end_turn"))
 }
 

@@ -9,6 +9,7 @@ mod session_impl;
 mod tests;
 mod types;
 
+pub(crate) use context::worker_history;
 pub use context::{
     init_context_state, init_context_state_with_limits, INTERRUPTED_TOOL_RESULT_TEXT,
     PENDING_TOOL_RESULT_TEXT, UNKNOWN_RESTART_TOOL_RESULT_TEXT,

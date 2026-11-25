@@ -22,6 +22,8 @@ pub enum SharedTodoOpArg {
         /// `kind` wire key, so this deliberately uses a distinct name.
         #[serde(default)]
         todo_kind: Option<TodoKind>,
+        #[serde(default)]
+        worker: Option<String>,
     },
     SetStatus {
         id: String,
@@ -83,8 +85,16 @@ pub fn apply_shared_todo_ops(
                     content,
                     status,
                     todo_kind,
+                    worker,
                 } => {
-                    apply_upsert(&mut rebuilt, id, content.as_ref(), *status, *todo_kind)?;
+                    apply_upsert(
+                        &mut rebuilt,
+                        id,
+                        content.as_ref(),
+                        *status,
+                        *todo_kind,
+                        worker.as_deref(),
+                    )?;
                 }
                 SharedTodoOpArg::SetStatus { .. } | SharedTodoOpArg::Remove { .. } => {
                     return Err(ToolError::BadArgs(
@@ -104,7 +114,15 @@ pub fn apply_shared_todo_ops(
                 content,
                 status,
                 todo_kind,
-            } => apply_upsert(todos, id, content.as_ref(), *status, *todo_kind)?,
+                worker,
+            } => apply_upsert(
+                todos,
+                id,
+                content.as_ref(),
+                *status,
+                *todo_kind,
+                worker.as_deref(),
+            )?,
             SharedTodoOpArg::SetStatus {
                 id,
                 status,
@@ -150,6 +168,7 @@ fn apply_upsert(
     content: Option<&String>,
     status: Option<TodoStatus>,
     todo_kind: Option<TodoKind>,
+    worker: Option<&str>,
 ) -> Result<(), ToolError> {
     if let Some(existing) = todos.iter_mut().find(|todo| todo.id == id) {
         if let Some(content) = content {
@@ -160,6 +179,9 @@ fn apply_upsert(
         }
         if let Some(todo_kind) = todo_kind {
             existing.kind = todo_kind;
+        }
+        if let Some(worker) = worker {
+            existing.worker = (!worker.is_empty()).then(|| worker.to_owned());
         }
         return Ok(());
     }
@@ -176,6 +198,7 @@ fn apply_upsert(
             content: content.clone(),
             status: status.unwrap_or(TodoStatus::Pending),
             evidence: Vec::new(),
+            worker: worker.filter(|name| !name.is_empty()).map(str::to_owned),
             kind: todo_kind.unwrap_or(TodoKind::Work),
         })],
     )?;
@@ -186,13 +209,17 @@ pub fn items_json(todos: &[TodoItem]) -> Vec<serde_json::Value> {
     todos
         .iter()
         .map(|t| {
-            serde_json::json!({
+            let mut item = serde_json::json!({
                 "id": t.id,
                 "content": t.content,
                 "status": t.status.as_str(),
                 "evidence": t.evidence,
                 "kind": t.kind.as_str(),
-            })
+            });
+            if let Some(name) = &t.worker {
+                item["worker"] = name.clone().into();
+            }
+            item
         })
         .collect()
 }

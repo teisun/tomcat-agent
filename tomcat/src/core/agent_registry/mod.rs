@@ -460,6 +460,34 @@ impl AgentRegistry {
             .collect())
     }
 
+    /// The caller has verified the transcript belongs to this parent. Reserve the same id
+    /// under the quota lock, never by overwriting a live handle after admission.
+    pub(crate) fn start_worker<F, Fut>(
+        self: &Arc<Self>,
+        parent: &str,
+        call: &str,
+        description: &str,
+        resume: Option<(&str, u64)>,
+        job: F,
+    ) -> Result<StartedChild, SpawnError>
+    where
+        F: FnOnce(SubagentSpawnContext) -> Fut + Send + 'static,
+        Fut: std::future::Future<Output = ChildExit> + Send + 'static,
+    {
+        let handle = self
+            .admit_with_identity(
+                parent,
+                SubagentType::Worker,
+                1,
+                Some(call),
+                &[description],
+                resume,
+            )?
+            .pop()
+            .expect("one worker");
+        Ok(self.start_registered(parent.to_owned(), handle, job))
+    }
+
     fn start_registered<F, Fut, E>(
         self: &Arc<Self>,
         parent_session_id: String,
@@ -562,7 +590,37 @@ impl AgentRegistry {
         tool_call_id: Option<&str>,
         descriptions: &[&str],
     ) -> Result<Vec<Arc<AgentHandle>>, SpawnError> {
+        self.admit_with_identity(
+            parent_session_id,
+            subagent_type,
+            count,
+            tool_call_id,
+            descriptions,
+            None,
+        )
+    }
+
+    fn admit_with_identity(
+        &self,
+        parent_session_id: &str,
+        subagent_type: SubagentType,
+        count: usize,
+        tool_call_id: Option<&str>,
+        descriptions: &[&str],
+        resume: Option<(&str, u64)>,
+    ) -> Result<Vec<Arc<AgentHandle>>, SpawnError> {
         let mut handles = self.handles.write();
+        if let Some((id, _)) = resume {
+            if count != 1
+                || subagent_type != SubagentType::Worker
+                || !id.starts_with(&format!("{parent_session_id}-child-worker-"))
+                || handles.contains_key(id)
+            {
+                return Err(SpawnError::Internal(
+                    "Worker id not available; check subagent_list before retrying".into(),
+                ));
+            }
+        }
         // 1) 父存在
         let parent = handles
             .get(parent_session_id)
@@ -603,12 +661,14 @@ impl AgentRegistry {
         let mut admitted = Vec::with_capacity(count);
         for i in 0..count {
             // 注册子 handle（child_token 与父 token 形成层级树，父 cancel 一次后代全可见）
-            let child_session_id = format!(
-                "{}-child-{}-{}",
-                parent_session_id,
-                subagent_type.as_str(),
-                crate::core::session::manager::uuid_for_session()
-            );
+            let child_session_id = resume.map(|(id, _)| id.to_owned()).unwrap_or_else(|| {
+                format!(
+                    "{}-child-{}-{}",
+                    parent_session_id,
+                    subagent_type.as_str(),
+                    crate::core::session::manager::uuid_for_session()
+                )
+            });
             let child = Arc::new(AgentHandle {
                 session_id: child_session_id.clone(),
                 subagent_type,
@@ -618,10 +678,10 @@ impl AgentRegistry {
                 row: Mutex::new(
                     matches!(
                         subagent_type,
-                        SubagentType::Explorer | SubagentType::PlanReviewer
+                        SubagentType::Explorer | SubagentType::PlanReviewer | SubagentType::Worker
                     )
                     .then(|| {
-                        ChildRow::new(
+                        let mut row = ChildRow::new(
                             &child_session_id,
                             subagent_type,
                             descriptions
@@ -629,7 +689,19 @@ impl AgentRegistry {
                                 .copied()
                                 .unwrap_or(subagent_type.as_str()),
                             tool_call_id,
-                        )
+                        );
+                        if let Some((id, rev)) = resume {
+                            let mut finished = parent.finished.lock();
+                            let last = finished
+                                .iter()
+                                .filter(|r| r.id == id)
+                                .map(|r| r.revision)
+                                .max()
+                                .unwrap_or(0);
+                            finished.retain(|r| r.id != id);
+                            row.revision = last.max(rev).saturating_add(1);
+                        }
+                        row
                     }),
                 ),
                 finished: Default::default(),

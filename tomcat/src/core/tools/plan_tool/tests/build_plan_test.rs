@@ -63,6 +63,7 @@ fn plan_build_warns_but_continues_with_active_session_todos() {
                 id: "live".into(),
                 content: "x".into(),
                 status: TodoStatus::Pending,
+                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             });
@@ -367,6 +368,7 @@ fn default_build_target_preserves_bound_path_and_rejects_executing() {
             goal: "first".into(),
             draft: "draft-1".into(),
             todos: vec![create_plan::TodoArg {
+                worker: None,
                 id: "t1".into(),
                 content: "step".into(),
                 status: TodoStatus::Pending,
@@ -381,6 +383,7 @@ fn default_build_target_preserves_bound_path_and_rejects_executing() {
             goal: "second".into(),
             draft: "draft-2".into(),
             todos: vec![create_plan::TodoArg {
+                worker: None,
                 id: "t1".into(),
                 content: "step".into(),
                 status: TodoStatus::Pending,

@@ -260,7 +260,11 @@ fn drain_planned_turn_messages(
     ctx: &ChatContext,
     input_message: Option<ChatMessage>,
 ) -> Vec<ChatMessage> {
-    compose_planned_turn_messages_from_message(input_message, drain_follow_up_messages(ctx))
+    let mut followups = drain_follow_up_messages(ctx);
+    if input_message.is_none() {
+        followups.extend(ctx.session_runtime.plan_runtime.child_reports.take_worker());
+    }
+    compose_planned_turn_messages_from_message(input_message, followups)
 }
 
 pub(crate) fn append_planned_messages_with_rehydrate_retry(
@@ -1040,6 +1044,10 @@ async fn run_chat_turn_with_message_and_tool_definitions(
 
     let render_cli_output = !ctx.session_runtime.suppress_cli_output;
     let renderer = Arc::new(Mutex::new(MarkdownRenderer::new()));
+    ctx.session_runtime
+        .plan_runtime
+        .workers
+        .set_parent_tools(&tool_definitions);
     let config = AgentLoopConfig {
         max_attempts: ctx.config.llm.agent_max_attempts,
         system_prompt: Some(system_text.to_string()),

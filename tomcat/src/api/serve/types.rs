@@ -1666,6 +1666,8 @@ pub struct ServeCacheObservation {
 /// plan / session todo 项的 wire schema 形状，与 `shared_todo_ops::items_json` 运行时输出一致。
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ServeTodoItem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
     pub id: String,
     pub content: String,
     pub status: String,

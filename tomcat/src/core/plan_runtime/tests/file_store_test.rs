@@ -22,6 +22,7 @@ fn todo_kind_round_trips_and_missing_kind_defaults_to_work() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::Pending,
+        worker: None,
         evidence: Vec::new(),
         kind: TodoKind::Acceptance,
     };
@@ -206,6 +207,7 @@ fn update_plan_locked_preserves_incremental_updates_under_concurrency() {
                     id: format!("a-{i}"),
                     content: format!("a-{i}"),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 });
@@ -222,6 +224,7 @@ fn update_plan_locked_preserves_incremental_updates_under_concurrency() {
                     id: format!("b-{i}"),
                     content: format!("b-{i}"),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 });

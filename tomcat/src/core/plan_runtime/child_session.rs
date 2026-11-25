@@ -16,7 +16,7 @@ use crate::core::ContextState;
 
 pub(super) struct ChildSession {
     agent: AgentLoop,
-    brief: ChatMessage,
+    messages: Vec<ChatMessage>,
     shell: Option<Arc<crate::core::tools::primitive::BashTaskRegistry>>,
     pub(super) transcript_hint: Option<String>,
     pub(super) sink: Option<Arc<dyn crate::core::session::MessageAppendSink>>,
@@ -30,6 +30,28 @@ impl ChildSession {
         level: ThinkingLevel,
         review_plan: Option<Arc<PlanRuntime>>,
         brief: String,
+    ) -> Self {
+        Self::assemble(deps, runtime, spawn, level, review_plan, brief, None)
+    }
+
+    pub(super) fn for_worker(
+        deps: &ProdReviewerDeps,
+        runtime: ResolvedSubagentRuntime,
+        spawn: SubagentSpawnContext,
+        level: ThinkingLevel,
+        brief: String,
+        setup: super::worker::WorkerSession,
+    ) -> Self {
+        Self::assemble(deps, runtime, spawn, level, None, brief, Some(setup))
+    }
+    fn assemble(
+        deps: &ProdReviewerDeps,
+        runtime: ResolvedSubagentRuntime,
+        spawn: SubagentSpawnContext,
+        level: ThinkingLevel,
+        review_plan: Option<Arc<PlanRuntime>>,
+        brief: String,
+        mut worker: Option<super::worker::WorkerSession>,
     ) -> Self {
         let root = &deps.agent_trail_dir;
         let id = &spawn.child_session_id;
@@ -49,7 +71,10 @@ impl ChildSession {
         let transcript_hint = path
             .as_ref()
             .and_then(|_| transcript::format_subagent_transcript_path(root, id));
-        let todos = Arc::new(TodosRuntime::open(root.into(), id.clone(), None));
+        let todos = worker
+            .as_ref()
+            .map(|w| w.todos.clone())
+            .unwrap_or_else(|| Arc::new(TodosRuntime::open(root.into(), id.clone(), None)));
         let (system, skill_set, skill_prompt) = if let Some(plan) = &review_plan {
             let skills = deps.skill_set.read();
             let expose = plan.expose_skills_to_reviewer() && !skills.visible_skills().is_empty();
@@ -63,26 +88,50 @@ impl ChildSession {
                 })
                 .flatten();
             (
-                reviewer_system_prompt_text(),
+                reviewer_system_prompt_text().to_owned(),
                 expose.then(|| deps.skill_set.clone()),
                 prompt,
             )
+        } else if let Some(w) = &worker {
+            (w.system.clone(), Some(deps.skill_set.clone()), None)
         } else {
-            (explorer_system_prompt_text(), None, None)
+            (explorer_system_prompt_text().to_owned(), None, None)
         };
-        let tools = super::child_tools::for_role(spawn.subagent_type, skill_set.is_some())
-            .expect("only Explorer and Plan Reviewer use ChildSession");
+        let tools = worker.as_ref().map(|w| w.tools.clone()).unwrap_or_else(|| {
+            super::child_tools::for_role(spawn.subagent_type, skill_set.is_some())
+                .expect("supported child role")
+        });
         let uses_bash = tools.iter().any(|t| t["function"]["name"] == "bash");
-        let mut system = format!("{system}\n(max_turns budget: {turns} reasoning turns)\n");
+        let mut system = if worker.is_some() {
+            system
+        } else {
+            format!("{system}\n(max_turns budget: {turns} reasoning turns)\n")
+        };
         if let Some(prompt) = skill_prompt {
             system.push('\n');
             system.push_str(&prompt);
         }
-        let state =
-            ContextState::fresh(tokens, system.len() + brief.len(), path.unwrap_or_default());
-        let mut seeds = [ChatMessage::system(&system), ChatMessage::user(brief)];
-        transcript::persist_initial_messages(sink.as_ref(), &mut seeds);
-        let [_, brief] = seeds;
+        let mut messages = if let Some((mut history, mut repairs)) =
+            worker.as_mut().and_then(|w| w.history.take())
+        {
+            transcript::persist_initial_messages(sink.as_ref(), &mut repairs);
+            history.extend(repairs);
+            history
+        } else {
+            transcript::persist_initial_messages(
+                sink.as_ref(),
+                &mut [ChatMessage::system(&system)],
+            );
+            Vec::new()
+        };
+        let mut latest = ChatMessage::user(brief);
+        transcript::persist_initial_messages(sink.as_ref(), std::slice::from_mut(&mut latest));
+        messages.push(latest);
+        let chars = messages
+            .iter()
+            .map(crate::core::session::manager::estimate_msg_chars)
+            .sum::<usize>();
+        let state = ContextState::fresh(tokens, system.len() + chars, path.unwrap_or_default());
         let bus = Arc::new(super::child_activity::ChildActivity {
             bus: deps.event_bus.clone(),
             registry: deps.agent_registry.clone(),
@@ -92,7 +141,11 @@ impl ChildSession {
         let cfg = AgentLoopConfig {
             max_attempts: deps.agent_max_attempts,
             system_prompt: Some(system),
-            max_tool_rounds: turns as usize,
+            max_tool_rounds: if worker.is_some() {
+                usize::MAX
+            } else {
+                turns as usize
+            },
             retry_base_delay_ms: deps.agent_retry_base_delay_ms,
             thinking_level: Some(level),
             speed: deps
@@ -114,7 +167,11 @@ impl ChildSession {
                 deps.refresh_mutation_stamp,
             )),
             openai_files_runtime: runtime.openai_files_runtime,
-            checkpoint_store: deps.checkpoint_store.clone(),
+            checkpoint_store: if worker.is_some() {
+                Arc::new(crate::core::checkpoint::NoopStore)
+            } else {
+                deps.checkpoint_store.clone()
+            },
             message_append_sink: sink.clone(),
             parent_session_id: Some(spawn.parent_session_id),
             spawn_depth: spawn.spawn_depth,
@@ -131,7 +188,12 @@ impl ChildSession {
             spawn.cancel_token,
         )
         .with_todos_runtime(todos);
-        let shell = if uses_bash {
+        let shell = if let Some(w) = worker {
+            agent = agent
+                .with_bash_task_registry(w.shell.clone())
+                .with_shared_steering_queue(w.inbox);
+            Some(w.shell)
+        } else if uses_bash {
             let registry = crate::core::tools::primitive::build_bash_task_registry(
                 &deps.bash_config,
                 std::path::Path::new(root)
@@ -153,7 +215,7 @@ impl ChildSession {
         agent.set_context_state(Some(state));
         Self {
             agent,
-            brief,
+            messages,
             shell,
             sink,
             transcript_hint,
@@ -163,7 +225,7 @@ impl ChildSession {
     pub(super) async fn run(mut self) -> AgentRunOutcome {
         use futures_util::FutureExt;
         // Keep the loop's resources accessible while unwinding a provider/tool panic.
-        let outcome = std::panic::AssertUnwindSafe(self.agent.run(vec![self.brief]))
+        let outcome = std::panic::AssertUnwindSafe(self.agent.run(self.messages))
             .catch_unwind()
             .await;
         let mut cleanup_error = None;

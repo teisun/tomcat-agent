@@ -48,6 +48,9 @@ use futures_util::{future, StreamExt};
 use parking_lot::{Mutex, RwLock};
 use tokio_stream::wrappers::IntervalStream;
 
+#[path = "worker_test.rs"]
+mod worker;
+
 fn home_lock() -> &'static crate::test_support::TestLock {
     crate::test_support::home_env_lock()
 }
@@ -104,6 +107,7 @@ fn write_planning_plan(plan_id: &str, body: &str) -> PathBuf {
                     id: "t1".into(),
                     content: "step 1".into(),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 }],

@@ -271,6 +271,24 @@ async fn materialized_write_plans_skill_is_discovered_and_fully_loadable() {
     assert!(body.contains("references/final-check.md"));
     assert!(!body.contains("## Avoid over-design"));
     assert!(!body.contains("name: write-plans"));
+    assert!(body.contains("references/parallel-plan.md"));
+    let workers = skills
+        .resolve("dispatch-workers")
+        .expect("explicitly loadable");
+    assert!(
+        !crate::core::skill::catalog::render_available_skills_block(&skills, 20000, 200)
+            .block
+            .contains("dispatch-workers")
+    );
+    for file in [
+        None,
+        Some("references/plan.md"),
+        Some("references/user-request.md"),
+    ] {
+        load_skill_payload(&SkillFilePrimitive, "__test__", workers, file)
+            .await
+            .expect("load Worker instructions");
+    }
 
     for (file, expected) in [
         ("references/tomcat-plan-workflow.md", "# Tomcat Plan Workflow"),

@@ -8,12 +8,14 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum ModelRole {
     Explorer,
+    Worker,
     PlanReviewer,
 }
 impl ModelRole {
     pub fn key(self) -> &'static str {
         match self {
             Self::Explorer => "explorer",
+            Self::Worker => "worker",
             Self::PlanReviewer => "plan_reviewer",
         }
     }
@@ -33,6 +35,7 @@ impl ModelRole {
                     .explorer
                     .as_ref()
                     .and_then(|r| r.model.clone()),
+                Self::Worker => cfg.subagents.worker.as_ref().and_then(|r| r.model.clone()),
                 Self::PlanReviewer => match &cfg.subagents.plan_reviewer {
                     Some(r) => r.model.clone(),
                     None => cfg.reviewer.model_override.clone(),
@@ -44,6 +47,7 @@ impl ModelRole {
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct SubagentConfig {
     pub explorer: Option<RoleConfig>,
+    pub worker: Option<RoleConfig>,
     pub plan_reviewer: Option<RoleConfig>,
 }
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]

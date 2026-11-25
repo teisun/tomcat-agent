@@ -167,6 +167,19 @@ describe("native action identity", () => {
     expect(result).toEqual({ kind: "response", sessionId: "s", payload: { decision: "allow_and_persist_root", root: "/workspace" } });
   });
 
+  it('identifies the Worker without offering a folder grant or redirecting the answer', async () => {
+    nativeUi.setWarningMessageHandler((message, items) => {
+      expect(message).toContain('Jerry · API');
+      expect(items).toHaveLength(1);
+      return items[0];
+    });
+    const result = await nativeConfirmationHandler({
+      type: 'control_request', requestId: 'worker-permission', sessionId: 'parent', subtype: 'confirmation',
+      payload: {source: 'Jerry · API', preview: 'protected action'},
+    }, {generation: 1, signal: new AbortController().signal});
+    expect(result).toEqual({kind:'response', sessionId:'parent', payload:{decision:'allow_once'}});
+  });
+
   it.each(["closed", "cloned-title", "aborted"] as const)("does not authorize a %s native answer", async outcome => {
     const controller = new AbortController();
     nativeUi.setWarningMessageHandler((_message, items) => {

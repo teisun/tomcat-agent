@@ -3078,6 +3078,7 @@ pub(crate) fn list_models_payload(
         subagent_models: [
             crate::infra::config::ModelRole::Explorer,
             crate::infra::config::ModelRole::PlanReviewer,
+            crate::infra::config::ModelRole::Worker,
         ]
         .into_iter()
         .map(|r| (r.key().to_owned(), r.selected(config).unwrap_or_default()))

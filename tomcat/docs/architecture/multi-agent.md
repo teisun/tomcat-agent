@@ -1,6 +1,6 @@
 # 多 Agent：子会话的执行、交付与观察
 
-范围：父会话派发 Explorer、计划流程调用 Plan Reviewer。两者运行真正的 `AgentLoop`，拥有自己的工作本和可压缩历史。Code Reviewer、Verifier 保留各自的内部入口、提示词与权限；不是可供 `dispatch_agent` 选择的类型。本文不定义 Worker、跨重启续接或无人值守的控制者接管。
+父会话可派只读 Explorer 或后台编码 Worker；计划流程可调用 Plan Reviewer。三者各有独立的 `AgentLoop`、工作本和历史。Code Reviewer、Verifier 仍是内部入口。服务重启不会自动恢复任务。
 
 ## 先看总图
 
@@ -46,7 +46,7 @@ running ────────→ completed / failed
 
 ## 2. 选型依据
 
-Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不可委派项；opencode 在 `opencode/packages/core/src/plugin/agent.ts` 限制递归。Tomcat 的专用角色采用白名单，让新工具默认不可用；`child_tools.rs` 统一排除调度和交互工具，并让模型目录与执行守卫使用同一份定义。
+Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不可委派项；opencode 在 `opencode/packages/core/src/plugin/agent.ts` 限制递归。Tomcat 的 Explorer 和 Reviewer 使用白名单，新工具默认不可用；Worker 继承父会话的可用工具再减去禁用项。`child_tools.rs` 统一排除调度和交互工具，并让模型目录与执行守卫使用同一份定义。
 
 工具派发适合独立的代码勘察：只需要父子通信，不需要共享聊天历史。原设计调研中的两种基线是 Claude Code 的同步委派和 openclaw 的异步投递；Tomcat 保留两种等待体验，但对一次派发只用一条报告交付路径。定向停止沿用角色自己的执行器，不把 shell 进程和 Agent 合并为一种任务。
 
@@ -59,8 +59,8 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 | 关注点 | 采用 | 放弃及原因 |
 |---|---|---|
 | 执行隔离 | 重用 AgentLoop；角色选择提示词、权限和结果格式。 | 复制父 transcript 或父待办会污染压缩和进度。 |
-| 配额与取消 | 整批校验、整批登记；监督任务持有 registration guard。 | 调用者超时或退出时就释放配额，会出现「任务还在清理，名额已复用」。 |
-| 两种交付 | 默认并行等待；后台先回票据，随后投递 Signal。 | 前台也入队会让主 Agent 收到两次。 |
+| 配额与取消 | Explorer 整批准入；Worker 逐项登记。监督任务持有 registration guard。 | 调用者超时或退出时就释放配额，会出现「任务还在清理，名额已复用」。 |
+| 两种交付 | Explorer 默认等待；后台先回票据，随后投递 Signal。Worker 总是后台。 | 前台也入队会让主 Agent 收到两次。 |
 | 旁看 | 父子 ID 校验 + 公共消息投影 + 打开的 child 订阅。 | 切换控制会话会改变输入和草稿的归属；靠路径或标题查找无法证明归属。 |
 | 任务列表 | 子行属于 handle，shell 行属于 Bash registry；两者共用 UI 行协议。 | 通用执行 registry 会迫使进程、Agent 共享错误的回收语义。 |
 
@@ -79,11 +79,12 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 
 | `dispatch_agent` 字段 | 类型 / 默认 | 约束 |
 |---|---|---|
-| `tasks` | 必填非空数组 | 每项校验通过且配额足够才启动；没有工具层的 6 项上限。注册表默认每父 8、总数 16，仍检查深度。 |
-| `tasks[].type` | 必填字符串 | 只接受 `explorer`。 |
+| `tasks` | 必填非空数组 | Explorer 整批准入；Worker 逐项返回票据或带索引的错误。注册表限制每父 8、总数 16，并检查深度。 |
+| `tasks[].type` | 必填字符串 | `explorer` 或 `worker`，两者不能混批。PLAN 模式仅允许 Explorer。 |
 | `tasks[].description`、`prompt` | 必填非空字符串 | 标题单行、最多 120 字符；完整指令单独交给 child。 |
-| `tasks[].id` | 预留 | 不向模型声明；运行时如收到则整批拒绝，包括显式 null。 |
-| `run_in_background` | 可选布尔，省略为 false | 不接受 null。false 返回整批报告；true 返回票据数组。 |
+| `tasks[].repo`、`name` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；存在计划分工时，名字匹配该组未完成的 todo，不填则派临时 Worker。 |
+| `tasks[].id` | 只用于 Worker 续接 | 活跃时追加，已结束时读取本父会话的子记录、工作本与原分支。续接不允许另传 `repo` 或 `name`。 |
+| `run_in_background` | 可选布尔，省略为 false | 不接受 null。Explorer 的 false/true 分别返回报告/票据；Worker 总是后台。 |
 
 ```jsonc
 // 请求
@@ -92,7 +93,7 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 [{"id":"S-child-explorer-abc","type":"explorer","description":"查找路由入口"}]
 ```
 
-**交付与宿主。** 子任务将完整报告和记录写入器直接返回监督任务；监督任务写入结束记录后再交付，不按字符数截断。前台不发布后台 Signal。后台每个未被取消的 child 把自己的报告进队，忙父可在正常消费点先读；同批最后一个结束后，只有仍有报告的批次才有独立唤醒资格。Serve 在准入锁内重查控制者、busy、中断状态和自动回合预算，通过现有 `start_turn` 启动报告回合。维护任务或执行回合变空闲时也重查。不把报告当作新的用户授权。CLI 空编辑器可自动续跑，已经开始输入则保留输入；ACP 把输出映射到原 `session/prompt`，以内部 `session_settled` 而非首次 `agent_idle` 结算。父上下文实际接收报告时发 `subagent_reports_received {count}`，不带报告正文；ACP 把子进度和接收数量映射为工具通知，不混入最终答复。
+**Explorer 交付与宿主。** 子任务将完整报告和记录写入器直接返回监督任务；监督任务写入结束记录后再交付，不按字符数截断。前台不发布后台 Signal。后台每个未被取消的 child 把自己的报告进队，忙父可在正常消费点先读；同批最后一个结束后，只有仍有报告的批次才有独立唤醒资格。Serve 在准入锁内重查控制者、busy、中断状态和自动回合预算，通过现有 `start_turn` 启动报告回合。维护任务或执行回合变空闲时也重查。不把报告当作新的用户授权。CLI 空编辑器可自动续跑，已经开始输入则保留输入；ACP 把输出映射到原 `session/prompt`，以内部 `session_settled` 而非首次 `agent_idle` 结算。父上下文实际接收报告时发 `subagent_reports_received {count}`，不带报告正文；ACP 把子进度和接收数量映射为工具通知，不混入最终答复。
 
 **任务行与历史。** `get_state.backgroundTasks` 给出当前父会话快照；`background.updated` 推送整行。`toolCallId` 关联派发卡，内部计划审查用其明确的 `childSessionId`。完成行留在父 handle；仅活跃行进 Dock。历史分页只补当前页引用的 child，优先用注册表，再校验子记录末尾；不扫描目录。在有开始但没有结束证据时显示 Interrupted。没有可靠 ID 的旧审查仍可读摘要，不凭文件名生成链接。
 
@@ -105,6 +106,20 @@ subagent_stop({id})   → stop_child(parent,id)；与 stop_background(kind=subag
 **Stop 和断线。** 控制者的 `stop_background(sessionId,kind,taskId)` 校验所属父会话；`kind=shell` 使用该父会话的 Bash registry。重复停止不重写终态。控制者的停止流程即使收尾超时，也会作废旧报告批次并清掉待处理输入；超时仍报错，不把尚未退出的任务标为已停。主 Stop 取消此父会话所有仍登记的 child，包括上一回合派出的后台 child；**不停父会话已后台化的 shell**。控制 EOF、会话删除、回滚重发按对应边界使旧批次失效。控制连接断开时同时收掉前台、子任务、后台命令和待确认事项，等待完成再清临时队列。旁观连接 EOF 只退订；不能按客户端总数判断是否取消。
 
 **只读视图。** `view_child(sessionId,childId,cursor?)` 不接受路径，要求当前可读父会话、合法 ID、匹配的 JSONL 头与 parent/child meta。省略或 null cursor 取最新页并订阅，非空 cursor 向前翻页。返回公共消息、可展示思考、工具卡和边界，不回送 system prompt 或 provider 签名。原父事件泵按 child ID 分发，重放当前消息并仅向订阅者转发增量。关闭、断开或终态撤销订阅；无 child 输入队列。父会话继续接收输出，返回不丢草稿。
+
+### 4.1 Worker 的派工、合并与续接
+
+```text
+具名计划 Build / 明确的会话请求 → 一项派工对应一个仓库和分支
+  → 从已提交 HEAD 建 worktree → Worker 自测、提交 → 清理 worktree（不强删）
+  → 独立报告队列 → 父 Agent 核对目标、逐份合并 → 用合并证据结算 → 统一 verify
+```
+
+`worker.rs` 解析计划分工、派发票据并装配 `ChildSession`。`worker_workspace.rs` 在 `~/.tomcat/worktrees` 下建 linked worktree，用文件锁在同一 HOME 内跨仓分配两位槽号 `01`–`16`；退出释放槽位，不删除未合并的分支。它从源 checkout 读取可选 `.agents/worker.env`，把父环境和 `${TOMCAT_WORKER_SLOT}`、`${TOMCAT_WORKTREE}` 展开到子 shell。`worker_scope.rs` 拒绝文件原语的外部写入及外部 shell cwd；审批走父会话并带来源。这不是隔离任意 shell 子进程的操作系统沙箱。
+
+`child_reports.rs` 将 Worker 报告与 Explorer 队列分开。父回合空闲时可以被完成报告唤醒；忙时不会在工具批次之间插入，正常回答后取一份继续，避免两个合并同时进行。报告含 Git 基线/头提交、清理结果、工作本路径以及具名计划 todo 的证据；并不自动勾主计划。父 Agent 核对分支、基线和目标工作区，按到达顺序合并。`subagent_list` 会按当前 HEAD 查 `merge`（`unmerged/merged/gone`）；仓库路径等运行事实不投影到 Dock。
+
+`worker_resume.rs` 先验证记录属于本父会话和 Worker，再恢复历史与原仓库身份。干净的 worktree 已移除时，从原分支重建；保留的目录必须仍属于同一仓库、同一分支，否则拒绝。不自动丢弃脏改动。详见[用户指南](../user-guide.zh.md)及[实战验收记录](../agents/worker-field-trials.md)。
 
 ## 5. 文件职责图
 
@@ -129,7 +144,7 @@ api/chat/context.rs：装配会话服务、role dispatcher、事件投影
 
 ## 6. 配置
 
-`[subagents.explorer].model`、`[subagents.plan_reviewer].model` 分表保存。没有角色选择时继承派发时父会话的有效模型。Plan Reviewer 兼容旧 `[reviewer].model_override`，**仅当新角色表不存在**时使用；空表意味着明确继承，不让旧值复活。Code Reviewer 继续读取旧配置。适用进程环境覆盖时 `TOMCAT_REVIEWER_MODEL` 优先，Plan Reviewer 的设置只读；共享服务不引入启动者的任意环境作为个人设置。
+`[subagents.explorer].model`、`[subagents.worker].model`、`[subagents.plan_reviewer].model` 分表保存。没有角色选择时继承派发时父会话的有效模型。Plan Reviewer 兼容旧 `[reviewer].model_override`，**仅当新角色表不存在**时使用；空表意味着明确继承，不让旧值复活。Code Reviewer 继续读取旧配置。适用进程环境覆盖时 `TOMCAT_REVIEWER_MODEL` 优先，Plan Reviewer 的设置只读；共享服务不引入启动者的任意环境作为个人设置。
 
 `update_subagent_settings({role,model})` 的 role 必填，model 缺省不动，null 清除，字符串须能在目录中解析。原子落盘后复用 `refresh_all_model_catalogs` / resolver 刷新；运行中的 child 不改 provider、预算或模型。删除模型时一并清理角色引用；手改无效模型在派发时报告角色和模型，不偷偷改用其他 provider。
 
@@ -137,8 +152,8 @@ api/chat/context.rs：装配会话服务、role dispatcher、事件投影
 
 | 条件 | 结果 |
 |---|---|
-| 参数、角色、配额或前置模型解析无效 | 整批零启动，工具结果说明原因。 |
-| 创建子 JSONL 失败 | 继续使用独立内存压缩；无法回看或事后取报告，明确告知。 |
+| 参数、角色、配额或前置模型解析无效 | Explorer 整批拒绝；Worker 非混批时按项报告错误，勿将整批盲目重派。 |
+| 创建子 JSONL 失败 | Explorer 可继续使用独立内存压缩，但不能事后回看；Worker 因续接依赖记录而在装配失败时报错。 |
 | 取消或 panic | 等待该 child 的私有 shell、预热和 loop 退出；只写一个终态，取消不作为成功报告。 |
 | 服务重启 | 可重开已保存的记录，但不恢复执行、不继续旧 ACP 请求。 |
 

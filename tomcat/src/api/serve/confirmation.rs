@@ -27,6 +27,8 @@ struct ConfirmationRequest {
     operation: String,
     preview: String,
     plugin_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
     suggested_root: Option<String>,
 }
 
@@ -99,6 +101,7 @@ impl ServeConfirmationBridge {
         preview: &str,
         plugin_id: &str,
         suggested_root: Option<PathBuf>,
+        source: Option<&str>,
     ) -> Result<ConfirmDecision, AppError> {
         let Some(recipient) = self.route.recipient(session_id) else {
             return Ok(ConfirmDecision::Deny);
@@ -125,6 +128,7 @@ impl ServeConfirmationBridge {
             operation: format!("{operation:?}"),
             preview: preview.to_string(),
             plugin_id: plugin_id.to_string(),
+            source: source.map(str::to_owned),
             suggested_root: suggested_root
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
@@ -264,6 +268,30 @@ struct ServeConfirmationProvider {
 
 #[async_trait]
 impl UserConfirmationProvider for ServeConfirmationProvider {
+    async fn confirm_from_worker(
+        &self,
+        source: &str,
+        operation: PrimitiveOperation,
+        preview: &str,
+        plugin_id: &str,
+    ) -> Result<ConfirmDecision, AppError> {
+        match self
+            .bridge
+            .request(
+                &self.session_id,
+                operation,
+                preview,
+                plugin_id,
+                None,
+                Some(source),
+            )
+            .await?
+        {
+            ConfirmDecision::AllowAndPersistRoot { .. } => Ok(ConfirmDecision::Deny),
+            decision => Ok(decision),
+        }
+    }
+
     async fn confirm(
         &self,
         operation: PrimitiveOperation,
@@ -272,7 +300,7 @@ impl UserConfirmationProvider for ServeConfirmationProvider {
     ) -> Result<bool, AppError> {
         Ok(!matches!(
             self.bridge
-                .request(&self.session_id, operation, preview, plugin_id, None)
+                .request(&self.session_id, operation, preview, plugin_id, None, None)
                 .await?,
             ConfirmDecision::Deny
         ))
@@ -294,6 +322,7 @@ impl UserConfirmationProvider for ServeConfirmationProvider {
                 preview,
                 plugin_id,
                 suggested_root.clone(),
+                None,
             )
             .await?;
         match decision {

@@ -132,6 +132,7 @@ pub fn clear_model_references(
         {
             for (role, key) in [
                 ("explorer", "subagents.explorer.model"),
+                ("worker", "subagents.worker.model"),
                 ("plan_reviewer", "subagents.plan_reviewer.model"),
             ] {
                 if clear_model_value(subagents, role, "model", model_id)? {

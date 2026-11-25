@@ -6,9 +6,26 @@ fn td(id: &str, status: TodoStatus) -> TodoItem {
         id: id.into(),
         content: id.into(),
         status,
+        worker: None,
         evidence: Vec::new(),
         kind: Default::default(),
     }
+}
+
+#[test]
+fn worker_assignments_do_not_use_parent_slots() {
+    let mut items: Vec<_> = (0..7)
+        .map(|i| td(&i.to_string(), TodoStatus::InProgress))
+        .collect();
+    for item in &mut items[3..] {
+        item.worker = Some("Jerry".into());
+    }
+    apply_todos_ops(&mut items, &[]).unwrap();
+    items[3].worker = None;
+    assert_eq!(
+        apply_todos_ops(&mut items, &[]),
+        Err(OpError::MultipleInProgress { count: 4 })
+    );
 }
 
 #[test]

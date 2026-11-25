@@ -70,6 +70,8 @@ pub enum SubagentType {
     Verifier,
     /// 只读勘察子 Agent：替主 Agent 读代码，只回结论不回原文。
     Explorer,
+    /// Background coding agent scoped to an isolated Git checkout.
+    Worker,
 }
 
 impl SubagentType {
@@ -92,6 +94,7 @@ impl SubagentType {
             SubagentType::CodeReviewer => "code_reviewer",
             SubagentType::Verifier => "verifier",
             SubagentType::Explorer => "explorer",
+            SubagentType::Worker => "worker",
         }
     }
 }

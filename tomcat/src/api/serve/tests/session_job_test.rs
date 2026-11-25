@@ -98,6 +98,59 @@ async fn closed_child_batch_wakes_once_after_maintenance_with_report_provenance(
 
 #[tokio::test]
 #[serial(env_lock)]
+async fn first_worker_report_wakes_idle_parent_while_another_batch_is_open() {
+    use crate::core::llm::{MessageKind, StreamEvent};
+    let _key = install_test_api_key();
+    let (state, buffer, _work, slot, requests) =
+        build_initialized_state_with_recorded_streams(vec![vec![
+            Ok(StreamEvent::ContentDelta {
+                delta: "processed A".into(),
+            }),
+            Ok(StreamEvent::FinishReason {
+                reason: "stop".into(),
+            }),
+        ]])
+        .await;
+    let reports = &slot.ctx.session_runtime.plan_runtime.child_reports;
+    let pending = reports.batch().unwrap();
+    let first = reports.batch().unwrap();
+    first.publish_worker(
+        "A",
+        "completed",
+        serde_json::json!({"branch":"tomcat/worker-A"}),
+    );
+    drop(first);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !read_ndjson_lines(&buffer)
+            .iter()
+            .any(|frame| frame["type"] == "agent_idle")
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let calls = requests.0.lock().clone();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0]
+        .messages
+        .iter()
+        .any(|m| m.kind == MessageKind::Signal
+            && m.text_content()
+                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                .is_some_and(|v| v["childSessionId"] == "A" && v["type"] == "worker")));
+    assert!(!reports.ready());
+    assert!(!read_ndjson_lines(&buffer)
+        .iter()
+        .any(|f| f["type"] == "session_settled"));
+    drop(pending);
+    cleanup_session_slot(&state, &slot, super::super::SlotCleanup::Close)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[serial(env_lock)]
 async fn start_turn_writer_failure_releases_admission_without_starting_work() {
     let _key = install_test_api_key();
     let (state, _buffer, _work, slot) = build_initialized_state_with_streams(vec![]).await;

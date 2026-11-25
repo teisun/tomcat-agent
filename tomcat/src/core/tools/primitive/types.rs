@@ -436,6 +436,20 @@ impl ReadResult {
 /// 4 原语执行引擎 Trait（与 design CODE_BLOCK_P1_006 一致）。
 #[async_trait]
 pub trait PrimitiveExecutor: Send + Sync + 'static {
+    /// Never fall back to the parent's writable executor for a coding child.
+    fn scoped_worker(
+        &self,
+        _cwd: PathBuf,
+        _gate: std::sync::Arc<dyn crate::core::permission::PermissionGate>,
+        _confirmation: std::sync::Arc<
+            dyn crate::core::tools::contract::confirmation::UserConfirmationProvider,
+        >,
+        _shell: std::sync::Arc<super::BashTaskRegistry>,
+    ) -> Result<std::sync::Arc<dyn PrimitiveExecutor>, AppError> {
+        Err(AppError::Permission(
+            "executor does not support an isolated Worker".into(),
+        ))
+    }
     /// Bash-capable child agents inherit the session's controlling environment.
     /// Standalone executors retain their historical process-environment behavior.
     fn child_environment(

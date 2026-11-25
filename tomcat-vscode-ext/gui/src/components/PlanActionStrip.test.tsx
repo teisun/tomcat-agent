@@ -53,6 +53,12 @@ describe("PlanActionStrip", () => {
     expect(props.onBuild).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the same Build action for a parallel plan", () => {
+    const props = renderStrip({todos: [{worker: "Jerry"}]});
+    fireEvent.click(screen.getByRole("button", { name: "Build in Parallel" }));
+    expect(props.onBuild).toHaveBeenCalledOnce();
+  });
+
   it("labels a pending plan action as Resume", () => {
     renderStrip({ fileState: "pending" });
     expect(screen.getByTestId("plan-build").textContent).toBe("Resume");

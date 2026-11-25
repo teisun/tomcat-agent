@@ -437,12 +437,12 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "dispatch_agent",
         label: "Dispatch Agent",
-        description: "Run read-only Explorer investigations in parallel, only when multiple unknown subsystems, independent questions, and large raw reads make delegation worthwhile. Batch known questions in `tasks`; each needs a self-contained prompt. Wait for cited findings by default. Set `run_in_background` to return tickets and receive reports automatically.\n",
-        display_summary: Some("Run parallel read-only explorer subagents that return findings, not file contents."),
+        description: "Use read-only Explorers for multiple unknown subsystems, independent questions and large raw reads. Batch known questions in `tasks` with a self-contained prompt each. Wait for findings or set `run_in_background`. Workers always code in background Git worktrees: only for assigned plans or explicit requests. On a Worker request first load_skill(\"dispatch-workers\") before replying.\n",
+        display_summary: Some("Dispatch read-only Explorers or authorized background coding Workers."),
         parameters: dispatch_agent_parameters,
-        scope: PermissionScope::Read,
+        scope: PermissionScope::Write,
         category: Some(ToolCategory::Exec),
-        read_only: true,
+        read_only: false,
         destructive: false,
         search_hint: Some("dispatch agent explorer subagent investigate parallel findings"),
         prompt_guidelines: &[
@@ -624,19 +624,20 @@ pub fn builtin_tool_surface_with_policies_and_install(
         function_definitions: entries
             .iter()
             .map(|entry| {
+                let planning_dispatch = !allow_package_install && entry.name == "dispatch_agent";
                 serde_json::json!({
                     "type": "function",
                     "function": {
                         "name": entry.name,
-                        "description": entry.description,
-                        "parameters": (entry.parameters)(),
+                        "description": if planning_dispatch { "Dispatch read-only Explorer investigations. Batch independent questions in tasks; each needs a self-contained prompt." } else { entry.description },
+                        "parameters": if planning_dispatch { dispatch_parameters_for_mode(false) } else { (entry.parameters)() },
                     }
                 })
             })
             .collect(),
         identity_tool_lines: entries
             .iter()
-            .map(|entry| format!("- {}: {}", entry.name, entry.display_summary()))
+            .map(|entry| format!("- {}: {}", entry.name, if !allow_package_install && entry.name == "dispatch_agent" { "Run parallel read-only Explorer investigations.".to_owned() } else { entry.display_summary() }))
             .collect::<Vec<_>>()
             .join("\n"),
     }
@@ -785,6 +786,7 @@ fn shared_todo_op_item_schema(
         "status": todo_status_property(status_description)
     });
     if include_todo_kind {
+        upsert_properties["worker"] = serde_json::json!({"type":"string","maxLength":32,"description":"Assign work to this named Worker. Omit to preserve; empty string clears the assignment."});
         upsert_properties["todo_kind"] = serde_json::json!({
             "type": "string",
             "enum": ["work", "acceptance"],
@@ -1162,20 +1164,24 @@ fn child_id_parameters() -> Value {
 }
 
 fn dispatch_agent_parameters() -> Value {
-    object_schema(
+    dispatch_parameters_for_mode(true)
+}
+
+fn dispatch_parameters_for_mode(allow_worker: bool) -> Value {
+    let mut schema = object_schema(
         serde_json::json!({
             "tasks": {
                 "type": "array",
                 "minItems": 1,
                 "maxItems": crate::core::agent_registry::MAX_CHILDREN_PER_AGENT,
-                "description": "Investigation tasks to run in parallel. Keep each one scoped to a single area; split unrelated questions into separate tasks instead of writing one broad prompt.",
+                "description": "One role per batch.",
                 "items": object_schema(
                     serde_json::json!({
-                        "type": { "type": "string", "enum": ["explorer"], "description": "Child role; only Explorer can currently be dispatched." },
+                        "type": { "type": "string", "enum": ["explorer"], "description": "Read-only investigation role." },
                         "description": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Short, single-line task title for the user." },
                         "prompt": {
                             "type": "string",
-                            "description": "Self-contained question. The subagent cannot see this conversation, so state the goal, the area to look at, and what a useful answer contains."
+                            "description": "State the goal, scope and expected result; the child cannot see this chat."
                         }
                     }),
                     &["type", "description", "prompt"],
@@ -1184,7 +1190,15 @@ fn dispatch_agent_parameters() -> Value {
             "run_in_background": { "type": "boolean", "description": "Return tickets immediately instead of waiting for reports. Default false." }
         }),
         &["tasks"],
-    )
+    );
+    if allow_worker {
+        let p = &mut schema["properties"]["tasks"]["items"]["properties"];
+        p["type"] = serde_json::json!({"type":"string","enum":["explorer","worker"],"description":"Investigate or implement."});
+        p["id"] = serde_json::json!({"type":"string","minLength":1,"description":"Worker only: append if running, else resume. Omit repo and name."});
+        p["repo"] = serde_json::json!({"type":"string","minLength":1,"description":"Worker Git repo; default: parent cwd."});
+        p["name"] = serde_json::json!({"type":"string","minLength":1,"maxLength":32,"description":"Worker plan group; omit for a random ad hoc name."});
+    }
+    schema
 }
 
 fn search_files_parameters() -> Value {
@@ -1372,6 +1386,7 @@ fn create_plan_parameters() -> Value {
                             "enum": ["pending", "in_progress", "completed", "cancelled"],
                             "description": "Initial status. Defaults to `pending`."
                         },
+                        "worker": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Groups work todos by Worker; not for acceptance." },
                         "kind": {
                             "type": "string",
                             "enum": ["work", "acceptance"],
@@ -1417,7 +1432,7 @@ fn update_plan_parameters() -> Value {
                 "type": "array",
                 "description": "Ordered todo mutations applied atomically.",
                 "items": shared_todo_op_item_schema(
-                    "For `upsert` (optional) and `set_status` (required). At most one todo may be `in_progress`; `in_progress` only allowed when plan.state == executing.",
+                    "For `upsert` (optional) and `set_status` (required). At most three unassigned todos may be `in_progress`; `in_progress` only allowed when plan.state == executing.",
                     true,
                     true,
                 )

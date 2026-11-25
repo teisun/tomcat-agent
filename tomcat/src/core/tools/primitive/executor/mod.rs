@@ -137,6 +137,7 @@ const MAX_READ_BYTES: u64 = 25 * 1024 * 1024; // 25 MiB
 ///
 /// **权限模型**：构造期强制注入 [`PermissionGate`]；路径 / bash / 审计来源
 /// 全部走 gate 三层决策。无 legacy fallback 通道。
+#[derive(Clone)]
 pub struct DefaultPrimitiveExecutor {
     pub(super) session_cwd: Option<std::path::PathBuf>,
     pub(super) config: PrimitiveConfig,
@@ -285,6 +286,21 @@ impl DefaultPrimitiveExecutor {
 
 #[async_trait]
 impl PrimitiveExecutor for DefaultPrimitiveExecutor {
+    fn scoped_worker(
+        &self,
+        cwd: std::path::PathBuf,
+        gate: Arc<dyn PermissionGate>,
+        confirmation: Arc<dyn UserConfirmationProvider>,
+        shell: Arc<crate::core::tools::primitive::BashTaskRegistry>,
+    ) -> Result<Arc<dyn PrimitiveExecutor>, AppError> {
+        Ok(Arc::new(Self {
+            session_cwd: Some(cwd),
+            gate,
+            confirmation,
+            bash_task_registry: Some(shell),
+            ..self.clone()
+        }))
+    }
     fn child_environment(&self) -> Option<Arc<crate::infra::platform::EnvironmentSnapshot>> {
         self.bash_task_registry
             .as_ref()

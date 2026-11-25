@@ -8,6 +8,7 @@ import type {
   ConnectorView,
 } from "./connectorsProtocol";
 
+import { isChildRole } from './backgroundTasks';
 import { isSpeed, type Speed } from "./modelSpeed";
 import { isLanguagePreference, type LanguagePreference } from "./i18n";
 export type SubagentRole = import('./backgroundTasks').ChildTask['type'];
@@ -395,7 +396,7 @@ export function isSettingsIntent(value: unknown): value is SettingsIntent {
   }
   switch (value.type) {
     case 'updateSubagentSettings':
-      return isRecord(value.data) && (value.data.role === 'explorer' || value.data.role === 'plan_reviewer') && (value.data.model === null || typeof value.data.model === 'string');
+      return isRecord(value.data) && isChildRole(value.data.role) && (value.data.model === null || typeof value.data.model === 'string');
     case "setUiLanguage":
       return isRecord(value.data) && isLanguagePreference(value.data.language);
     case "settings.ready":

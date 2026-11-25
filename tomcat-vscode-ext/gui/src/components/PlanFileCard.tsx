@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { isParallelPlan } from "../../../src/shared/todos";
 import { useLocale, useT } from "../i18n/LocaleProvider";
 import { pluralKey, t as defaultT, type Translator } from "../../../src/shared/i18n";
 
@@ -76,7 +77,7 @@ function createPlanTodosFromArgs(
       entry.status === "pending"
         ? entry.status
         : "pending";
-    return [{ content, id, status } satisfies WebviewTodo];
+    return [{ content, id, status, ...(asString(entry.worker) ? {worker: asString(entry.worker)} : {}) } satisfies WebviewTodo];
   });
   return parsed.length > 0 ? parsed : undefined;
 }
@@ -201,6 +202,7 @@ function PlanFileCardComponent({
       <div className="tc-plan-card__todos-count" data-testid="plan-todos-count">
         {t(pluralKey(locale, "todo.count.other", count), { count })}
       </div>
+      {isParallelPlan(item.todos) && <ul className="tc-plan-card__workers">{item.todos?.filter(todo => todo.worker).map(todo => <li key={todo.id}>{todo.content} <small>[{todo.worker}]</small></li>)}</ul>}
       <div className="tc-plan-card__footer">
         {creating ? (
           <button
@@ -246,7 +248,7 @@ function PlanFileCardComponent({
           onClick={() => onBuild(item.planId ?? null, item.path)}
           type="button"
         >
-          {t(item.state === "pending" ? "common.resume" : "plan.build")}
+          {t(isParallelPlan(item.todos) ? "plan.buildParallel" : item.state === "pending" ? "common.resume" : "plan.build")}
         </button>
       </div>
     </section>

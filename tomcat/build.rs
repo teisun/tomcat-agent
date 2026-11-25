@@ -1,12 +1,13 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-const BUILTIN_SKILLS: [&str; 5] = [
+const BUILTIN_SKILLS: [&str; 6] = [
     "verify",
     "connectors",
     "skill-creator",
     "plugin-creator",
     "write-plans",
+    "dispatch-workers",
 ];
 
 /// Dependency installs and editor/OS junk live beside skill sources on dev machines

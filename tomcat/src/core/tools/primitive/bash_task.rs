@@ -377,6 +377,7 @@ impl BackgroundBashGuard {
         environment: Option<&crate::infra::platform::EnvironmentSnapshot>,
     ) -> Result<(PermissionScope, GrantTrace), AppError> {
         let cwd_path = cwd.resolved_path();
+        self.gate.validate_bash_cwd(cwd_path)?;
         if cwd.raw_input().is_some() {
             self.gate_check_path(PrimitiveOperation::Read, &cwd_path.to_string_lossy())
                 .await?;

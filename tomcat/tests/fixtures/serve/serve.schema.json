@@ -2344,6 +2344,7 @@
         "type": "string",
         "enum": [
           "explorer",
+          "worker",
           "plan_reviewer"
         ]
       },
@@ -5628,6 +5629,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "worker": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },

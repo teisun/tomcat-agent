@@ -26,6 +26,13 @@ impl PlanRuntime {
             parent,
         });
     }
+    pub(crate) fn has_unsettled_children(&self) -> bool {
+        self.child_queries
+            .get()
+            .is_some_and(|q| q.registry.has_children(&q.parent))
+            || self.child_reports.has_open_batch()
+            || self.child_reports.ready()
+    }
     pub(crate) fn query_child(&self, tool: &str, args: &Value) -> Result<String, String> {
         let q = self
             .child_queries
@@ -33,7 +40,26 @@ impl PlanRuntime {
             .ok_or("subagent tracking is unavailable")?;
         let rows = q.registry.child_rows(&q.parent);
         if tool == "subagent_list" {
-            return Ok(json!({"agents":rows}).to_string());
+            let agents = rows
+                .iter()
+                .map(|r| {
+                    let mut row = json!(r);
+                    if let Some((w, slot)) = &r.workspace {
+                        row["repo"] = json!(w.repo);
+                        row["branch"] = json!(w.branch);
+                        row["baseCommit"] = json!(w.base_commit);
+                        row["worktreePath"] =
+                            json!(w.worktree_path.is_dir().then_some(&w.worktree_path));
+                        row["slot"] = json!(r.state.active().then_some(slot));
+                        match w.merge_state() {
+                            Ok(state) => row["merge"] = state.into(),
+                            Err(err) => row["mergeError"] = err.into(),
+                        }
+                    }
+                    row
+                })
+                .collect::<Vec<_>>();
+            return Ok(json!({"agents":agents}).to_string());
         }
         let id = args["id"]
             .as_str()

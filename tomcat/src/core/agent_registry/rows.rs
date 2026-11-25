@@ -27,6 +27,14 @@ pub struct ChildRow {
     #[serde(rename = "type")]
     pub role: String,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    // Private runtime facts. Never serialize repo paths to the task dock.
+    #[serde(skip)]
+    pub(crate) workspace: Option<(
+        crate::core::plan_runtime::worker_workspace::WorkerWorkspace,
+        String,
+    )>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
     pub state: TaskState,
@@ -47,6 +55,8 @@ impl ChildRow {
             id: id.into(),
             role: role.as_str().into(),
             description: description.into(),
+            name: None,
+            workspace: None,
             tool_call_id: tool_call_id.map(str::to_owned),
             state: TaskState::Running,
             activity: String::new(),
@@ -107,6 +117,33 @@ impl AgentRegistry {
             self.emit_row(parent, &row);
         }
         Ok(row)
+    }
+    pub(crate) fn record_worker_workspace(
+        &self,
+        parent: &str,
+        id: &str,
+        name: &str,
+        workspace: crate::core::plan_runtime::worker_workspace::WorkerWorkspace,
+        number: String,
+    ) {
+        let row = {
+            let handles = self.handles.read();
+            let Some(child) = handles.get(id).filter(|c| {
+                c.subagent_type == SubagentType::Worker
+                    && c.parent_session_id.as_deref() == Some(parent)
+            }) else {
+                return;
+            };
+            let mut slot = child.row.lock();
+            let Some(r) = slot.as_mut() else {
+                return;
+            };
+            r.name = Some(name.into());
+            r.workspace = Some((workspace, number));
+            r.revision += 1;
+            r.clone()
+        };
+        self.emit_row(parent, &row);
     }
     pub(crate) fn record_activity(&self, parent: &str, id: &str, activity: &str) {
         let handles = self.handles.read();

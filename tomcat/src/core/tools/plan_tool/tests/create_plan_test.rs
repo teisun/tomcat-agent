@@ -9,6 +9,7 @@ fn create_plan_rejected_outside_planning_returns_actionable_error() {
         goal: "g".into(),
         draft: "d".into(),
         todos: vec![create_plan::TodoArg {
+            worker: None,
             id: "t1".into(),
             content: "x".into(),
             status: TodoStatus::Pending,
@@ -56,6 +57,7 @@ fn create_plan_in_planning_writes_disk_and_records_active_id() {
         goal: "为 chat 补齐 plan 闭环".into(),
         draft: "step 1; step 2; step 3".into(),
         todos: vec![create_plan::TodoArg {
+            worker: None,
             id: "t1".into(),
             content: "first".into(),
             status: TodoStatus::Pending,
@@ -106,6 +108,7 @@ fn create_plan_multiple_times_overrides_the_active_plan() {
             goal: "first plan".into(),
             draft: "first draft".into(),
             todos: vec![create_plan::TodoArg {
+                worker: None,
                 id: "t1".into(),
                 content: "first".into(),
                 status: TodoStatus::Pending,
@@ -120,6 +123,7 @@ fn create_plan_multiple_times_overrides_the_active_plan() {
             goal: "second plan".into(),
             draft: "second draft".into(),
             todos: vec![create_plan::TodoArg {
+                worker: None,
                 id: "t1".into(),
                 content: "second".into(),
                 status: TodoStatus::Pending,
@@ -157,6 +161,7 @@ fn create_plan_normalizes_legacy_heading_wrapped_draft() {
         draft: "## Goal\n\nDraft a minimal internal plan.\n\n## Notes\n\nKeep scope small and actionable.\n"
             .into(),
         todos: vec![create_plan::TodoArg {
+            worker: None,
             id: "t1".into(),
             content: "first".into(),
             status: TodoStatus::Pending,
@@ -188,6 +193,7 @@ fn assert_saved_draft(rt: &PlanRuntime, draft: &str, expected: &str) {
             goal: "roundtrip".into(),
             draft: draft.into(),
             todos: vec![create_plan::TodoArg {
+                worker: None,
                 id: "t1".into(),
                 content: "save the complete body".into(),
                 status: TodoStatus::Pending,
@@ -275,6 +281,7 @@ fn create_plan_rejects_empty_goal() {
         goal: "".into(),
         draft: "d".into(),
         todos: vec![create_plan::TodoArg {
+            worker: None,
             id: "t1".into(),
             content: "x".into(),
             status: TodoStatus::Pending,
@@ -298,6 +305,7 @@ fn create_plan_rejects_empty_draft_or_todos() {
             goal: "g".into(),
             draft: "   ".into(),
             todos: vec![create_plan::TodoArg {
+                worker: None,
                 id: "t1".into(),
                 content: "x".into(),
                 status: TodoStatus::Pending,

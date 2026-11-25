@@ -759,6 +759,19 @@ pub(super) fn fold_entries_to_messages(
     }
 }
 
+/// Child sessions have no main SessionManager. Use the same compaction and message-id fold,
+/// and close a dangling tool block with unknown results rather than executing old calls.
+pub(crate) fn worker_history(entries: &[TranscriptEntry]) -> (Vec<ChatMessage>, Vec<ChatMessage>) {
+    let mut history = fold_entries_to_messages(entries, 0).messages;
+    history.retain(|m| m.role != crate::core::llm::ChatMessageRole::System);
+    let repairs = find_dangling_tail_tool_calls(&collect_recent_chat_messages_from_tail(entries))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|call| ChatMessage::tool(&call.id, UNKNOWN_RESTART_TOOL_RESULT_TEXT))
+        .collect();
+    (history, repairs)
+}
+
 fn heal_dangling_tail_tool_call(
     session: &SessionManager,
     entries: &[TranscriptEntry],

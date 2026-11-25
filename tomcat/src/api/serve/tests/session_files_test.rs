@@ -37,6 +37,7 @@ fn write_files_plan_fixture(path: &std::path::Path, plan_id: &str, timeout: u64)
                     id: "work".into(),
                     content: "implement".into(),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: vec![],
                     kind: Default::default(),
                 }],

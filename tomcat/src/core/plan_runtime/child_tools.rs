@@ -10,7 +10,6 @@ use serde_json::Value;
 
 pub(crate) enum ChildToolPolicy<'a> {
     Allow(&'a [&'a str]),
-    #[allow(dead_code)] // Worker consumes this policy when it becomes dispatchable.
     InheritExcept(&'a [&'a str]),
 }
 
@@ -48,6 +47,25 @@ pub(crate) fn for_role(role: SubagentType, expose_skills: bool) -> Option<Vec<Va
     }
 }
 
+pub(crate) fn worker_tools(parent: &[Value]) -> Vec<Value> {
+    // External tools need a scope-aware backend, not the parent's plugin host.
+    ChildToolPolicy::InheritExcept(&[
+        "create_plan",
+        "update_plan",
+        "start_plan",
+        "config_set",
+        "package_install",
+        "tool_call",
+        "tool_run_code",
+        "tool_search",
+        "tool_describe",
+    ])
+    .resolve(parent)
+    .into_iter()
+    .filter(|v| tool_name(v).is_some_and(|n| builtin_tool_by_name(n).is_some()))
+    .collect()
+}
+
 fn tool_name(v: &Value) -> Option<&str> {
     v.get("function")?.get("name")?.as_str()
 }
@@ -56,6 +74,7 @@ pub(crate) fn denial(role: SubagentType, definitions: &[Value], name: &str) -> O
     let label = match role {
         SubagentType::Explorer => "explorer sub-Agent is read-only and",
         SubagentType::PlanReviewer => "reviewer sub-Agent",
+        SubagentType::Worker => "Worker",
         _ => return None,
     };
     if definitions.iter().filter_map(tool_name).any(|n| n == name) {

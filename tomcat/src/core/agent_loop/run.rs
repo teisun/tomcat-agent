@@ -129,6 +129,29 @@ impl AgentLoop {
                         return AgentRunOutcome::Completed(result);
                     }
 
+                    let answered = messages.last().is_some_and(|m| {
+                        m.role == ChatMessageRole::Assistant
+                            && super::request_retry::is_normal_stop_finish_reason(
+                                m.finish_reason.as_deref(),
+                            )
+                            && m.tool_calls.as_ref().is_none_or(Vec::is_empty)
+                            && m.error_code.is_none()
+                            && m.error_message.is_none()
+                            && m.text_content().is_some_and(|text| !text.trim().is_empty())
+                    });
+                    if answered
+                        && self.config.subagent_type.is_root()
+                        && !self.cancel_token.is_cancelled()
+                    {
+                        if let Some(report) = self
+                            .config
+                            .plan_runtime
+                            .as_ref()
+                            .and_then(|rt| rt.child_reports.take_worker())
+                        {
+                            self.follow_up_queue.lock().push(report);
+                        }
+                    }
                     if self.follow_up_queue.lock().is_empty()
                         && self.steering_queue.lock().close_if_empty()
                     {
@@ -205,6 +228,7 @@ async fn hand_back_unfinished_plan_if_needed(
     if matches!(
         runtime.next_action(&plan.frontmatter).await,
         crate::core::plan_runtime::NextAction::Done
+            | crate::core::plan_runtime::NextAction::AwaitChildren
             | crate::core::plan_runtime::NextAction::HandOff { .. }
     ) {
         return;

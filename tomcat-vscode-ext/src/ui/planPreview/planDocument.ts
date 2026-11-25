@@ -122,6 +122,8 @@ function assignTodoField(todo: Partial<PlanTodo>, key: string, rawValue: string)
     todo.id = value;
   } else if (key === "content") {
     todo.content = value;
+  } else if (key === "worker" && value.trim()) {
+    todo.worker = value;
   } else if (key === "status") {
     todo.status = normalizeTodoStatus(value);
   }
@@ -245,12 +247,14 @@ export function parsePlanDocument(text: string): ParsedPlanDocument {
     if (top && top.key === "todos" && !isListItem(line)) {
       i += 1;
       let current: Partial<PlanTodo> | null = null;
+      let itemIndent: number | undefined;
       const flush = () => {
         if (current && typeof current.id === "string" && current.id.length > 0) {
           todos.push({
             content: current.content ?? "",
             id: current.id,
             status: current.status ?? "pending",
+            ...(current.worker ? { worker: current.worker } : {}),
           });
         }
         current = null;
@@ -273,6 +277,10 @@ export function parsePlanDocument(text: string): ParsedPlanDocument {
           break;
         }
         if (listItem) {
+          const indent = inner.length - inner.trimStart().length;
+          itemIndent ??= indent;
+          // An evidence entry is a nested list, not the start of the next todo.
+          if (indent > itemIndent) { i += 1; continue; }
           flush();
           current = {};
           const afterDash = inner.replace(/^\s*-\s*/, "");

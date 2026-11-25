@@ -5,7 +5,8 @@ pub(super) fn bash_background_unavailable(_tool_name: &str, subagent_type: Subag
         SubagentType::PlanReviewer
         | SubagentType::CodeReviewer
         | SubagentType::Verifier
-        | SubagentType::Explorer => {
+        | SubagentType::Explorer
+        | SubagentType::Worker => {
             "`bash(run_in_background=true)` is currently unsupported in this subagent. Use foreground `bash` instead. Do not call `task_output`, `task_stop`, or `task_list`.".to_string()
         }
         SubagentType::User => {

@@ -8,6 +8,7 @@ export type { VsCodeApiLike };
 export type PlanTodoStatus = "cancelled" | "completed" | "in_progress" | "pending";
 
 export interface PlanTodo {
+  worker?: string;
   content: string;
   id: string;
   status: PlanTodoStatus;

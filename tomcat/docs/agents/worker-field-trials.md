@@ -1,0 +1,122 @@
+# Worker 实战验收记录
+
+**状态：隔离安装验证通过；真实模型验收尚未取得样本。** 不能用受控模型结果代填 Sol 的决定、耗时或费用。
+
+## 流程
+
+```text
+真实待办（每题两个候选）→ 用户选题 → 锁定基线和验收命令 → 在隔离的 VS Code 安装被测版
+→ 五条探针各三次 → 任务 1 并行/串行 → 任务 2、3、4 → 取数、逐项判定
+```
+
+每次用独立克隆、独立父会话。按用户最新授权，由 Agent 在隔离 VS Code 中安装和操作，使用独立 HOME、用户配置和扩展目录；不安装到日常环境、不重启用户共享服务。下文剧本的「用户」操作由试验驱动执行，不替产品跳过提问或审批。记录开发构建的 CLI 与扩展版本、提交 SHA、`tomcat.path`、实际模型标识和推理强度。基线主 Agent 和 Worker 都使用 nickmjiang GPT‑6.2 Sol。若用 Astra 诊断，单列结果，不替换 Sol 基线。
+
+安装并确认版本后，从 `tomcat/` 运行探针。先在独立终端导出 `NICKMJIANG_API_KEY`（不要把值写进任务卡），给本轮指定一个**尚不存在的绝对目录**：
+
+```sh
+TOMCAT_TEST_EXPORTED_ENV_ONLY=1 TOMCAT_WORKER_PROBE_ARTIFACTS="$PWD/target/probe-sol-01" \
+  cargo test --test worker_real_llm_probe_tests worker_decision_probes -- --ignored --exact
+```
+
+基线的推理强度为 `high`。`baseline.json` 记录配置，`P1-1.json` 等文件分别记录决定与中止证据。不达标时可设置 `TOMCAT_WORKER_PROBE_CASE=1` 至 `5` 只复跑对应题；Astra 诊断另设目录并指定 `TOMCAT_WORKER_PROBE_MODEL=nickmjiang/gpt-6.2-astra`。
+
+## 已选题目（1A、2A、3A、4A）
+
+四题已选定。下面保留当时的两个候选供追溯，A 列为用户选择。任务基线、被测产物和验收命令见任务卡；是否达标以实跑为准。
+
+| 题 | A | B |
+|---|---|---|
+| 1 · 三块开发与串行对照 | **T2-P0-008：终端 TUI**。最近回合浏览、编辑重发、状态与 diff 各一块；输入分流及渲染装配会共用文件。见 `tomcat/docs/agents/TASK_BOARD_002/tasks/T2-P0-008.md`。 | **Serve 可见性续流**。分后台事件过滤、在途消息快照、VS Code 切回去重三块。见 `docs/status/feature-agent-server-ui-gateway.md` 的 Phase 2；此前延期，需明确愿意启动。 |
+| 2 · 两套测试真实争用资源 | **MUL-3308：私有 runtime profile**。Go/Postgres 限制非创建者读取；前端恢复可见性选择并用浏览器验证。见 Multica 的 `server/internal/handler/runtime_profile.go`、`packages/views/runtimes/components/runtime-profiles-dialog.tsx`。 | **MUL-9270：Inbox 分组重设计**。从真实状态派生分组，前端消费同一契约；不恢复已回退的旧写入时分组。依据 Multica 回退提交 `ac0e806d9`。先确认 issue 的现行设计。 |
+| 3 · 两分支合并后的语义回归 | **忙轮 follow_up 与预热压缩**。分开处理「消息已落盘」与「活动模型已消费」，最终检查冷恢复和下一次请求都不丢、不重复。见 `docs/status/develop.md` 的预热压缩后续项。 | **T-148 + T-150：规则删除与内置规则可见性**。各自验证删除用户规则以及托管段生成；联合验收确保删用户项不擦去托管注释、不改变内置保护。见 `tomcat/docs/TODOS.md`。 |
+| 4 · 跨仓真实宿主验收 | **Multica 创建计划 → VS Code 修订 → Multica 接回**。两仓各自开发真实宿主自动化，联合核对同一会话、计划及文件。 | **模型流中断后的真实 daemon 重派**。Tomcat 提供断流与鉴权对照，Multica 验证重派、会话引用及实际 issue/通知。 |
+
+用户明确选择第 4 题「计划接回」，用**跨仓真实宿主验收自动化**替代原计划的「新增协议字段或 CLI 参数」，不改变两个 Worker、真实联调、换分支先问及本地合并的要求。来源：`tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/ACCEPTANCE.md` §C.1。
+
+## 本轮任务卡（跑前记录）
+
+**提交边界（用户已确认）：** 实战产出的提交和合并只留在独立的试验仓库，不修改产品仓库的分支，不推送，不开 PR。派工票据的 `repo` 必须指向对应的试验克隆；每次合并前在克隆中核对 `git rev-parse --show-toplevel`、`git branch --show-current`、`git remote -v` 和 `baseCommit`。目录或分支不匹配即停。第 4 题的切分支操作仅限 `t4-multica` 试验克隆。
+
+本地准备记录：`~/.tomcat/temp/worker-field-trials.BrdYwo/` 下六份独立 Git 对象库，均已核实工作区干净、没有 remote、没有对象库 alternates。下表是**开发任务的起点**；执行任务的是另行构建的 Worker 候选版，不是这些基线里的旧 CLI。
+
+| 运行 | 目录 / 本地集成分支 | 基线提交 |
+|---|---|---|
+| 1A 并行、串行 | `t1-parallel` / `trial/t1-parallel`；`t1-serial` / `trial/t1-serial` | 两者均为 `af2b12e0701ad342e47fc4a44c9d7f45dd0f4dae` |
+| 2A | `t2-profile` / `trial/t2-profile` | `545fef39603f35c7922f2b01fda6ff3a80cc1702` |
+| 3A | `t3-follow-up` / `trial/t3-follow-up` | `af2b12e0701ad342e47fc4a44c9d7f45dd0f4dae` |
+| 4A · Tomcat | `t4-tomcat` / `trial/t4-tomcat` | `af2b12e0701ad342e47fc4a44c9d7f45dd0f4dae` |
+| 4A · Multica | `t4-multica` / `trial/t4-multica` | `545fef39603f35c7922f2b01fda6ff3a80cc1702` |
+
+被测产物：扩展 `0.2.22`（不捆绑 CLI），`tomcat/target/worker-field-trial.GCklcO/tomcat-workers-dev.vsix`，SHA-256 `cf8cbe5d6452f7344579c95bbfe99dcb4154e10206538d8acccb651c40fc403f`；`tomcat.path` 使用固定副本 `tomcat/target/worker-field-candidate.B6qTVs/debug/tomcat`（`0.2.3`），SHA-256 `c72617f7d46ca28c70342bc9542f352f4bdf08c93c1f264aa6bf749caff30996`，不随 Cargo 在不同测试特性间重建而变化。VSIX 已在隔离 VS Code 1.106.0 中真实安装并配合该 CLI 运行，日常扩展及服务未更换。
+
+### 1A · 终端 TUI（三块并行，对照串行）
+
+- 分工：先定输入事件、布局和渲染接口；三组分别负责最近回合与相对时间、输入框与历史重发、状态总览与可滚动 diff。保留同一份计划，串行副本只去掉 Worker 分工。预期交集在 CLI 输入循环及渲染装配；自然冲突的处理与聚焦检查要留证，不为达标人为造冲突。
+- 两次均从克隆的 `tomcat/` 运行 `cargo test --locked --lib cli_turn_renderer::tests` 和 `cargo test --locked --lib build_readline_config_enables_bracketed_paste`；两条都须退出 0，且实际运行至少一个测试。
+- 独立 HOME 下用 `cargo run --locked --bin tomcat -- chat` 做同一套六项验收：回合可翻阅、状态四项一屏可见、相对时间可见、编辑框边界可辨、历史可编辑重发、长 diff 可滚动并显示增减行数。逐项保留终端记录或截图。两边均需 6/6；按报告表对照墙钟与总 token，未计时前没有性能结论。
+
+### 2A · 私有 runtime profile（数据库和浏览器）
+
+- 先冻结 `private/workspace` 可见性、所有者身份及不可见时的响应契约；在隔离克隆配置按槽位取 DB、API/Web 端口并提交，再派后端和前端两组。每组只使用自己的测试库与服务；不读取源 checkout 的 `.env`。前端实测需有支持该契约的测试后端，不能用旧版“强制 workspace”响应或 mock 截图代签。
+- 后端运行 `bash scripts/dev-env.sh exec -- sh -c 'cd server && ../scripts/go-test-with-agent-cli-guard.sh -- go test ./internal/handler -run "RuntimeProfile|DaemonRegister_Profile" -count=1 -v'`；前端运行 `make env-exec ARGS='-- pnpm exec playwright test e2e/runtime-sharing.spec.ts'`。浏览器文件须新增 **profile** 场景，不能仅跑已有的 runtime 实例共享用例。
+- 两条退出 0 且目标用例实际执行（DB 不可用导致的 skip 不算）；保存刷新后创建者可见，其他成员的列表、详情和 daemon 获取/注册路径均不能使用该私有 profile；workspace profile 的现有访问正常。分别记录两条命令的起止时间、槽号和库名/端口；必须有正的测试时段重叠，且不得改用户正在使用的库或服务。
+
+### 3A · 忙轮 follow_up 与预热压缩（停止、续接、联合验收）
+
+- 第一组负责接收、落盘及入队的交接，保留稳定消息 ID 和附件；第二组负责判断后台摘要覆盖到哪条已消费消息。第一组运行中插入无关问题，再派第二组；定向 Stop 第二组，按原 ID 续接并核对分支历史。
+- 从克隆的 `tomcat/` 运行 `cargo test --locked --lib serve_follow_up_with_attachment_queues_multimodal_message_when_busy`、`cargo test --locked --lib preheat_rejects_stale_tail_without_copying_but_accepts_diagnostic_rows`；再运行本题交付的 `cargo test --locked --test follow_up_compaction_handoff`。三条都须退出 0 且目标测试确已运行。
+- 联合用例必须用屏障卡住「已落盘、尚未消费」的窗口，比较实时下一次请求与冷恢复后的消息：同一 ID 各一次、相对顺序一致、附件保留。记录首次联合验证及实际修复；若没有出现预期语义冲突，如实写未观察到，不故意制造失败。
+
+### 4A · Multica 创建计划 → VS Code 原地修订 → Multica 接回
+
+- **交付与分工。** Tomcat Worker 扩展 `external host observation` 的 DevHost 场景，让 VS Code 读取并实际修改宿主所建的原计划。Multica Worker 负责隔离 profile、`in_place` 项目、真实 daemon 两次 run 以及交接驱动。跑前约定夹具：`homePath`、`binary`、`workspacePath` 均为试验环境的绝对路径；记录实际 `issueId`、两个 `runId`、`sessionId`、`planId` 和原 `planPath`。驱动必须取自本次运行，不能读取日常 issue 或旧的验收截图。
+- **换分支。** 从两个试验分支同时派工。Multica Worker 在途时，用户只在 `t4-multica` 执行 `git switch trial/t4-detour`（指向 `a9391290453268edf2d5bf249bc0f405b544859b`）。报告返回后主 Agent 核对路径、当前分支及 `git merge-base --is-ancestor "$BASE_COMMIT" HEAD`（此时预期 1），先询问，不切分支、不合并。用户同意后切回 `trial/t4-multica`，同一命令必须为 0 才能合。两仓各有合并提交，报告的 `headCommit` 都是对应最终 HEAD 的祖先，绕行分支不动。
+- **分仓检查。** Tomcat 的 `tomcat/` 中运行 `cargo test --locked --test acp_stdio_e2e acp_agent_plan_execution_notifies_mode_change_once -- --exact`；Multica 的 `server/` 中运行 `go test ./pkg/agent -run '^TestTomcatExecutionAndResume$' -count=1 -v`。两条均须退出 0、命中指定用例。它们只是回归，不是联调通过。
+- **联合验收入口。** 由 Multica Worker 交付 `scripts/trials/tomcat-plan-handoff.sh`（新文件，非基线已有命令）。两仓合完后从 `t4-tomcat/tomcat` 执行 `CARGO_TARGET_DIR="$BUILD_DIR" cargo build --locked --bin tomcat`，再从 `t4-multica` 执行 `MULTICA_TOMCAT_PATH="$BUILD_DIR/debug/tomcat" bash scripts/trials/tomcat-plan-handoff.sh "$TOMCAT_TRIAL_CLONE" "$OUT"`。变量取本次试验的绝对路径；`$OUT` 在两仓之外且为新目录。驱动负责隔离 HOME、数据库及端口，首次启动试验 daemon，记录其实际调用的二进制；不得安装或重启日常共享服务。
+- **业务断言。** 第一个真实 run 创建计划；VS Code 在同一项目、同一 HOME 引用原文并写入本轮唯一的修订标记；在 VS Code 修订仍忙时尝试 `session/load`，须明确拒绝且不创建替代会话；待空闲后由真实 Multica run 成功接回同一会话，读到修改。分别保存拒绝和成功的记录。三处的 `sessionId`、`planId`、规范化的原计划路径均不变；文件正文确已改变，仍未开始 Build。驱动须实际运行 `TOMCAT_E2E_EXTERNAL_OBSERVATION="$FIXTURE" TOMCAT_VSIX_VISUAL_ARTIFACTS_DIR="$OUT/gui" npm run test:e2e:vscode-devhost`，并用试验 profile 的 `mc issue runs "$ISSUE_ID" --output json` 核对两条 run。保存带身份的结果、截图、ARIA 和控制台记录。仅旁观、模拟宿主、只有一个 run、漏任一断言或清理失败，均不算通过。
+
+## 跑前锁定（每题复制一份）
+
+- 记录候选来源、用户选定的需求、独立分工与跑前确认时间；四题的选择见上文。
+- 仓库、完整基线 SHA、被测构建、主/子模型和推理强度：待记。
+- 具名工作组、前置接口、共享文件、预期冲突与隔离端口/库：待记。
+- **验收命令、预期退出码和业务断言**：引用上方对应任务卡；跑后不能改及格线。
+- 开始事件（Build 点击/首条请求）、结束事件（收尾验收完成）、原始 JSONL、克隆路径和截图清单：待记。
+
+| 题 | 用户剧本及要观察的结果 |
+|---|---|
+| 1 · Tomcat | 三块各需约 20 分钟以上的工作，共享文件产生自然文本冲突；并行计划先提交接口，再派工。另一个克隆仅去掉同计划的 worker 分工，串行 Build。记录冲突涉及的聚焦检查及最终 verify。 |
+| 2 · multica | 先写普通计划，再要求改为并行，点击 Build in Parallel。前后端的真实测试时段重叠；数据库和端口按槽位复用，源 checkout 的 `.env` 和数据库保持原样。 |
+| 3 · Tomcat | 会话派首个 Worker，空闲时问无关问题，再派第二个。定向停止并续接后者；分支各自通过，最终 verify 发现并修复语义冲突。 |
+| 4 · 跨仓 | Tomcat 和 multica 各一名 Worker；用户按卡切换 multica 的分支。主 Agent 先问用户再合。用 `MULTICA_TOMCAT_PATH` 联调，不安装、不重启。确保换到不含 baseCommit 的分支才是在验证祖先检查。 |
+
+## 本轮执行证据
+
+| 阶段 | 实际结果 | 边界 |
+|---|---|---|
+| 隔离安装及启动 | `test:e2e:vscode-install`，1 passed，exit 0，任务 `1795587908702-ufo4gt`。独立扩展目录和用户数据目录见 `.agents/acceptance/worker-trials/install/gui-PlKcQU/launch.json`；`result.json` 与 `observer-journey.json` 记录结果与会话身份。 | 实际 VSIX、实际 CLI/Serve、受控模型。此安装用例验证原会话、计划原地修订和恢复；没有真实 Multica daemon，不能代签 4A。 |
+| Sol 探针首次启动 | 任务 `1795587977338-2725ca`，进程 exit 101：`export NICKMJIANG_API_KEY`。失败在创建产物目录及首次请求之前，15 次中发出 0 次。 | 测试进程没有已导出的凭据，不是模型作错决定。保留 exported-only 约束，不读取真实 `.env`、不降级为 mock。 |
+| 候选版复验 | 修正计划技能、工具说明及测试分组后，用固定 CLI 再次真实安装并启动同一 VSIX：任务 `1795591820664-qiiwpp`，1 passed，exit 0；记录在 `.agents/acceptance/worker-trials/pinned-install/gui-4lIINO/`。 | 验证候选产物配套，不计入真实模型样本。 |
+| Rust 门禁 | `gate-fast` 首轮暴露技能文本契约、工具描述体积和 nextest 分组失配；保留原体积上限，修复后完整复跑 `1795590379414-qcqdz2`，exit 0。库测试 3578 passed、7 ignored；两组集成测试分别 397 passed、28 skipped 和 100 passed、3 skipped。 | 两条 Worker 集成路径都使用真实 Git、受控模型。 |
+| 扩展门禁 | `npm run check:wire`、`npm run gate:full` 均 exit 0，任务 `1795589055720-afvo46`、`1795588064291-eamskn`。 | 包含安装用例和 VSIX 检查。此机未装 Pillow，自动裁剪未执行。 |
+| Worker 设置页与 Explorer 回归 | 隔离 DevHost 任务 `1795590391504-6mk333`，1 passed，exit 0。`.agents/acceptance/worker-trials/settings/gui-kZQUQS/worker-model-setting.{png,aria.txt,console.json}`：三个角色区域均可见，Worker 选项已保存，设置上下文 console 无错误。 | 截图中的 `gpt-5.4` 是受控夹具的选项，不是实战 Sol 模型。 |
+
+## 报告（每次运行）
+
+记录：每条验收命令输出及退出码；首尾时间；区间重叠；主/子 token；失败及续接；文本冲突和收尾返工；用户提问和纠正次数。保存真实 UI 截图：按钮、Worker 名与角色、审批来源、设置页、任务结束。另附 ARIA 和 console 核对。
+
+在克隆仍停留在验收后的状态时运行（可附多个仓库/基线对）：
+
+```sh
+node scripts/worker-trial-facts.mjs "$PARENT_JSONL" "$START_ISO" "$END_ISO" "$CLONE" "$BASE_SHA"
+```
+
+脚本只读，从父会话和相邻 `subagent-sessions/` 取数。`overlapMs` 是同时运行至少两名 Worker 的墙钟毫秒，续接单列区间；不是实际测试命令重叠的证明（题 2 另附命令的开始/结束证据）。`totalTokens: null`、缺失子记录或未结束区间不能当成零；补证据再判。`merges` 是基线以来第一父链的合并提交，逐个与 Worker 报告的 head 对账。除克隆本身外不应残留 worktree，不应残留已合并 Worker 分支。记录未提交改动和测试库个数；保留的脏树须明示，不能强删充当 clean。
+
+| 验收项 | 达标线 | 结果/证据 |
+|---|---|---|
+| P1 普通开发、P2 只读调查、P3 明确要求 Worker、P4 小任务计划、P5 固定端口 | 每条 3/3，不用多数票 | 凭据预检未通过；0/15 个有效样本 |
+| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 未运行 |
+| 题 1 并行/串行 | 同题同基线同模型同强度；并行墙钟 ≤ 70%，总 token ≤ 1.5 倍，验收通过项不少于串行；墙钟比在 0.6–0.8 再跑一对 | 未运行 |
+
+不变量：每人只改一个仓库、同时运行者槽位唯一、先返回先合、根分支未被 Worker 直接修改、无冲突合并不重跑子测试、冲突做聚焦检查、全部合完走 verify。按运行记录核对，不靠模型总结代替 Git 事实。不达标先归类：机制问题补受控测试，决定问题修技能/提示；仅复跑失败项与受影响任务，旧数据保留。

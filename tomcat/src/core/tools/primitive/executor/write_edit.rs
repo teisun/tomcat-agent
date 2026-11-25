@@ -49,6 +49,27 @@ fn rollback_failure_error(
     AppError::Primitive(format!("{operation} commit failed for {} and rollback from {} also failed: write_error={write_error}; rollback_error={rollback_error}", path.display(), backup_path.display()))
 }
 
+/// Publish the backup by rename. Copying directly onto an existing .bak can
+/// modify an unrelated file if the old backup is a symlink or a hard link.
+fn backup_file(path: &std::path::Path) -> Result<std::path::PathBuf, AppError> {
+    let mut backup = path.with_extension("bak");
+    if backup == path {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".bak");
+        backup = name.into();
+    }
+    let mut source = std::fs::File::open(path)?;
+    let mut temp = tempfile::NamedTempFile::new_in(
+        path.parent()
+            .ok_or_else(|| AppError::Primitive("missing backup parent".into()))?,
+    )?;
+    std::io::copy(&mut source, temp.as_file_mut())?;
+    temp.as_file()
+        .set_permissions(source.metadata()?.permissions())?;
+    temp.persist(&backup).map_err(|e| AppError::Io(e.error))?;
+    Ok(backup)
+}
+
 fn commit_with_backup<F>(
     path: &std::path::Path,
     cancel: &CancellationToken,
@@ -62,8 +83,7 @@ where
     if cancel.is_cancelled() {
         return Ok(false);
     }
-    let backup_path = path.with_extension("bak");
-    std::fs::copy(path, &backup_path).map_err(AppError::Io)?;
+    let backup_path = backup_file(path)?;
     if cancel.is_cancelled() {
         let _ = std::fs::remove_file(&backup_path); // 取消发生在提交前；残留 .bak 只会制造噪音。
         return Ok(false);
@@ -86,7 +106,7 @@ where
     Ok(true)
 }
 
-fn commit_bytes_with_backup(
+pub(super) fn commit_bytes_with_backup(
     path: &std::path::Path,
     bytes: &[u8],
     cancel: &CancellationToken,

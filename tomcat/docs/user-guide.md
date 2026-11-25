@@ -972,7 +972,7 @@ During chat, the LLM interacts with the host through built-in tools (the Agent l
 | `write` | Create or overwrite files |
 | `edit` | Perform precise replacements in existing files (supports multi-entry `edits`) |
 | `bash` | Run shell commands (supports `run_in_background` plus `task_output` / `task_stop` / `task_list`) |
-| `dispatch_agent` | Run read-only Explorer tasks in parallel. Wait for reports by default; use `run_in_background` for tickets. |
+| `dispatch_agent` | Use Explorer for read-only investigations; use a background Worker for explicitly delegated coding work in a Git worktree. |
 | `subagent_list` / `subagent_output` / `subagent_stop` | List child tasks, retrieve a saved report by ID, or stop just one. `task_*` is for shell commands. |
 | `list_dir` | List directories |
 | `search_files` | Search files under authorized paths (prefers ripgrep/fd, falls back to in-process search when missing) |
@@ -980,6 +980,12 @@ During chat, the LLM interacts with the host through built-in tools (the Agent l
 Other tools such as `create_plan`, `update_plan`, `todos`, `web_search`, and `web_fetch` are also available depending on the model and configuration.
 
 An idle interactive chat can continue automatically when a background Explorer batch finishes. Once you start typing, the editor keeps your input. Interrupting the parent cancels its children and discards pending reports, not commands already running in the background.
+
+**Coding with Workers.** Ask “Start a Worker to implement the CSV exporter” in chat, or build a plan whose work items already have `worker: Jerry` (use the same name for items that belong together). The plan button reads **Build in Parallel**. A normal Build does not assign Workers on the fly. Leave shared prerequisites and final acceptance unassigned. Workers cannot start in Plan mode.
+
+Each Worker starts from the committed HEAD of **one repository**, not from your uncommitted changes. It tests and commits on its own branch. The parent integrates one report at a time, checks conflicts and verifies the combined result. Git removes clean worktrees; if removal fails, inspect the retained path in the report. Use the Worker ID to stop it or ask it to continue; keep its branch until it is no longer needed. Set a separate model in **Subagents → Worker**, or inherit the parent model.
+
+If tests share a port or database, first make the tests read their configuration from the environment, then commit the prerequisite. Put `TEST_PORT=43${TOMCAT_WORKER_SLOT}` and `TEST_DB=app_test_${TOMCAT_WORKER_SLOT}` on separate lines in the source checkout’s `.agents/worker.env`. Slots are two digits (`01`–`16`), shared across repositories using the same Tomcat home; `${TOMCAT_WORKTREE}` is the checkout path. These values affect only the Worker shell. File-tool writes are scoped to the worktree; Bash uses the usual command checks and approvals, **not an OS sandbox**.
 
 **User confirmation prompt** (when `require_approval_for_all_write = true`):
 

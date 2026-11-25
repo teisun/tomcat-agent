@@ -90,7 +90,7 @@ pub struct ProdReviewerDeps {
 }
 
 impl ProdReviewerDeps {
-    fn resolve_model_settings(
+    pub(super) fn resolve_model_settings(
         &self,
         plan_runtime: &PlanRuntime,
         role: Option<crate::infra::config::ModelRole>,

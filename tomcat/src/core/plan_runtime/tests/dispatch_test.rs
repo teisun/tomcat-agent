@@ -53,6 +53,7 @@ fn resolved_plan_path_prefers_active_external_path() {
                     id: "t1".into(),
                     content: "ship".into(),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 }],
@@ -105,6 +106,7 @@ fn concurrent_exit_and_build_leave_one_chat_mode_transition() {
                     id: "t1".into(),
                     content: "ship".into(),
                     status: TodoStatus::Pending,
+                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 }],
@@ -195,6 +197,7 @@ fn park_preserves_in_progress_acceptance_without_review_event() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::InProgress,
+        worker: None,
         evidence: Vec::new(),
         kind: TodoKind::Acceptance,
     });

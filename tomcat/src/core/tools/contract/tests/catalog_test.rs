@@ -45,8 +45,11 @@ fn explorer_tool_surface_keeps_usage_and_dispatch_guidance() {
         crate::core::agent_registry::MAX_CHILDREN_PER_AGENT
     );
     assert!(
-        tasks["items"]["properties"].get("id").is_none(),
-        "resume is not supported by Explorer"
+        tasks["items"]["properties"]["id"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("Worker only"),
+        "resume is supported only by Worker"
     );
 
     for required in [

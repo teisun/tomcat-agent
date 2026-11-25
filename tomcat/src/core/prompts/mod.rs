@@ -26,6 +26,7 @@ pub enum PromptKey {
     VerifierBrief,
     Explorer,
     ExplorerBrief,
+    Worker,
 }
 
 /// 读取内置 prompt 模板原文。
@@ -54,6 +55,7 @@ pub fn load(key: PromptKey) -> &'static str {
         PromptKey::Verifier => include_str!("templates/verifier/verify.txt"),
         PromptKey::VerifierBrief => include_str!("templates/verifier/verify_brief.txt"),
         PromptKey::Explorer => include_str!("templates/explorer/explorer.txt"),
+        PromptKey::Worker => include_str!("templates/worker/worker.txt"),
         PromptKey::ExplorerBrief => include_str!("templates/explorer/explorer_brief.txt"),
     }
 }

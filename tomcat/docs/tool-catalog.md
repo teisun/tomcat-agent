@@ -474,6 +474,12 @@ Parameters:
             ],
             "description": "Initial status. Defaults to `pending`."
           },
+          "worker": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "Groups work todos by Worker; not for acceptance."
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -584,7 +590,12 @@ Parameters:
                   "completed",
                   "cancelled"
                 ],
-                "description": "For `upsert` (optional) and `set_status` (required). At most one todo may be `in_progress`; `in_progress` only allowed when plan.state == executing."
+                "description": "For `upsert` (optional) and `set_status` (required). At most three unassigned todos may be `in_progress`; `in_progress` only allowed when plan.state == executing."
+              },
+              "worker": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Assign work to this named Worker. Omit to preserve; empty string clears the assignment."
               },
               "todo_kind": {
                 "type": "string",
@@ -622,7 +633,7 @@ Parameters:
                   "completed",
                   "cancelled"
                 ],
-                "description": "For `upsert` (optional) and `set_status` (required). At most one todo may be `in_progress`; `in_progress` only allowed when plan.state == executing."
+                "description": "For `upsert` (optional) and `set_status` (required). At most three unassigned todos may be `in_progress`; `in_progress` only allowed when plan.state == executing."
               },
               "evidence": {
                 "type": "array",
@@ -1286,12 +1297,12 @@ Parameters:
 
 - Label: Dispatch Agent
 - Category: `exec`
-- Permission scope: `Read`
-- Read only: `true`
+- Permission scope: `Write`
+- Read only: `false`
 - Destructive: `false`
 - Search hint: `dispatch agent explorer subagent investigate parallel findings`
 
-Run read-only Explorer investigations in parallel, only when multiple unknown subsystems, independent questions, and large raw reads make delegation worthwhile. Batch known questions in `tasks`; each needs a self-contained prompt. Wait for cited findings by default. Set `run_in_background` to return tickets and receive reports automatically.
+Use read-only Explorers for multiple unknown subsystems, independent questions and large raw reads. Batch known questions in `tasks` with a self-contained prompt each. Wait for findings or set `run_in_background`. Workers always code in background Git worktrees: only for assigned plans or explicit requests. On a Worker request first load_skill("dispatch-workers") before replying.
 
 Guidelines:
 - Prefer direct `search_files` / `read` for simple tasks, project rules (AGENTS/README), known files or symbols, confirming one implementation, or questions answerable in one or two batches. Do not use Explorer for self-review, a final audit of your own Plan, or work already covered by the Plan/Code Reviewer. Fill gaps directly after reports; redispatch only for a new blocker direct tools cannot resolve.
@@ -1308,16 +1319,17 @@ Parameters:
       "type": "array",
       "minItems": 1,
       "maxItems": 8,
-      "description": "Investigation tasks to run in parallel. Keep each one scoped to a single area; split unrelated questions into separate tasks instead of writing one broad prompt.",
+      "description": "One role per batch.",
       "items": {
         "type": "object",
         "properties": {
           "type": {
             "type": "string",
             "enum": [
-              "explorer"
+              "explorer",
+              "worker"
             ],
-            "description": "Child role; only Explorer can currently be dispatched."
+            "description": "Investigate or implement."
           },
           "description": {
             "type": "string",
@@ -1327,7 +1339,23 @@ Parameters:
           },
           "prompt": {
             "type": "string",
-            "description": "Self-contained question. The subagent cannot see this conversation, so state the goal, the area to look at, and what a useful answer contains."
+            "description": "State the goal, scope and expected result; the child cannot see this chat."
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Worker only: append if running, else resume. Omit repo and name."
+          },
+          "repo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Worker Git repo; default: parent cwd."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "Worker plan group; omit for a random ad hoc name."
           }
         },
         "required": [

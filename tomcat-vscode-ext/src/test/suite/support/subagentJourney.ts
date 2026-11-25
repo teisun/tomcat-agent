@@ -122,6 +122,10 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
       await settings.click('settings-explorer-model-toggle');await settings.click('settings-explorer-option-gpt-5.4');
       await settings.waitForSnapshot(s=>s.text.includes('Subagent settings saved.'),'role model saved');
       await settings.capture(path.join(artifacts,'subagent-models.png'));
+      await settings.click('settings-worker-model-toggle');
+      await settings.click('settings-worker-option-gpt-5.4');
+      await until(()=>settings.evaluate<boolean>(`document.querySelector('[data-testid="settings-worker-model-input"]')?.value.includes('gpt-5.4') === true`),'Worker model selected');
+      await settings.capture(path.join(artifacts,'worker-model-setting.png'));
     } finally {settings.close();}
     await host.executeCommand('workbench.action.closeActiveEditor');await host.focusWebview();
     holds[2].release();

@@ -395,7 +395,12 @@ pub fn rewrite_todos_board(
                 TodoStatus::Cancelled => "-",
                 TodoStatus::Pending => " ",
             };
-            rendered.push_str(&format!("- [{checkbox}] {}: {}\n", t.id, t.content));
+            let owner = t
+                .worker
+                .as_ref()
+                .map(|name| format!(" （Worker: {name}）"))
+                .unwrap_or_default();
+            rendered.push_str(&format!("- [{checkbox}] {}: {}{owner}\n", t.id, t.content));
         }
     }
     body.replace_range(body_after_begin..end_idx, &rendered);

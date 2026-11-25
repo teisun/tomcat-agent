@@ -36,7 +36,7 @@ use crate::core::tools::primitive::{
 };
 use crate::infra::audit::{AuditPrimitiveOp, PrimitiveAuditEntry};
 use crate::infra::error::AppError;
-use crate::infra::platform::{read_file_utf8, write_file_atomic};
+use crate::infra::platform::read_file_utf8;
 use tokio_util::sync::CancellationToken;
 
 enum HashlineEditOutcome {
@@ -207,17 +207,9 @@ pub async fn hashline_edit_impl(
         if cancel_for_edit.is_cancelled() {
             return Ok(HashlineEditOutcome::Cancelled);
         }
-        let backup_path = path_for_edit.with_extension("bak");
-        std::fs::copy(&path_for_edit, &backup_path).map_err(AppError::Io)?;
-        if cancel_for_edit.is_cancelled() {
-            let _ = std::fs::remove_file(&backup_path);
+        if !super::write_edit::commit_bytes_with_backup(&path_for_edit, new_content.as_bytes(), &cancel_for_edit, false, "hashline_edit")? {
             return Ok(HashlineEditOutcome::Cancelled);
         }
-        if let Err(e) = write_file_atomic(&path_for_edit, new_content.as_bytes()) {
-            let _ = std::fs::copy(&backup_path, &path_for_edit);
-            return Err(e);
-        }
-        let _ = std::fs::remove_file(&backup_path);
         Ok(HashlineEditOutcome::Applied {
             added,
             removed,

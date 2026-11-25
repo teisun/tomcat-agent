@@ -48,6 +48,25 @@ pub trait UserConfirmationProvider: Send + Sync + 'static {
         plugin_id: &str,
     ) -> Result<bool, AppError>;
 
+    /// A background Worker can request one operation, never a broader root grant.
+    /// The default keeps CLI and non-Serve hosts informed without changing their routing.
+    async fn confirm_from_worker(
+        &self,
+        source: &str,
+        operation: PrimitiveOperation,
+        preview: &str,
+        plugin_id: &str,
+    ) -> Result<ConfirmDecision, AppError> {
+        self.confirm_decision(
+            operation,
+            &format!("Worker {source}\n{preview}"),
+            plugin_id,
+            None,
+            None,
+        )
+        .await
+    }
+
     /// 新接口：三态确认（plan §3 / §4.3 拖入 UX）。
     ///
     /// `suggested_root` 不为 `None` 时，UI 应展示"加入工作区"选项；

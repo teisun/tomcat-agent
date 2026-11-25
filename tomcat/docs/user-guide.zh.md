@@ -925,7 +925,7 @@ tomcat claw --resume
 | `write` | 创建或覆盖文件 |
 | `edit` | 对已有文件做精确替换（支持多段 `edits`） |
 | `bash` | 执行 shell 命令（可 `run_in_background` + `task_output` / `task_stop` / `task_list`） |
-| `dispatch_agent` | 并行派发只读 Explorer；默认等报告，传 `run_in_background` 先拿票据。 |
+| `dispatch_agent` | 只读调查派 Explorer；明确委派的开发任务可派后台 Worker，在独立 Git worktree 中完成。 |
 | `subagent_list` / `subagent_output` / `subagent_stop` | 看子任务、按 ID 取回已保存的报告、只停一个。`task_*` 只管 shell 命令。 |
 | `list_dir` | 列出目录 |
 | `search_files` | 在授权路径内搜索文件（优先 ripgrep/fd，缺失时进程内兜底） |
@@ -933,6 +933,12 @@ tomcat claw --resume
 此外还有 `create_plan`、`update_plan`、`todos`、`web_search`、`web_fetch` 等，按模型与配置启用。
 
 后台 Explorer 批次结束后，空闲的交互式 CLI 可以不等回车自动续跑。已经开始输入时会保留输入。中断主会话会取消它的子任务并丢弃待交付报告，但不会停掉已后台化的命令。
+
+**让 Worker 开发。** 两种入口：在对话中明确说「启动 Worker 实现 CSV 导出」；或执行已在待办上标注 `worker: Jerry` 的计划，点击 **Build in Parallel**。同名待办交给同一人；共享前置步骤、最终验收不标名字。普通 Build 不临时拆活，Plan 模式不能启动 Worker。
+
+每个 Worker 从**一个仓库的已提交 HEAD** 建工作树，看不到源目录尚未提交的改动。它在自己的分支自测、提交。主 Agent 每收到一份报告就处理一次合并，冲突做聚焦检查，全部合完再统一验收。干净的工作树由 Git 移除；移除失败会保留目录并在报告里给出路径。可以按 ID 停止或要求续接，需要续接时先保留分支。在设置页「子 Agent → Worker」可单独选模型，不选就继承父会话。
+
+测试会争用端口或数据库时，先改测试使其读取环境变量，提交这个前置改动。在源 checkout 的 `.agents/worker.env` 分两行写 `TEST_PORT=43${TOMCAT_WORKER_SLOT}` 和 `TEST_DB=app_test_${TOMCAT_WORKER_SLOT}`。槽位是两位数 `01`–`16`，共用同一 Tomcat HOME 的不同仓库也不会分到同一在用槽位；`${TOMCAT_WORKTREE}` 是工作树路径。这些变量只进入 Worker 的 shell。文件工具的写入范围是工作树；Bash 沿用命令检查与审批，**不是操作系统沙箱**。
 
 **用户确认提示**（当 `require_approval_for_all_write = true` 时）：
 

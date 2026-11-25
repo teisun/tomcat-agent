@@ -131,6 +131,47 @@ fn fixture(
 }
 
 #[tokio::test]
+async fn worker_reports_wait_for_answers_and_arrive_one_at_a_time() {
+    let (mut agent, requests, _, _) = fixture(vec![call(), text(), call(), text(), text()], vec![]);
+    let rt = crate::core::plan_runtime::PlanRuntime::new("parent");
+    rt.child_reports.bind(agent.follow_up_queue.clone());
+    for id in ["worker-A", "worker-B"] {
+        let batch = rt.child_reports.batch().unwrap();
+        batch.publish_worker(id, "completed", serde_json::json!({"result":id}));
+    }
+    agent.config.plan_runtime = Some(rt.clone());
+    assert!(agent
+        .run(vec![ChatMessage::user("Implement")])
+        .await
+        .is_ok());
+    let requests = requests.0.lock().unwrap();
+    let delivered: Vec<Vec<String>> = requests
+        .iter()
+        .map(|r| {
+            r.messages
+                .iter()
+                .filter_map(|m| {
+                    crate::core::plan_runtime::child_reports::batch_id(m)?;
+                    let report: serde_json::Value = serde_json::from_str(m.text_content()?).ok()?;
+                    Some(report["childSessionId"].as_str()?.to_owned())
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        delivered,
+        vec![
+            vec![],
+            vec![],
+            vec!["worker-A"],
+            vec!["worker-A"],
+            vec!["worker-A", "worker-B"]
+        ]
+    );
+    assert!(!rt.child_reports.ready());
+}
+
+#[tokio::test]
 async fn completed_answer_then_signal_confirms_silence_once_and_keeps_metadata() {
     for visible in [false, true] {
         let (mut agent, requests, sink, bus) = fixture(

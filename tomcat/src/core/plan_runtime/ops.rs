@@ -90,7 +90,7 @@ fn apply_one(todos: &mut Vec<TodoItem>, op: &TodoOp) -> Result<(), OpError> {
 fn enforce_in_progress_limit(todos: &[TodoItem]) -> Result<(), OpError> {
     let count = todos
         .iter()
-        .filter(|t| matches!(t.status, TodoStatus::InProgress))
+        .filter(|t| t.worker.is_none() && matches!(t.status, TodoStatus::InProgress))
         .count();
     if count > MAX_IN_PROGRESS_TODOS {
         return Err(OpError::MultipleInProgress { count });

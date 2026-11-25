@@ -1,3 +1,4 @@
+import { isParallelPlan } from "../../../src/shared/todos";
 import { useT } from "../i18n/LocaleProvider";
 import type { Speed } from "../../../src/shared/modelSpeed";
 import { buildPickerModels } from "./buildPickerModels";
@@ -16,6 +17,7 @@ export function PlanActionStrip({
   buildModel,
   canBuild,
   fileState,
+  todos,
   onBuild,
   onSelectContextWindow,
   onSelectThinkingLevel,
@@ -30,6 +32,7 @@ export function PlanActionStrip({
   buildModel: string;
   canBuild: boolean;
   fileState: PlanFileState | null;
+  todos?: {worker?: string}[];
   onBuild(): void;
   onSelectContextWindow(modelId: string, contextWindow: number): void;
   onSelectThinkingLevel(modelId: string, level: string): void;
@@ -72,7 +75,7 @@ export function PlanActionStrip({
         onClick={onBuild}
         type="button"
       >
-        {t(fileState === "pending" ? "common.resume" : "plan.build")}
+        {t(isParallelPlan(todos) ? "plan.buildParallel" : fileState === "pending" ? "common.resume" : "plan.build")}
       </button>
     </div>
   );

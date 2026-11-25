@@ -81,6 +81,8 @@ pub enum PlanError {
     /// 验收 todo 是最终收口步骤，一个 plan 只能有一个。
     #[error("{}", crate::infra::i18n::tr("planFile.acceptanceLimit", &[]))]
     MultipleAcceptanceTodos,
+    #[error("Invalid Worker assignment for todo `{id}`: expected a work item and a non-empty single-line name (max 32 characters)")]
+    InvalidWorker { id: String },
 
     /// 写盘 IO 错误（rename / open / write 等）。
     #[error("{prefix}: {0}", prefix = crate::infra::i18n::tr("planFile.io", &[]))]
@@ -173,6 +175,15 @@ pub struct TodoItem {
     /// 旧计划 / session scratchpad 没有该字段时默认普通工作项。
     #[serde(default)]
     pub kind: TodoKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker: Option<String>,
+}
+
+pub(crate) fn valid_worker_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= 32
+        && !name.chars().any(char::is_control)
 }
 
 /// PlanFile 顶部 YAML frontmatter；**v1 schema**。
@@ -349,7 +360,7 @@ pub fn validate_frontmatter_invariants(fm: &PlanFileFrontmatter) -> Result<(), P
     let in_progress_count = fm
         .todos
         .iter()
-        .filter(|t| matches!(t.status, TodoStatus::InProgress))
+        .filter(|t| t.worker.is_none() && matches!(t.status, TodoStatus::InProgress))
         .count();
     if in_progress_count > MAX_IN_PROGRESS_TODOS {
         return Err(PlanError::MultipleInProgress {
@@ -358,6 +369,12 @@ pub fn validate_frontmatter_invariants(fm: &PlanFileFrontmatter) -> Result<(), P
     }
     let mut seen = std::collections::HashSet::with_capacity(fm.todos.len());
     for t in &fm.todos {
+        if t.worker
+            .as_ref()
+            .is_some_and(|w| t.kind != TodoKind::Work || !valid_worker_name(w))
+        {
+            return Err(PlanError::InvalidWorker { id: t.id.clone() });
+        }
         if !seen.insert(&t.id) {
             return Err(PlanError::DuplicateTodoId { id: t.id.clone() });
         }

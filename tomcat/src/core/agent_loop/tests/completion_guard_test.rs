@@ -84,6 +84,7 @@ fn todo(id: &str, status: TodoStatus) -> TodoItem {
         id: id.to_string(),
         content: format!("work on {id}"),
         status,
+        worker: None,
         evidence: Vec::new(),
         kind: Default::default(),
     }
@@ -753,6 +754,7 @@ async fn in_progress_acceptance_todo_nudges_the_agent_to_load_verify_skill() {
                 id: "acceptance".into(),
                 content: "验收".into(),
                 status: TodoStatus::InProgress,
+                worker: None,
                 evidence: Vec::new(),
                 kind: TodoKind::Acceptance,
             },

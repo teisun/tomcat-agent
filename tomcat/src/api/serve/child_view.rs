@@ -21,7 +21,7 @@ pub(super) fn row_changed(slot: &SessionSlot, row: &Value) {
     let Some(id) = row["id"].as_str() else { return };
     let mut streams = slot.child_streams.lock();
     match row["state"].as_str() {
-        Some("running") if row["revision"] == 1 => {
+        Some("running") => {
             streams.entry(id.into()).or_default();
         }
         Some("completed" | "failed" | "stopped" | "interrupted") => {
@@ -94,7 +94,7 @@ pub(super) fn page_rows(
     entries.iter().filter_map(|e| {
         let TranscriptEntry::Custom(c) = e else { return None; };
         let v = &c.extra;
-        let role=match v["event"].as_str()?{"plan.explorer.started"=>"explorer","plan.review.started" | "plan.review"=>"plan_reviewer",_=>return None};
+        let role=match v["event"].as_str()?{"worker.started"=>"worker","plan.explorer.started"=>"explorer","plan.review.started" | "plan.review"=>"plan_reviewer",_=>return None};
         let id=v["child_session_id"].as_str().or(v["childSessionId"].as_str())?;
         if !id.starts_with(&format!("{parent}-child-")) || !seen.insert(id) {return None;}
         if let Some(row)=live.iter().find(|r|r.id==id){return Some(row.wire());}

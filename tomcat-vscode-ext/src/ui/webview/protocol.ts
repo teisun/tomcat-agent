@@ -30,6 +30,7 @@ import type {
   PreviewSave,
   PreviewSelect,
 } from "../../shared/imagePreviewProtocol";
+import { isChildRole } from '../../shared/backgroundTasks';
 import { isSpeed, type Speed } from "../../shared/modelSpeed";
 import type { PathResolution } from "../../shared/pathResolution";
 export type { FileDiffLine } from "../../serveClient/wire";
@@ -145,6 +146,7 @@ export interface WebviewCheckpointMarker {
 }
 
 export interface WebviewTodo {
+  worker?: string;
   content: string;
   id: string;
   status: "cancelled" | "completed" | "in_progress" | "pending";
@@ -1359,7 +1361,7 @@ export function isWebviewIntent(value: unknown): value is WebviewIntent {
         (isRecord(value.data) &&
           (value.data.route === undefined ||
             value.data.route === null ||
-            (value.data.route === 'subagents' && (value.data.role === undefined || value.data.role === 'explorer' || value.data.role === 'plan_reviewer')) ||
+            (value.data.route === 'subagents' && (value.data.role === undefined || isChildRole(value.data.role))) ||
             value.data.route === "general" ||
             value.data.route === "connectors" ||
             value.data.route === "models"))

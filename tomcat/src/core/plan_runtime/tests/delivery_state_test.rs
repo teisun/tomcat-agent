@@ -8,6 +8,27 @@ use crate::core::plan_runtime::{
 };
 
 #[tokio::test]
+async fn worker_reports_hold_plan_open_and_are_invalidated_by_parent_stop() {
+    let mut fm = sample_frontmatter();
+    fm.state = PlanFileState::Executing;
+    let rt = PlanRuntime::new("parent");
+    rt.child_reports.bind(Default::default());
+    let batch = rt.child_reports.batch().unwrap();
+    assert_eq!(rt.next_action(&fm).await, NextAction::AwaitChildren);
+    batch.publish_worker("a", "completed", serde_json::json!({}));
+    drop(batch);
+    assert_eq!(rt.next_action(&fm).await, NextAction::AwaitChildren);
+    let racing = rt.child_reports.batch().unwrap();
+    rt.child_reports.discard();
+    racing.publish_worker("late", "completed", serde_json::json!({}));
+    assert!(rt.child_reports.take_worker().is_none());
+    assert!(matches!(
+        rt.next_action(&fm).await,
+        NextAction::ContinueWork { .. }
+    ));
+}
+
+#[tokio::test]
 async fn acceptance_in_progress_requests_verify() {
     let mut frontmatter = sample_frontmatter();
     frontmatter.state = PlanFileState::Executing;
@@ -15,6 +36,7 @@ async fn acceptance_in_progress_requests_verify() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::InProgress,
+        worker: None,
         evidence: Vec::new(),
         kind: TodoKind::Acceptance,
     }];
@@ -37,6 +59,7 @@ fn park_preserves_in_progress_acceptance_todo() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::InProgress,
+        worker: None,
         evidence: Vec::new(),
         kind: TodoKind::Acceptance,
     }];

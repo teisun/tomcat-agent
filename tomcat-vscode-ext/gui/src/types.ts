@@ -116,6 +116,7 @@ export interface WebviewCheckpointMarker {
 }
 
 export interface WebviewTodo {
+  worker?: string;
   content: string;
   id: string;
   status: "cancelled" | "completed" | "in_progress" | "pending";

@@ -81,6 +81,10 @@ async fn resolve_cwd(
             return Err(err);
         }
     };
+    if let Err(err) = executor.gate.validate_bash_cwd(cwd.resolved_path()) {
+        record_bash_failure(executor, audit_cmd, plugin_id, &err);
+        return Err(err);
+    }
     if cwd.raw_input().is_none() {
         return Ok(cwd);
     }

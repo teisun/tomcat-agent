@@ -107,7 +107,12 @@ pub fn render_available_skills_block(
     max_description_chars: usize,
 ) -> AvailableSkillsRender {
     let mut visible = skill_set.visible_skills();
-    visible.retain(|skill| skill.name != WRITE_PLANS_SKILL_NAME);
+    visible.retain(|skill| {
+        !matches!(
+            skill.name.as_str(),
+            WRITE_PLANS_SKILL_NAME | "dispatch-workers"
+        )
+    });
     if visible.is_empty() || budget_chars == 0 {
         return AvailableSkillsRender {
             block: String::new(),

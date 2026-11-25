@@ -7,5 +7,6 @@ description: Write or revise visually explained, reviewable, executable developm
 
 1. First read the [Tomcat Plan Workflow](references/tomcat-plan-workflow.md).
 2. Then read the [Plan Writing Standards](references/writing-standards.md) and [Plan Structure](references/plan-structure.md).
+   Before drafting, use [Parallel Plan](references/parallel-plan.md) to decide whether independent blocks will save time. Revisit the split as interfaces and test resources become clear; otherwise keep the plan serial.
 3. Start writing the plan.
 4. After writing the plan, read [Final Check](references/final-check.md) and complete all checks.

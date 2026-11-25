@@ -179,6 +179,18 @@ impl CwdLazyPrompt {
 
 #[async_trait]
 impl UserConfirmationProvider for CwdLazyPrompt {
+    async fn confirm_from_worker(
+        &self,
+        source: &str,
+        operation: PrimitiveOperation,
+        preview: &str,
+        plugin_id: &str,
+    ) -> Result<ConfirmDecision, AppError> {
+        self.inner
+            .confirm_from_worker(source, operation, preview, plugin_id)
+            .await
+    }
+
     async fn confirm(
         &self,
         operation: PrimitiveOperation,
