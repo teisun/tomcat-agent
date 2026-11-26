@@ -19,7 +19,7 @@ it('requires a successful matching result in the current incarnation, not a tick
     const line = Buffer.from(JSON.stringify(result('b'))+'\n'); const split = line.indexOf(Buffer.from('文'))+1;
     await appendFile(file,line.subarray(0,split)); await log.refresh(); expect(log.work).toBeUndefined();
     await appendFile(file,line.subarray(split)); await log.refresh(); expect(log.work?.callId).toBe('b');
-    await add({event:'subagent.finished',row:{id,state:'stopped',revision:9},report:JSON.stringify({headCommit:head})},context,result('b')); await log.refresh();
+    await add({event:'subagent.finished',row:{id,state:'stopped',revision:9},report:null,headCommit:head},context,result('b')); await log.refresh();
     expect(log.stopped).toEqual({revision:9,head}); expect(log.work).toBeUndefined();
     await add(call('c'),result('c')); await log.refresh(); expect(log.work?.callId).toBe('c'); expect(log.contexts).toHaveLength(2);
   } finally {await rm(home,{recursive:true,force:true});}

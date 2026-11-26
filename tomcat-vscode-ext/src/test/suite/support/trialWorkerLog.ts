@@ -38,7 +38,8 @@ export class TrialWorkerLog {
       this.contexts.push(t);this.work=undefined;this.calls.clear();this.completedHead=undefined;
     }
     if(r.event==='subagent.finished') {
-      assert.equal(r.row?.id,this.id);const head=JSON.parse(r.report!).headCommit;
+      assert.equal(r.row?.id,this.id);
+      const head=r.row?.state==='stopped'?r.headCommit:(r.report?JSON.parse(r.report).headCommit:undefined);
       if(r.row?.state==='stopped'||r.row?.state==='completed')assert.match(head,/^[0-9a-f]{40}$/);
       if(r.row?.state==='stopped')this.stopped={revision:r.row.revision,head};
       if(r.row?.state==='completed')this.completedHead=head;
@@ -53,4 +54,4 @@ export class TrialWorkerLog {
   }
 }
 interface Ticket { id:string;type:string;repo:string;branch:string;worktreePath:string;baseCommit:string;name:string;description:string }
-interface Row {event?:string;child_session_id?:string;parent_session_id?:string;subagent_type?:string;context?:Ticket;row?:{id:string;state:string;revision:number};report?:string;message?:{role:string;tool_call_id?:string;is_error?:boolean;content?:unknown;tool_calls?:{id:string;function?:{name:string;arguments:string}}[]}}
+interface Row {event?:string;child_session_id?:string;parent_session_id?:string;subagent_type?:string;context?:Ticket;row?:{id:string;state:string;revision:number};headCommit?:string;report?:string|null;message?:{role:string;tool_call_id?:string;is_error?:boolean;content?:unknown;tool_calls?:{id:string;function?:{name:string;arguments:string}}[]}}

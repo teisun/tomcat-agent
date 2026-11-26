@@ -351,10 +351,32 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     );
     rt.cleanup_finished_worker_branches();
     assert!(git(repo, &["branch", "--list", branch]).is_empty());
+    let (_hold, gate) = tokio::sync::oneshot::channel();
+    main.streams.lock().push(RecordingStreamPlan::Gated(gate));
     let third = rt.workers.resume(rt, &resume, "after-merge").await.unwrap();
     assert_eq!(third["id"], first["id"]);
     assert_eq!(third["description"], first["description"]);
     assert_eq!(third["baseCommit"], integrated);
+    fx.registry
+        .stop_child("parent-binding", id.as_str().unwrap())
+        .unwrap();
+    assert_eq!(report(rt, &followups).await["status"], "stopped");
+    let status: Value = serde_json::from_str(
+        &rt.query_child("subagent_output", &json!({"id":id}))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(status["state"], "stopped");
+    assert!(status.get("report").is_none());
+    rt.cleanup_finished_worker_branches();
+    assert!(git(repo, &["branch", "--list", branch]).is_empty());
+    let fourth = rt
+        .workers
+        .resume(rt, &resume, "after-stop-and-cleanup")
+        .await
+        .unwrap();
+    assert_eq!(fourth["id"], first["id"]);
+    assert_eq!(fourth["baseCommit"], integrated);
     let _ = report(rt, &followups).await;
     let reqs = requests.lock();
     let resumed = reqs

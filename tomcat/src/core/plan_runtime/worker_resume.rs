@@ -57,10 +57,15 @@ impl SavedWorker {
                     && revision == 0
                 {
                     revision = c.extra["row"]["revision"].as_u64().unwrap_or(0);
-                    last_head = c.extra["report"]
+                    last_head = c.extra["headCommit"]
                         .as_str()
-                        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
-                        .and_then(|r| r["headCommit"].as_str().map(str::to_owned));
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            c.extra["report"]
+                                .as_str()
+                                .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                                .and_then(|r| r["headCommit"].as_str().map(str::to_owned))
+                        });
                 }
                 if c.extra["event"] == "worker.context" && c.extra["context"]["id"] == id {
                     break 'pages serde_json::from_value(c.extra["context"].clone()).map_err(

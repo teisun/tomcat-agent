@@ -197,9 +197,20 @@ impl AgentRegistry {
             let report = exit
                 .and_then(|e| e.report.as_deref())
                 .filter(|_| matches!(r.state, TaskState::Completed | TaskState::Failed));
-            if let Err(e) = sink.append_custom_entry(
-                serde_json::json!({"event":"subagent.finished","row":r,"report":report}),
-            ) {
+            let mut terminal =
+                serde_json::json!({"event":"subagent.finished","row":r,"report":report});
+            // A stop is not a completed report. Preserve only the Git fact from
+            // WorkerWorkspace::finish, before turn-end cleanup can delete its ref.
+            if r.state == TaskState::Stopped && child.subagent_type == SubagentType::Worker {
+                if let Some(head) = exit
+                    .and_then(|e| e.report.as_deref())
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .and_then(|facts| facts["headCommit"].as_str().map(str::to_owned))
+                {
+                    terminal["headCommit"] = head.into();
+                }
+            }
+            if let Err(e) = sink.append_custom_entry(terminal) {
                 tracing::warn!(error=%e,"could not persist child result");
             }
         }
