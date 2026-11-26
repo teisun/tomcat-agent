@@ -78,7 +78,7 @@ export async function trialFacts({parent,children,start,end,repos=[]}) {
         try { report=JSON.parse(m.content); } catch { continue; }
         if (report?.source==='subagent_report' && report.type==='worker' && typeof report.childSessionId==='string') {
           const receipts=deliveries.get(report.childSessionId) ?? [];
-          receipts.push(time(row.timestamp)); deliveries.set(report.childSessionId, receipts);
+          receipts.push({at:time(row.timestamp), state:report.status}); deliveries.set(report.childSessionId, receipts);
         }
       }
     }
@@ -88,7 +88,7 @@ export async function trialFacts({parent,children,start,end,repos=[]}) {
   let entries;
   try { entries=await readdir(children,{withFileTypes:true}); } catch(e) { if(e.code!=='ENOENT') throw e; entries=[]; }
   for (const file of entries) {
-    if (!file.isFile() || !file.name.startsWith(`${id}-child-`) || !file.name.endsWith('.jsonl')) continue;
+    if (!file.isFile() || !file.name.startsWith(`${id}-child-`) || !/^[\w-]+\.jsonl$/.test(file.name)) continue; // Exclude .preheat/.tool_display/.user_messages sidecars.
     const child=file.name.slice(0,-6), usage=cost(); let owned=false, role, running=false;
     for await (const row of rows(join(children,file.name))) {
       if (row.type==='session' && row.id!==child) throw Error(`child header mismatch: ${child}`);
@@ -110,12 +110,12 @@ export async function trialFacts({parent,children,start,end,repos=[]}) {
   }
   const missingChildren=[...expected].filter(c=>!seen.has(c));
   const fullBreakdown=parentCost.messages>0 && !parentCost.missingBreakdown && !childCost.missingBreakdown && !missingChildren.length && !incomplete.length && !missingUsage.length;
-  const reportDelivery=intervals.map(({id,start:startedAt,end:endedAt})=>{
+  const reportDelivery=intervals.map(({id,start:startedAt,end:endedAt,state})=>{
     const receipts=deliveries.get(id) ?? [];
     const nextRun=intervals.find(r=>r.id===id && r.start>startedAt);
-    const candidates=receipts.filter(t=>t>=endedAt && (!nextRun || t<nextRun.end));
-    const receivedAt=candidates.length===1 ? candidates[0] : null;
-    return {id,startedAt,endedAt,receivedAt,delayMs:receivedAt===null ? null : receivedAt-endedAt};
+    const candidates=receipts.filter(r=>r.state===state && r.at>=endedAt && (!nextRun || r.at<nextRun.end));
+    const receivedAt=candidates.length===1 ? candidates[0].at : null;
+    return {id,state,startedAt,endedAt,receivedAt,delayMs:receivedAt===null ? null : receivedAt-endedAt};
   });
   return {session:id,wallMs:end-start,parentCost,childCost,reportDelivery,
     uncachedPlusOutput:fullBreakdown ? parentCost.uncachedPlusOutput+childCost.uncachedPlusOutput : null,

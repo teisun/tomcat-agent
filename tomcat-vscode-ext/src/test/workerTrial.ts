@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 
 type Step = {action:'say';text:string;whileWorking?:string} | {action:'plan'} | {action:'build';parallel:boolean} |
   {action:'wait';until:'idle'|'plan'|'completed'|'worker-running'|'worker-stopped';worker?:string} |
-  {action:'worker-work';worker:string;topic:string;resumed?:boolean} | {action:'worker-finished';worker:string;state:'stopped'|'completed';otherRunning?:string} | {action:'reply';includes:string} | {action:'integrated';workers:string[]} | {action:'check-plan';parallel:boolean} | {action:'stop';worker:string} | {action:'capture';name:string};
+  {action:'worker-work';worker:string;topic:string;repo?:1|2;resumed?:boolean} | {action:'worker-finished';worker:string;state:'stopped'|'completed';otherRunning?:string} | {action:'reply';includes:string} | {action:'integrated';workers:string[]} | {action:'check-plan';parallel:boolean} | {action:'stop';worker:string} | {action:'capture';name:string};
 export interface TrialJourney {steps:Step[]; answers?:Record<string,string>; forbidWorkers?:boolean}
 const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 async function wait(f:()=>boolean|Promise<boolean>,label:string,ms=60_000){const deadline=Date.now()+ms;do{if(await f())return;await sleep(350);}while(Date.now()<deadline);throw Error('Trial timeout: '+label);}
@@ -101,15 +101,17 @@ export async function run(){
           if(!await d.evaluate(`!!document.querySelector('[data-testid="dock-subagent"] li[data-task-id="${row.id}"]')`))return false;
           log??=new TrialWorkerLog(m.home,id,row.id,new RegExp(s.topic,'i'));assert.equal(log.id,row.id);
           await log.refresh();const generation=previous?2:1;if(log.contexts.length<generation||!log.work)return false;
-          assert.equal(log.contexts.length,generation);const ticket=log.contexts[generation-1];assert.equal(ticket.repo,m.repos[0]);
+          assert.equal(log.contexts.length,generation);const ticket=log.contexts[generation-1];
+          assert.equal(ticket.repo,m.repos[(s.repo??1)-1]);assert.equal(row.kind,'subagent');
+          if(row.kind!=='subagent'||row.description!==ticket.description)return false;
           const tool=previous?'resume_agent':'dispatch_agent';const receipt=host.getObservedEvents().find(e=>{
-            if(e.sessionId!==id||e.type!=='tool_execution_end'||e.toolName!==tool||e.isError)return false;
+            if(e.sessionId!==id||e.type!=='tool_execution_end'||e.toolName!==tool||e.isError||e.toolCallId!==row.toolCallId)return false;
             let result=e.result;if(typeof result==='string'){try{result=JSON.parse(result);}catch{return false;}}
-            return (Array.isArray(result)?result:[result]).some(t=>t?.id===row.id&&t.type==='worker'&&t.branch===ticket.branch&&t.repo===ticket.repo&&t.baseCommit===ticket.baseCommit);
+            return (Array.isArray(result)?result:[result]).some(t=>t?.appended!==true&&t?.id===row.id&&t.type==='worker'&&t.branch===ticket.branch&&t.repo===ticket.repo&&t.worktreePath===ticket.worktreePath&&t.baseCommit===ticket.baseCommit);
           });if(!receipt)return false;
           assert.equal(git(ticket.worktreePath,'branch','--show-current'),ticket.branch);
           if(previous){assert.ok(previous.stopped);assert.ok(row.revision>previous.stopped.revision);assert.equal(ticket.branch,log.contexts[0].branch);assert.equal(ticket.baseCommit,log.contexts[0].baseCommit);git(ticket.worktreePath,'merge-base','--is-ancestor',previous.stopped.head,'HEAD');}
-          workers.set(s.worker,log);await record('worker-work.jsonl',{worker:s.worker,id:log.id,generation,revision:row.revision,branch:ticket.branch,base:ticket.baseCommit,...log.work});return true;
+          workers.set(s.worker,log);await record('worker-work.jsonl',{worker:s.worker,id:log.id,generation,revision:row.revision,repo:ticket.repo,description:ticket.description,dispatchCallId:row.toolCallId,branch:ticket.branch,base:ticket.baseCommit,...log.work});return true;
         },'live task-related work: '+s.worker,300_000);
       }else if(s.action==='worker-finished'){
         const w=workers.get(s.worker);assert.ok(w);
@@ -121,8 +123,11 @@ export async function run(){
       }else if(s.action==='integrated'){
         await wait(async()=>{await observe();if(view().busy)return false;
           for(const key of s.workers){const w=workers.get(key);assert.ok(w);await w.refresh();if(!w.completedHead||w.completedHead===w.contexts[0].baseCommit)return false;
-            try{git(m.repos[0],'merge-base','--is-ancestor',w.completedHead,'HEAD');}catch{return false;}}
-          return git(m.repos[0],'status','--porcelain')==='';},'all reported changes integrated',150*60_000);
+            const repo=w.contexts[0].repo;assert.ok(m.repos.includes(repo));
+            // A detached checkout at the reported tip is review, not integration into the trial branch.
+            if(git(repo,'branch','--show-current')!=='trial/'+path.basename(repo))return false;
+            try{git(repo,'merge-base','--is-ancestor',w.completedHead,'HEAD');}catch{return false;}}
+          return m.repos.every(repo=>!git(repo,'status','--porcelain'));},'all reported changes integrated',150*60_000);
       }else if(s.action==='check-plan'){
         const plan=view().activePlan; assert.equal(plan?.state,'planning'); assert.ok(plan?.planId);
         const parallel=view().planTodos.some(t=>!!t.worker?.trim()); assert.equal(parallel,s.parallel);
