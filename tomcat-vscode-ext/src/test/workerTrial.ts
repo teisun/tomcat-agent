@@ -179,7 +179,10 @@ export async function run(){
           }
           case 'worker-stopped':case 'worker-running':return (v.backgroundTasks??[]).some(r=>r.kind==='subagent'&&r.type==='worker'&&r.name===s.worker&&r.state===(s.until==='worker-running'?'running':'stopped'));
           default: throw Error('Unknown wait condition');}},s.until,150*60_000);
-      }else if(s.action==='capture'){assert.match(s.name,/^[a-z0-9-]+$/);await d.capture(path.join(m.out,s.name+'.png'));
+      }else if(s.action==='capture'){
+        assert.match(s.name,/^[a-z0-9-]+$/);
+        await record('captures.jsonl',{name:s.name,phase:'start'});await refocusChat();
+        await d.capture(path.join(m.out,s.name+'.png'));await record('captures.jsonl',{name:s.name,phase:'done'});
       }else if(s.action==='stop'){
         const bound=workers.get(s.worker);const row=bound?running(bound.id):view().backgroundTasks?.find(r=>r.kind==='subagent'&&r.type==='worker'&&r.name===s.worker&&r.state==='running');assert.ok(row);assert.match(row.id,/^[\w-]+$/);
         if(await d.evaluate(`document.querySelector('[data-testid="dock-subagent-toggle"]')?.getAttribute('aria-expanded')==='false'`))await d.click('dock-subagent-toggle');

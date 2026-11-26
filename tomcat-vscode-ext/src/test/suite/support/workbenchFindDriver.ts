@@ -1,5 +1,6 @@
 import { fetch, WebSocket } from "undici";
 import * as fs from "node:fs/promises";
+import { basename } from "node:path";
 
 const CDP_PORT_ENV = "TOMCAT_E2E_CDP_PORT";
 
@@ -432,8 +433,11 @@ export class SettingsFrameDriver {
 
   async capture(targetPath: string): Promise<SettingsDomEvidence> {
     await this.main.send("Page.bringToFront");
-    await this.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-    const dom = await this.snapshot();
+    // Electron can throttle frame callbacks even after Page.bringToFront. Probe
+    // layout synchronously; let the actual compositor screenshot verify painting.
+    const dom = await waitFor(() => this.snapshot(),
+      value => value.viewport.width > 0 && value.viewport.height > 0,
+      `No rendered viewport for ${basename(targetPath)}`);
     const tree = await this.frame.send("Accessibility.getFullAXTree", { frameId: this.frameId });
     // Clip the workbench's compositor surface to this webview's visible owner.
     // Looking up its unique origin prevents accidentally screenshotting chat.
