@@ -7,9 +7,12 @@ import type {TomcatExtensionApi} from '../extension';
 import {parsePlanDocument} from '../ui/planPreview/planDocument';
 import {SettingsFrameDriver,WorkbenchFindDriver} from './suite/support/workbenchFindDriver';
 
-type Step = {action:'say';text:string} | {action:'plan'} | {action:'build';parallel:boolean} |
+import { TrialWorkerLog } from './suite/support/trialWorkerLog';
+import { execFileSync } from 'node:child_process';
+
+type Step = {action:'say';text:string;whileWorking?:string} | {action:'plan'} | {action:'build';parallel:boolean} |
   {action:'wait';until:'idle'|'plan'|'completed'|'worker-running'|'worker-stopped';worker?:string} |
-  {action:'check-plan';parallel:boolean} | {action:'stop';worker:string} | {action:'capture';name:string};
+  {action:'worker-work';worker:string;topic:string;resumed?:boolean} | {action:'worker-finished';worker:string;state:'stopped'|'completed';otherRunning?:string} | {action:'reply';includes:string} | {action:'integrated';workers:string[]} | {action:'check-plan';parallel:boolean} | {action:'stop';worker:string} | {action:'capture';name:string};
 export interface TrialJourney {steps:Step[]; answers?:Record<string,string>; forbidWorkers?:boolean}
 const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 async function wait(f:()=>boolean|Promise<boolean>,label:string,ms=60_000){const deadline=Date.now()+ms;do{if(await f())return;await sleep(350);}while(Date.now()<deadline);throw Error('Trial timeout: '+label);}
@@ -55,6 +58,10 @@ export async function run(){
     assert.equal(path.dirname(file),path.join(m.home,'.tomcat','plans'));
     return file;
   }
+  const workers=new Map<string,TrialWorkerLog>();
+  let knownIds=new Set<string>();
+  const running=(child:string)=>view().backgroundTasks?.find(r=>r.kind==='subagent'&&r.type==='worker'&&r.id===child&&r.state==='running');
+  const git=(repo:string,...args:string[])=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'}).trim();
   const answered=new Set<string>();const revisions=new Map<string,string>();
   // Never silently approve native permission dialogs. These need a reviewed operation,
   // unlike ask_question design choices, for which the script can use the marked recommendation.
@@ -75,10 +82,47 @@ export async function run(){
     await d.capture(path.join(m.out,'start.png'));
     for(const s of m.journey.steps){await observe();
       if(s.action==='say'){
-        let text=s.text;for(const [i,repo] of m.repos.entries())text=text.replaceAll(`{repo${i+1}}`,repo);
+        knownIds=new Set((view().backgroundTasks??[]).map(r=>r.id));
+        if(s.whileWorking){const w=workers.get(s.whileWorking);assert.ok(w?.work&&running(w.id),'Required Worker not active at send');}
+        let text=s.text.replace(/\{worker:([\w-]+)\}/g,(_,label:string)=>{const w=workers.get(label);assert.ok(w,'No bound Worker '+label);return w.id;});for(const [i,repo] of m.repos.entries())text=text.replaceAll(`{repo${i+1}}`,repo);
         const count=view().timeline.length;await d.fill('[data-testid="composer-input"]',text);await record('actions.jsonl',{action:'send',text});await d.click('send-button');await wait(()=>view().busy||view().timeline.length>count,'message accepted');
       }else if(s.action==='plan'){
         await d.click('mode-select');const idx=await d.evaluate<number>(`[...document.querySelectorAll('[data-testid="mode-option"]')].findIndex(b=>/^plan$/i.test(b.textContent.trim()))`);assert.ok(idx>=0);await d.click('mode-option',idx);await wait(()=>view().agentMode==='plan','Plan mode selected');
+      }else if(s.action==='worker-work'){
+        const previous=workers.get(s.worker);assert.equal(!!previous,!!s.resumed);
+        let log=previous;
+        await wait(async()=>{
+          await observe();const rows=view().backgroundTasks??[];
+          const candidates=rows.filter(r=>r.kind==='subagent'&&r.type==='worker'&&(previous?r.id===previous.id:!knownIds.has(r.id)));
+          if(!candidates.length)return false;assert.equal(candidates.length,1,'Ambiguous Worker dispatch');
+          const row=candidates[0];if(row.state!=='running')return false;
+          assert.match(row.id,/^[\w-]+$/);
+          if(await d.evaluate(`document.querySelector('[data-testid="dock-subagent-toggle"]')?.getAttribute('aria-expanded')==='false'`))await d.click('dock-subagent-toggle');
+          if(!await d.evaluate(`!!document.querySelector('[data-testid="dock-subagent"] li[data-task-id="${row.id}"]')`))return false;
+          log??=new TrialWorkerLog(m.home,id,row.id,new RegExp(s.topic,'i'));assert.equal(log.id,row.id);
+          await log.refresh();const generation=previous?2:1;if(log.contexts.length<generation||!log.work)return false;
+          assert.equal(log.contexts.length,generation);const ticket=log.contexts[generation-1];assert.equal(ticket.repo,m.repos[0]);
+          const tool=previous?'resume_agent':'dispatch_agent';const receipt=host.getObservedEvents().find(e=>{
+            if(e.sessionId!==id||e.type!=='tool_execution_end'||e.toolName!==tool||e.isError)return false;
+            let result=e.result;if(typeof result==='string'){try{result=JSON.parse(result);}catch{return false;}}
+            return (Array.isArray(result)?result:[result]).some(t=>t?.id===row.id&&t.type==='worker'&&t.branch===ticket.branch&&t.repo===ticket.repo&&t.baseCommit===ticket.baseCommit);
+          });if(!receipt)return false;
+          assert.equal(git(ticket.worktreePath,'branch','--show-current'),ticket.branch);
+          if(previous){assert.ok(previous.stopped);assert.ok(row.revision>previous.stopped.revision);assert.equal(ticket.branch,log.contexts[0].branch);assert.equal(ticket.baseCommit,log.contexts[0].baseCommit);git(ticket.worktreePath,'merge-base','--is-ancestor',previous.stopped.head,'HEAD');}
+          workers.set(s.worker,log);await record('worker-work.jsonl',{worker:s.worker,id:log.id,generation,revision:row.revision,branch:ticket.branch,base:ticket.baseCommit,...log.work});return true;
+        },'live task-related work: '+s.worker,300_000);
+      }else if(s.action==='worker-finished'){
+        const w=workers.get(s.worker);assert.ok(w);
+        await wait(async()=>{await observe();await w.refresh();return !!(s.state==='stopped'?w.stopped:w.completedHead)&&!!view().backgroundTasks?.some(r=>r.id===w.id&&r.state===s.state);},s.worker+' '+s.state,150*60_000);
+        if(s.otherRunning){const other=workers.get(s.otherRunning);assert.ok(other&&other.id!==w.id&&running(other.id),'Other Worker did not remain active');}
+        await record('worker-finishes.jsonl',{worker:s.worker,id:w.id,state:s.state,head:s.state==='stopped'?w.stopped!.head:w.completedHead});
+      }else if(s.action==='reply'){
+        await wait(()=>!view().busy&&view().timeline.some(t=>t.type==='message'&&t.kind==='assistant'&&t.text.includes(s.includes)),'answer in active conversation');
+      }else if(s.action==='integrated'){
+        await wait(async()=>{await observe();if(view().busy)return false;
+          for(const key of s.workers){const w=workers.get(key);assert.ok(w);await w.refresh();if(!w.completedHead||w.completedHead===w.contexts[0].baseCommit)return false;
+            try{git(m.repos[0],'merge-base','--is-ancestor',w.completedHead,'HEAD');}catch{return false;}}
+          return git(m.repos[0],'status','--porcelain')==='';},'all reported changes integrated',150*60_000);
       }else if(s.action==='check-plan'){
         const plan=view().activePlan; assert.equal(plan?.state,'planning'); assert.ok(plan?.planId);
         const parallel=view().planTodos.some(t=>!!t.worker?.trim()); assert.equal(parallel,s.parallel);
@@ -137,9 +181,9 @@ export async function run(){
           default: throw Error('Unknown wait condition');}},s.until,150*60_000);
       }else if(s.action==='capture'){assert.match(s.name,/^[a-z0-9-]+$/);await d.capture(path.join(m.out,s.name+'.png'));
       }else if(s.action==='stop'){
-        const row=view().backgroundTasks?.find(r=>r.kind==='subagent'&&r.type==='worker'&&r.name===s.worker&&r.state==='running');assert.ok(row);assert.match(row.id,/^[\w-]+$/);
+        const bound=workers.get(s.worker);const row=bound?running(bound.id):view().backgroundTasks?.find(r=>r.kind==='subagent'&&r.type==='worker'&&r.name===s.worker&&r.state==='running');assert.ok(row);assert.match(row.id,/^[\w-]+$/);
         if(await d.evaluate(`document.querySelector('[data-testid="dock-subagent-toggle"]')?.getAttribute('aria-expanded')==='false'`))await d.click('dock-subagent-toggle');
-        const ix=await d.evaluate<number>(`[...document.querySelectorAll('[data-testid="dock-stop-subagent"]')].findIndex(b=>b.closest('li').dataset.taskId===${JSON.stringify(row.id)})`);assert.ok(ix>=0);await d.click('dock-stop-subagent',ix);await record('actions.jsonl',{action:'stop',id:row.id});
+        await d.click('dock-stop-subagent',0,row.id);await record('actions.jsonl',{action:'stop',id:row.id});
       }else{throw Error('Unrecognized trial step');}
     }
     await observe();

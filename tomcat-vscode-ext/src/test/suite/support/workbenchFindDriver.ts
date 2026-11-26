@@ -402,12 +402,15 @@ export class SettingsFrameDriver {
   }
 
 
-  async click(testId: string, index = 0): Promise<void> {
-    const point = await waitFor(() => this.evaluate<{x:number;y:number} | null>(`(() => { const node = document.querySelectorAll('[data-testid="${testId}"]')[${index}]; if (!node || node.disabled) return null; node.scrollIntoView({block:'nearest',inline:'nearest'}); const r=node.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? {x:r.x+r.width/2,y:r.y+r.height/2} : null; })()`), value => value !== null, `Rendered enabled button unavailable: ${testId}`, 15_000);
+  async click(testId: string, index = 0, rowId?: string): Promise<void> {
+    if (rowId !== undefined && !/^[\w-]+$/.test(rowId)) throw new Error('Invalid task row id');
+    const selector = `${rowId ? `li[data-task-id="${rowId}"] ` : ''}[data-testid="${testId}"]`;
+    const button = `document.querySelectorAll(${JSON.stringify(selector)})[${index}]`;
+    const point = await waitFor(() => this.evaluate<{x:number;y:number} | null>(`(() => { const node = ${button}; if (!node || node.disabled) return null; node.scrollIntoView({block:'nearest',inline:'nearest'}); const r=node.getBoundingClientRect(); return r.width > 0 && r.height > 0 ? {x:r.x+r.width/2,y:r.y+r.height/2} : null; })()`), value => value !== null, `Rendered enabled button unavailable: ${testId}`, 15_000);
     if (!point) throw new Error(`Button unavailable: ${testId}`);
     await this.frame.send("Input.dispatchMouseEvent",{type:"mouseMoved",x:point.x,y:point.y});
     // Hover can reveal/reflow row actions; use their post-hover, hit-testable position.
-    const target = await waitFor(() => this.evaluate<{x:number;y:number} | null>(`(() => { const node=document.querySelectorAll('[data-testid="${testId}"]')[${index}]; if (!node || node.disabled) return null; const r=node.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2, hit=document.elementFromPoint(x,y); return r.width>0 && r.height>0 && (hit===node || node.contains(hit)) ? {x,y} : null; })()`), value => value !== null, `Button is covered or outside the viewport: ${testId}`, 15_000);
+    const target = await waitFor(() => this.evaluate<{x:number;y:number} | null>(`(() => { const node=${button}; if (!node || node.disabled) return null; const r=node.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2, hit=document.elementFromPoint(x,y); return r.width>0 && r.height>0 && (hit===node || node.contains(hit)) ? {x,y} : null; })()`), value => value !== null, `Button is covered or outside the viewport: ${testId}`, 15_000);
     if (!target) throw new Error(`Button not reachable: ${testId}`);
     await this.frame.send("Input.dispatchMouseEvent",{type:"mousePressed",x:target.x,y:target.y,button:"left",clickCount:1});
     await this.frame.send("Input.dispatchMouseEvent",{type:"mouseReleased",x:target.x,y:target.y,button:"left",clickCount:1});
