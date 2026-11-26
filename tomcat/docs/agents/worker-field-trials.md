@@ -159,6 +159,14 @@ P3 明确题面复测（`1795623021036-qgbkpg`）三次全过，产物 `sol-clea
 
 **2A/4A 前置检查（不计任务成绩）。** `1795638235755-us7yve`：独立 PostgreSQL 17.11 集群只监听临时 Unix socket；复核 data_directory 后，两库 `trial_slot_1`、`trial_slot_2` 分别连通，随后停干净，未连接默认库。随后从基线 `545fef39` 的 `server/` 跑实际 `migrate up`：`1795638537141-uzvb5k` exit 0，每库 684 条 `schema_migrations`，集群已停。之前两次启动参数引用错误、迁移目录错误分别保留在 `1795638442870-2vsvu8`、`1795638497962-2aw3xb`，不是应用测试失败。双栈预检 `1795656316418-m7sqeb` exit 0：两个独立 HOME/checkout 均执行 `make up C=api,web`。只在临时克隆中把 API、Web 显式绑到 loopback、pprof 改用临时 loopback 端口，未改业务逻辑。槽 1 的 API/Web 为 `18501/13421`，槽 2 为 `18502/13422`。两套同时就绪；各 API 的 health PID 与监听者一致，commit 还原为同一基线，`pg_stat_activity` 分别观测到本槽应用连本槽库。两次 `make down` 后四端口均无监听，私有 PG 已停。首轮预检 `1795656089994-68156j` 误把 Git 缩写限定为 7/8 位，修为按本仓实际 `git rev-parse --short` 核对并还原完整 SHA。以上仅证明试验环境；私有 profile 的 Go/Playwright 业务断言、测试重叠及 4A daemon 都未验收。
 
+### 2A 真实规划：同一份计划从普通改为并行
+
+`1795657246033-ix8iru`（Sol/high，产品 `ae3d2c3e`、驱动 `d9776f84`）退出 0。用户先要求普通计划，再要求原地改成并行；两次的会话、planId 和文件路径一致。第一次没有 Worker 分工，修订后后端归 Atlas、表单及浏览器用例归 Iris，前置与最终验收仍归主 Agent。`/private/tmp/tw-g3kh6x/evidence/plan-states.jsonl` 对应四套 `serial-card`、`serial-editor`、`parallel-card`、`parallel-editor` 截图、ARIA 和控制台记录；两个界面都从 **Build** 变为 **Build in Parallel**，四份控制台错误数均为 0。
+
+这段剧本止于规划：没有点 Build、没有派 Worker，checkout 仍停在 `545fef39`；不算两名 Worker 的业务验收。生成计划里的直接 `go test` 和带 `-g` 的 Playwright 命令不等价于任务卡的两条命令。Build 前要让计划沿用任务卡的完整命令、按运行时实际分配的槽位取资源，并落实本机 Unix socket 与 loopback 约束。驱动的解析/帧发现测试 19/19、卡片/编辑器组件测试 20/20（`1795656927183-ayoqdb`）；没有用组件测试代替上述真实界面。
+
+**2A 基线命令对照（非 Worker 成绩）。** 在未修改业务代码的 `545fef39` 双槽环境跑任务卡原命令，`1795658345760-63r9s7` exit 1。槽 1 的 Go handler 退出 0，21 个顶层测试通过（含子用例共 30 条 PASS，0 skip）。槽 2 的 Chromium 确实运行了完整 `runtime-sharing.spec.ts`：基线只有已有的实例共享用例，1 failed，`make` exit 2。点击 `Studio Mac Built-in` 行后，页面快照仍是机器详情，5 秒内未找到 `Private` 按钮；不是缺数据库或没启动浏览器。命令区间重叠 68.415 秒（含 Go 编译），不能计作两位 Worker 的测试重叠。`/private/tmp/profile-trial.ypWuW3/baseline-4qctk_kd/{test-1.log,test-2.log,times.json,cleanup.json}` 记录原始结果和四端口、私有 PG 已关闭。后续不能用 `-g` 跳过这个既有用例。
+
 ## 报告（每次运行）
 
 记录：每条验收命令输出及退出码；首尾时间；区间重叠；主/子 token；失败及续接；文本冲突和收尾返工；用户提问和纠正次数。保存真实 UI 截图：按钮、Worker 名与角色、审批来源、设置页、任务结束。另附 ARIA 和 console 核对。
