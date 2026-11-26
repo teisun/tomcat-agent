@@ -487,8 +487,10 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
         sys.system_text(),
     )
     .unwrap();
+    let turn_started = std::time::Instant::now();
+    let limit = Duration::from_secs(240);
     let outcome = tokio::time::timeout(
-        Duration::from_secs(240),
+        limit,
         run_chat_turn(
             &ctx,
             CASES[case - 1],
@@ -498,8 +500,17 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
         ),
     )
     .await;
+    let elapsed_ms = turn_started.elapsed().as_millis() as u64;
+    // Keep a timeout distinct from a bad decision or a rejected first plan. Do not
+    // serialize provider errors: these artifacts should not contain request headers.
+    let termination = match &outcome {
+        Err(_) => "deadline",
+        Ok(Err(_)) | Ok(Ok(tomcat::AgentRunOutcome::Failed(_))) => "failed",
+        Ok(Ok(tomcat::AgentRunOutcome::Completed(_))) => "completed",
+        Ok(Ok(tomcat::AgentRunOutcome::Interrupted(_))) => "interrupted",
+    };
     token.cancel();
-    let interrupted = matches!(outcome, Ok(Ok(tomcat::AgentRunOutcome::Interrupted(_))));
+    let interrupted = termination == "interrupted";
     ctx.global_services.event_bus.off(listener);
     ctx.global_services.event_bus.off(end_listener);
     let t = trace.lock().unwrap();
@@ -547,7 +558,7 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
             .iter()
             .all(|r| r["wireModel"] == wire && r["reasoning"] == "high")
         && t.executed.iter().all(|e| e["session"] == fresh.session_id);
-    let record = json!({"case":case,"attempt":n,"prompt":CASES[case-1],"session":fresh.session_id,"model":model,"requests":t.requests,"steps":t.steps,"executed":t.executed,"dispatchValidation":t.dispatch_validation,"persistedPlan":persisted,"createResult":t.create_result,"decisionNotExecuted":decision_not_executed,"interrupted":interrupted,"passed":passed});
+    let record = json!({"case":case,"attempt":n,"prompt":CASES[case-1],"session":fresh.session_id,"model":model,"requests":t.requests,"steps":t.steps,"executed":t.executed,"dispatchValidation":t.dispatch_validation,"persistedPlan":persisted,"createResult":t.create_result,"decisionNotExecuted":decision_not_executed,"interrupted":interrupted,"termination":termination,"elapsedMs":elapsed_ms,"deadlineMs":limit.as_millis() as u64,"passed":passed});
     fs::write(
         artifacts.join(format!("P{case}-{n}.json")),
         serde_json::to_vec_pretty(&record).unwrap(),
