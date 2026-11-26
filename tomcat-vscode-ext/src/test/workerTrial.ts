@@ -4,11 +4,12 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as assert from 'node:assert/strict';
 import type {TomcatExtensionApi} from '../extension';
+import {parsePlanDocument} from '../ui/planPreview/planDocument';
 import {SettingsFrameDriver,WorkbenchFindDriver} from './suite/support/workbenchFindDriver';
 
 type Step = {action:'say';text:string} | {action:'plan'} | {action:'build';parallel:boolean} |
   {action:'wait';until:'idle'|'plan'|'completed'|'worker-running'|'worker-stopped';worker?:string} |
-  {action:'stop';worker:string} | {action:'capture';name:string};
+  {action:'check-plan';parallel:boolean} | {action:'stop';worker:string} | {action:'capture';name:string};
 export interface TrialJourney {steps:Step[]; answers?:Record<string,string>; forbidWorkers?:boolean}
 const sleep=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 async function wait(f:()=>boolean|Promise<boolean>,label:string,ms=60_000){const deadline=Date.now()+ms;do{if(await f())return;await sleep(350);}while(Date.now()<deadline);throw Error('Trial timeout: '+label);}
@@ -37,12 +38,23 @@ export async function run(){
   assert.equal(view().model,m.model);assert.equal(view().thinkingLevel,'high');
   let d=await SettingsFrameDriver.connectFromEnvironment('.tc-shell', {visibleOnly:true});
   async function refocusChat(){
+    // The window may have been backgrounded during a long Build. A hidden
+    // page cannot have a visible chat frame; foreground this trial's page first.
+    const window=await WorkbenchFindDriver.connectFromEnvironment();
+    try {await window.bringToFront();} finally {window.close();}
     await host.focusWebview();
     const visible=await SettingsFrameDriver.connectFromEnvironment('.tc-shell',{visibleOnly:true});
     d.close();d=visible;
     assert.equal(host.getWebviewState().activeSessionId,id);
   }
   const record=(file:string,obj:unknown)=>fs.appendFile(path.join(m.out,file),JSON.stringify({time:new Date().toISOString(),session:id,...obj as object})+'\n');
+  let checkedPlan: string | undefined;
+  let boundPlan: {file: string; planId: string} | undefined;
+  async function privatePlanFile(ref: string) {
+    const file = await fs.realpath(ref.startsWith('~/') ? path.join(m.home,ref.slice(2)) : ref);
+    assert.equal(path.dirname(file),path.join(m.home,'.tomcat','plans'));
+    return file;
+  }
   const answered=new Set<string>();const revisions=new Map<string,string>();
   // Never silently approve native permission dialogs. These need a reviewed operation,
   // unlike ask_question design choices, for which the script can use the marked recommendation.
@@ -67,17 +79,60 @@ export async function run(){
         const count=view().timeline.length;await d.fill('[data-testid="composer-input"]',text);await record('actions.jsonl',{action:'send',text});await d.click('send-button');await wait(()=>view().busy||view().timeline.length>count,'message accepted');
       }else if(s.action==='plan'){
         await d.click('mode-select');const idx=await d.evaluate<number>(`[...document.querySelectorAll('[data-testid="mode-option"]')].findIndex(b=>/^plan$/i.test(b.textContent.trim()))`);assert.ok(idx>=0);await d.click('mode-option',idx);await wait(()=>view().agentMode==='plan','Plan mode selected');
+      }else if(s.action==='check-plan'){
+        const plan=view().activePlan; assert.equal(plan?.state,'planning'); assert.ok(plan?.planId);
+        const parallel=view().planTodos.some(t=>!!t.worker?.trim()); assert.equal(parallel,s.parallel);
+        const snap=await d.waitForSnapshot(v=>v.buttons.filter(b=>b.testId==='build-plan'&&!b.disabled).length===1,'one enabled chat plan card');
+        assert.equal(snap.buttons.find(b=>b.testId==='build-plan'&&!b.disabled)!.name,parallel?'Build in Parallel':'Build');
+        const file=await privatePlanFile(plan.path);
+        const persisted=parsePlanDocument(await fs.readFile(file,'utf8'));
+        assert.equal(persisted.planId,plan.planId); assert.equal(persisted.state,'planning');
+        assert.equal(persisted.todos.some(t=>!!t.worker),parallel);
+        if(checkedPlan)assert.equal(file,checkedPlan,'Revision replaced the original plan');
+        checkedPlan=file;
+        const name=parallel?'parallel':'serial';
+        await d.capture(path.join(m.out,`${name}-card.png`));
+        await vscode.commands.executeCommand('vscode.openWith',vscode.Uri.file(file),'tomcat.planPreview');
+        const preview=await SettingsFrameDriver.connectFromEnvironment('.tc-plan-preview__body',{visibleOnly:true});
+        try {
+          const expected=parallel?'Build in Parallel':'Build';
+          await preview.waitForSnapshot(v=>v.buttons.some(b=>b.testId==='plan-build'&&!b.disabled&&b.name===expected),'matching editor Build');
+          await preview.capture(path.join(m.out,`${name}-editor.png`));
+        } finally {preview.close();}
+        await record('plan-states.jsonl',{planId:plan.planId,path:file,parallel,todos:view().planTodos});
+        await refocusChat();
       }else if(s.action==='build'){
         // Opening a file through the normal VS Code editor is equivalent to opening the Plan card.
         let build=d;
         if(m.plan){await vscode.commands.executeCommand('vscode.openWith',vscode.Uri.file(m.plan),'tomcat.planPreview');build=await SettingsFrameDriver.connectFromEnvironment('.tc-plan-preview__body');}
-        try{const snap=await build.waitForSnapshot(s=>s.buttons.some(b=>b.testId==='plan-build'&&!b.disabled),'enabled Build');assert.equal(/parallel/i.test(snap.buttons.find(b=>b.testId==='plan-build')!.name),s.parallel);await build.capture(path.join(m.out,'before-build.png'));await record('actions.jsonl',{action:'build',parallel:s.parallel});await build.click('plan-build');}finally{if(build!==d)build.close();}
-        await wait(()=>view().activePlan?.state==='executing','Build bound to this session');await refocusChat();
+        const button=m.plan?'plan-build':'build-plan';
+        try {
+          const snap=await build.waitForSnapshot(v=>v.buttons.some(b=>b.testId===button&&!b.disabled),'enabled Build');
+          const matches=snap.buttons.filter(b=>b.testId===button);
+          assert.equal(matches.length,1,'Ambiguous plan card; not clicking Build');
+          assert.equal(matches[0].name,s.parallel?'Build in Parallel':'Build');
+          await build.capture(path.join(m.out,'before-build.png'));
+          await record('actions.jsonl',{action:'build',parallel:s.parallel,button});await build.click(button);
+        } finally {if(build!==d)build.close();}
+        await wait(()=>view().activePlan?.state==='executing','Build bound to this session');
+        const active=view().activePlan!; assert.ok(active.planId);
+        boundPlan={file:await privatePlanFile(active.path),planId:active.planId};
+        if(checkedPlan||m.plan)assert.equal(boundPlan.file,await privatePlanFile((checkedPlan||m.plan)!));
+        await refocusChat();
       }else if(s.action==='wait'){
         await wait(async()=>{await observe();const v=view();switch(s.until){
           case 'idle':return !v.busy;
-          case 'plan':return !v.busy&&v.planTodos.length>0;
-          case 'completed':if(!v.busy && v.activePlan?.state==='pending')throw Error('Build interrupted; examine parent transcript before resuming');return !v.busy && (v.activePlan?.state==='completed'||(v.planTodos.length>0 && v.planTodos.every(t=>t.status==='completed')));
+          case 'plan':return !v.busy&&v.activePlan?.state==='planning'&&v.planTodos.length>0;
+          case 'completed': {
+            if(v.busy)return false;
+            assert.ok(boundPlan,'No Build observed in this journey');
+            // The sidebar releases activePlan on completion. Read the file of the
+            // actual Build, rather than mistaking all-green todos for completion.
+            const plan=parsePlanDocument(await fs.readFile(boundPlan.file,'utf8'));
+            assert.equal(plan.planId,boundPlan.planId);
+            if(plan.state==='pending')throw Error('Build interrupted; examine parent transcript before resuming');
+            return plan.state==='completed';
+          }
           case 'worker-stopped':case 'worker-running':return (v.backgroundTasks??[]).some(r=>r.kind==='subagent'&&r.type==='worker'&&r.name===s.worker&&r.state===(s.until==='worker-running'?'running':'stopped'));
           default: throw Error('Unknown wait condition');}},s.until,150*60_000);
       }else if(s.action==='capture'){assert.match(s.name,/^[a-z0-9-]+$/);await d.capture(path.join(m.out,s.name+'.png'));

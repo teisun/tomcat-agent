@@ -342,7 +342,7 @@ export class SettingsFrameDriver {
         }
         return null;
       } finally { if (!retained) main.close(); }
-    }, (value) => value !== null, "Rendered installed Settings frame not found", 20_000);
+    }, (value) => value !== null, `Rendered installed frame not found: ${rootSelector} (visibleOnly=${!!options.visibleOnly})`, 20_000);
     if (!found) throw new Error("Settings frame not found");
     return found;
   }
@@ -645,6 +645,10 @@ export class WorkbenchFindDriver {
     const focused = await this.evaluate<boolean>(`!!document.activeElement?.closest('.multiDiffEntry .editor.${side}')`);
     if (!focused) throw new Error(`Native diff ${side} text editor did not receive focus`);
     await this.cdp.send("Input.insertText", { text });
+  }
+
+  async bringToFront(): Promise<void> {
+    await this.cdp.send("Page.bringToFront");
   }
 
   async captureScreenshot(): Promise<string> {
