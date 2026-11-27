@@ -381,13 +381,19 @@ export class SettingsFrameDriver {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
-  /** Use keyboard input on the rendered native select; never write frontmatter or inject a host intent. */
+  /** Select the rendered option (selectOption semantics), not an OS popup or a host intent. */
   async selectBuildMode(testId: string, mode: 'parallel'|'sequential'): Promise<void> {
-    const focused = await this.evaluate<boolean>(`(() => { const node = document.querySelector('[data-testid="'+${JSON.stringify(testId)}+'"]'); if (!(node instanceof HTMLSelectElement) || node.disabled || !node.getBoundingClientRect().width) return false; node.focus(); return document.activeElement===node; })()`);
-    if (!focused) throw Error('Cannot focus the Build mode selector');
-    const key = mode==='sequential' ? 'ArrowDown' : 'ArrowUp';
-    const code = mode==='sequential' ? 40 : 38;
-    for (const type of ['keyDown','keyUp']) await this.main.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});
+    const selected = await this.evaluate<boolean>(`(() => {
+      const node = document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)});
+      if (!(node instanceof HTMLSelectElement) || node.disabled || !node.getBoundingClientRect().width) return false;
+      const option = [...node.options].find(o => o.value === ${JSON.stringify(mode)} && !o.disabled);
+      if (!option) return false;
+      node.focus(); node.selectedIndex = option.index;
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      node.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`);
+    if (!selected) throw Error('Rendered Build mode option unavailable');
   }
 
   async focusAndPress(testId: string, key: "Enter" | "Escape"): Promise<void> {
