@@ -178,6 +178,7 @@ export interface WebviewToolDiffStat {
 }
 
 export interface WebviewPlanActivity {
+  buildMode?: import("../../src/shared/planPreviewProtocol").PlanBuildMode;
   applied?: number;
   checked?: number;
   completed?: number;
@@ -234,6 +235,7 @@ export interface WebviewPlanFileRef {
 }
 
 export interface WebviewPlanFileCard extends WebviewPlanFileRef {
+  buildMode?: import("../../src/shared/planPreviewProtocol").PlanBuildMode;
   id: string;
   overview?: string;
   title?: string;
@@ -303,6 +305,7 @@ export const ASK_QUESTION_OUTCOMES = [
 export type AskQuestionOutcome = (typeof ASK_QUESTION_OUTCOMES)[number];
 
 export interface AskQuestionResult {
+  autoSelected?: boolean;
   answers: AskQuestionAnswer[];
   cancelled: boolean;
   outcome?: AskQuestionOutcome;
@@ -364,6 +367,7 @@ export interface WebviewSessionSnapshot {
   backgroundTasks?: import('../../src/shared/backgroundTasks').BackgroundTask[];
   compacting?: import("../../src/ui/webview/protocol").WebviewSessionSnapshot["compacting"];
   requestRetry?: import("../../src/ui/webview/protocol").WebviewSessionSnapshot["requestRetry"];
+  questionDeadlines?: Record<string, number>;
   errorRecovery?: { errorId: string; dueAt: number };
   access?: import("../../src/serveClient/sessionRouter").SessionAccess;
   controllerName?: string | null;
@@ -444,6 +448,7 @@ export interface WebviewStateSnapshot {
   connectionFailure?: import("../../src/ui/webview/protocol").WebviewStateSnapshot["connectionFailure"];
   mediaRoots?: WebviewMediaRoot[];
   modelAdminSupported: boolean;
+  planBuildModeSupported?: boolean;
   slashCommands?: SharedSlashCommand[];
   ready: boolean;
   sessionViews: Record<string, WebviewSessionSnapshot>;
@@ -760,6 +765,7 @@ export type WebviewIntent =
         role?:import('../../src/shared/settingsProtocol').SubagentRole;
       };
     }
+  | { messageId: string; type: "setPlanBuildMode"; data: { sessionId: string; path: string; buildMode: import("../../src/shared/planPreviewProtocol").PlanBuildMode } }
   | {
       messageId: string;
       type: "setPlanMode";
@@ -855,6 +861,7 @@ export type WebviewIntent =
         sessionId: string;
       };
     }
+  | { messageId: string; type: "cancelQuestionAutoSelect"; data: { sessionId: string; requestId: string } }
   | { messageId: string; type: "cancelErrorRecovery"; data: { sessionId: string; errorId: string; dueAt: number } }
   | {
       messageId: string;

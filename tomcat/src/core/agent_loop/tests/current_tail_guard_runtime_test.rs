@@ -593,6 +593,7 @@ fn write_plan_file(plan_id: &str, state: PlanFileState, todos: Vec<TodoItem>) ->
     }
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: plan_id.to_string(),
             goal: "test".to_string(),
             state,

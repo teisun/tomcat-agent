@@ -64,6 +64,7 @@ pub(in super::super) async fn handle_task_output(
         tc,
         ctx.event_emitter,
         ctx.completion_routes,
+        ctx.messages,
     )
     .await
 }
@@ -78,6 +79,7 @@ async fn handle_task_output_blocking(
     tc: &ToolCallInfo,
     event_emitter: Option<&ScopedEventEmitter>,
     completion_routes: Option<&BackgroundCompletionRoutes>,
+    messages: Option<super::super::MessageQueues<'_>>,
 ) -> Result<String, String> {
     use std::time::Instant;
     use tokio::time::{sleep_until, Duration, Instant as TokioInstant};
@@ -146,6 +148,9 @@ async fn handle_task_output_blocking(
                 break BlockingWakeKind::WaitWindowElapsed;
             }
             _ = ticker.tick() => {
+                if messages.is_some_and(|q| q.has_message()) {
+                    break BlockingWakeKind::MessageArrived;
+                }
                 let remaining = wait_ms.saturating_sub(elapsed_ms(started));
                 emit_task_output_update(
                         event_emitter,
@@ -164,18 +169,34 @@ async fn handle_task_output_blocking(
     let (text, delivered) = finish_blocking_with(registry, task_id, since_value, wake_kind).await?;
 
     if let Some(routes) = completion_routes {
-        let mut g = routes.lock();
-        match wake_kind {
-            BlockingWakeKind::Finished => {
-                g.insert(task_id.to_string(), CompletionRoute::Delivered);
+        // Recheck under the lifecycle subscriber's routing lock: the process may
+        // have ended between reading a running snapshot and releasing our claim.
+        let raced = {
+            let mut g = routes.lock();
+            let terminal = delivered
+                || registry.get_info(task_id).is_some_and(|i| {
+                    matches!(
+                        i.status,
+                        crate::core::tools::primitive::BashTaskStatus::Finished { .. }
+                            | crate::core::tools::primitive::BashTaskStatus::Stopped
+                    )
+                });
+            if terminal {
+                g.insert(task_id.to_owned(), CompletionRoute::Delivered);
+            } else {
+                g.remove(task_id);
             }
-            BlockingWakeKind::WaitWindowElapsed => {
-                if delivered {
-                    g.insert(task_id.to_string(), CompletionRoute::Delivered);
-                } else {
-                    g.remove(task_id);
-                }
-            }
+            terminal && !delivered
+        };
+        if raced {
+            return finish_blocking_with(
+                registry,
+                task_id,
+                since_value,
+                BlockingWakeKind::Finished,
+            )
+            .await
+            .map(|(text, _)| text);
         }
     }
 
@@ -186,6 +207,7 @@ async fn handle_task_output_blocking(
 enum BlockingWakeKind {
     Finished,
     WaitWindowElapsed,
+    MessageArrived,
 }
 
 async fn finish_blocking_with(
@@ -199,7 +221,7 @@ async fn finish_blocking_with(
             .read_output(task_id, Some(since_value))
             .await
             .map_err(|e| e.to_string())?,
-        BlockingWakeKind::WaitWindowElapsed => {
+        BlockingWakeKind::WaitWindowElapsed | BlockingWakeKind::MessageArrived => {
             let snapshot = registry
                 .read_output_tail(task_id, Some(since_value), TASK_OUTPUT_WAIT_TAIL_MAX_BYTES)
                 .await
@@ -216,9 +238,11 @@ async fn finish_blocking_with(
     };
     let wake_reason = match wake {
         BlockingWakeKind::Finished => "finished",
-        BlockingWakeKind::WaitWindowElapsed => {
+        BlockingWakeKind::WaitWindowElapsed | BlockingWakeKind::MessageArrived => {
             if chunk.finished {
                 "finished"
+            } else if matches!(wake, BlockingWakeKind::MessageArrived) {
+                "message_arrived"
             } else {
                 "wait_window_elapsed"
             }
@@ -231,8 +255,7 @@ async fn finish_blocking_with(
             serde_json::Value::String(wake_reason.to_string()),
         );
     }
-    let delivered = matches!(wake, BlockingWakeKind::Finished)
-        || matches!(wake, BlockingWakeKind::WaitWindowElapsed) && chunk.finished;
+    let delivered = chunk.finished;
     Ok((value.to_string(), delivered))
 }
 

@@ -209,6 +209,7 @@ async fn native_write_display_baseline_registration_matrix() {
             }
             let ctx = ToolExecCtx {
                 primitive: &primitive,
+                messages: None,
                 session_id: "baseline-test",
                 tool_call_id: "call",
                 config_backend: &None,

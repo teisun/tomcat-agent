@@ -320,8 +320,7 @@ impl BackgroundBashGuard {
                             )));
                         }
                         ConfirmDecision::AllowOnce => {
-                            self.gate
-                                .grant_session(normalized.clone(), GrantTrigger::UserConfirm);
+                            self.gate.grant_confirmed_path(op, normalized.clone());
                         }
                         ConfirmDecision::AllowAndPersistRoot { root } => {
                             self.gate.grant_session(root, GrantTrigger::UserConfirm);
@@ -426,6 +425,8 @@ pub struct BashTaskInfo {
     pub started_at_unix_ms: u128,
     pub log_path: String,
     pub status: BashTaskStatus,
+    #[serde(skip)]
+    pub(crate) finished_at: Option<std::time::Instant>,
     #[serde(skip)]
     tool_call_id: Option<String>,
 }
@@ -920,6 +921,7 @@ impl BashTaskRegistry {
                 started_at_unix_ms: now,
                 log_path: log_path.display().to_string(),
                 status: BashTaskStatus::Running,
+                finished_at: None,
             }),
             process_tree,
             notify: Arc::new(Notify::new()),
@@ -1049,6 +1051,7 @@ impl BashTaskRegistry {
                 } else {
                     BashTaskStatus::Finished { exit_code }
                 };
+                info.finished_at = Some(std::time::Instant::now());
                 info.status.clone()
             };
             // Completion is announced only after output drain and only after foreground promotion.

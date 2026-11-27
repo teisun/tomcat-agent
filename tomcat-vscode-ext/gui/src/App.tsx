@@ -2432,13 +2432,13 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   };
 
   const handleBuildPlan = useCallback(
-    (planId: string | null, _path: string) => {
+    (planId: string | null, path: string) => {
       if (!activeSession) {
         return;
       }
       postIntent(vscodeApi, "setPlanMode", {
         action: "build",
-        planId,
+        planId: path || planId,
         sessionId: activeSession.sessionId,
       });
     },
@@ -2891,6 +2891,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
                 onRetryUserMessage={readOnly ? undefined : handleRetryUserMessage}
                 canBuildPlan={canBuildPlan}
                 onBuildPlan={handleBuildPlan}
+                onSetPlanBuildMode={!readOnly && state.planBuildModeSupported ? (path, buildMode) => postIntent(vscodeApi, "setPlanBuildMode", { path, buildMode, sessionId: activeSession.sessionId }) : undefined}
                 planId={activeSession.activePlan?.planId}
                 planState={activeSession.activePlan?.state}
                 planTodos={activeSession.planTodos ?? []}
@@ -2950,6 +2951,8 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
               collapsed={pendingQuestionDockCollapsed[ownerSessionId] === true}
               draft={answerState?.draft}
               item={activePendingApproval}
+              autoSelectDueAt={activeSession.questionDeadlines?.[activePendingApproval.request.requestId]}
+              onCancelAutoSelect={() => postIntent(vscodeApi, "cancelQuestionAutoSelect", {sessionId: ownerSessionId, requestId: activePendingApproval.request.requestId})}
               onAnswer={handleAnswerQuestion}
               onCollapsedChange={(collapsed) =>
                 handlePendingQuestionDockCollapse(ownerSessionId, collapsed)}

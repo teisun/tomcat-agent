@@ -99,7 +99,7 @@ export function AnswerCard({
       <div className="tc-card__header">
         <h3>{t("answer.title")}</h3>
         <span className="tc-answer-card__outcome" data-testid="answer-card-outcome">
-          {summary}
+          {result.autoSelected ? t("answer.timeoutRecommended") : summary}
         </span>
       </div>
       <div className="tc-answer-card__questions">

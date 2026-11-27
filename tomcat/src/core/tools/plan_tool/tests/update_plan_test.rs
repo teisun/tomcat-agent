@@ -411,6 +411,7 @@ async fn update_plan_plan_id_prefers_active_external_path() {
     let external_path = workspace.path().join("external.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: "external_plan".into(),
             goal: "g".into(),
             state: PlanFileState::Planning,

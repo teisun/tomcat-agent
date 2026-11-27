@@ -35,6 +35,7 @@ fn runtime_custom_answer_flag_roundtrips_without_becoming_a_model_argument() {
     let mut question = sample_question();
     question.allow_custom = false;
     let request = AskQuestionWireRequest {
+        auto_select: false,
         request_id: "fixed".into(),
         response_event: "response".into(),
         session_id: None,
@@ -54,6 +55,7 @@ fn runtime_custom_answer_flag_roundtrips_without_becoming_a_model_argument() {
 
 fn sample_result() -> AskQuestionResult {
     AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "color".into(),
             option_ids: vec!["red".into()],
@@ -205,6 +207,7 @@ async fn event_bus_panel_request_event_carries_session_id() {
         let response = AskQuestionWireResponse {
             request_id: req.request_id.clone(),
             result: AskQuestionResult {
+                auto_selected: false,
                 answers: vec![],
                 outcome: crate::core::plan_runtime::AskQuestionOutcome::CancelledUnknown,
             },
@@ -240,6 +243,7 @@ async fn event_bus_panel_request_event_carries_session_id() {
 #[test]
 fn ask_question_wire_payload_serializes_as_camel_case() {
     let request = AskQuestionWireRequest {
+        auto_select: false,
         request_id: "ask-serde".into(),
         response_event: ask_question_response_event_name("ask-serde"),
         session_id: Some("sid-ask-question".into()),

@@ -219,6 +219,7 @@ export interface WebviewLiveToolOutputPayload {
 }
 
 export interface WebviewPlanActivity {
+  buildMode?: import("../../shared/planPreviewProtocol").PlanBuildMode;
   applied?: number;
   checked?: number;
   completed?: number;
@@ -270,6 +271,7 @@ export interface WebviewPlanFileRef {
 }
 
 export interface WebviewPlanFileCard extends WebviewPlanFileRef {
+  buildMode?: import("../../shared/planPreviewProtocol").PlanBuildMode;
   id: string;
   overview?: string;
   title?: string;
@@ -389,6 +391,7 @@ export interface WebviewSessionSnapshot {
   compacting?: boolean;
   /** Live request attempts, including the initial request; never rebuilt from history. */
   requestRetry?: { attempt: number; maxAttempts: number };
+  questionDeadlines?: Record<string, number>;
   errorRecovery?: { errorId: string; dueAt: number };
   access?: import("../../serveClient/sessionRouter").SessionAccess;
   controllerName?: string | null;
@@ -482,6 +485,7 @@ export interface WebviewStateSnapshot {
   connectionFailure?: { kind: string; detail: string };
   mediaRoots?: WebviewMediaRoot[];
   modelAdminSupported: boolean;
+  planBuildModeSupported?: boolean;
   slashCommands?: SharedSlashCommand[];
   ready: boolean;
   sessionViews: Record<string, WebviewSessionSnapshot>;
@@ -646,6 +650,7 @@ function isThinkingLevel(value: unknown): value is WebviewThinkingLevel {
 export type WebviewIntent =
   | {messageId:string;type:'viewChild'|'closeChild'|'olderChild';data:{sessionId:string;childId:string}}
   | {messageId:string;type:'stopBackground';data:{sessionId:string;taskId:string;kind:'shell'|'subagent'}}
+  | { messageId: string; type: "cancelQuestionAutoSelect"; data: { sessionId: string; requestId: string } }
   | { messageId: string; type: "cancelErrorRecovery"; data: { sessionId: string; errorId: string; dueAt: number } }
   | { messageId: string; type: "pong" }
   | { messageId: string; type: "deleteSession"; data: { sessionId: string } }
@@ -875,6 +880,7 @@ export type WebviewIntent =
         role?:import('../../shared/settingsProtocol').SubagentRole;
       };
     }
+  | { messageId: string; type: "setPlanBuildMode"; data: { sessionId: string; path: string; buildMode: import("../../shared/planPreviewProtocol").PlanBuildMode } }
   | {
       messageId: string;
       type: "setPlanMode";
@@ -1300,6 +1306,8 @@ export function isWebviewIntent(value: unknown): value is WebviewIntent {
         Number.isInteger(value.data.contextWindow) &&
         value.data.contextWindow > 0
       );
+    case "setPlanBuildMode":
+      return isRecord(value.data) && isString(value.data.sessionId) && isString(value.data.path) && (value.data.buildMode === "parallel" || value.data.buildMode === "sequential");
     case "setPlanMode":
       return (
         isRecord(value.data) &&
@@ -1459,6 +1467,8 @@ export function isWebviewIntent(value: unknown): value is WebviewIntent {
         (value.data.sessionId === undefined || value.data.sessionId === null || isString(value.data.sessionId));
     case "compact":
       return isRecord(value.data) && isString(value.data.sessionId);
+    case "cancelQuestionAutoSelect":
+      return isRecord(value.data) && isString(value.data.sessionId) && isString(value.data.requestId);
     case "cancelErrorRecovery":
       return isRecord(value.data) && isString(value.data.sessionId) && isString(value.data.errorId)
         && typeof value.data.dueAt === "number" && Number.isFinite(value.data.dueAt);

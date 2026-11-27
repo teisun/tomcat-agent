@@ -64,7 +64,7 @@ async fn worker_primitive_scope_does_not_grant_parent_writes_or_external_shell_c
         parent: parent.clone(),
         root: root.clone(),
         source: source.clone(),
-        read_grants: Default::default(),
+        local_grants: Default::default(),
     });
     let config = AppConfig::default();
     let shell = build_bash_task_registry(
@@ -134,6 +134,121 @@ async fn worker_primitive_scope_does_not_grant_parent_writes_or_external_shell_c
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn worker_bash_inherits_external_decisions_without_promoting_read_consent() {
+    use crate::core::permission::{PathRule, PathRuleMode, PermissionDecision, PermissionGate};
+    use crate::core::plan_runtime::worker_scope::WorkerGate;
+    use crate::core::tools::contract::confirmation::UserConfirmationProvider;
+    use crate::core::tools::primitive::build_bash_task_registry;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Once(AtomicUsize);
+    #[async_trait::async_trait]
+    impl UserConfirmationProvider for Once {
+        async fn confirm(
+            &self,
+            op: PrimitiveOperation,
+            _: &str,
+            _: &str,
+        ) -> Result<bool, AppError> {
+            assert_eq!(op, PrimitiveOperation::Bash);
+            Ok(self.0.fetch_add(1, Ordering::SeqCst) == 0)
+        }
+    }
+    let _guard = home_lock().lock().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let base = crate::infra::platform::canonicalize(temp.path()).unwrap();
+    let source = base.join("repo");
+    let root = base.join("worktree");
+    for dir in [&source, &root] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    let parent = permission_gate(&source);
+    let gate = Arc::new(WorkerGate {
+        parent: parent.clone(),
+        source: source.clone(),
+        root: root.clone(),
+        local_grants: Default::default(),
+    });
+    let confirm = Arc::new(Once(AtomicUsize::new(0)));
+    let config = AppConfig::default();
+    let shell = build_bash_task_registry(
+        &config.tools.bash,
+        base.join("logs"),
+        gate.clone(),
+        confirm.clone(),
+        Arc::new(TracingAuditRecorder),
+        BashAstChecker::default(),
+        Some(root.clone()),
+    );
+    let ex = DefaultPrimitiveExecutor::new(
+        config.primitive,
+        confirm.clone(),
+        Arc::new(TracingAuditRecorder),
+        parent.clone(),
+    )
+    .scoped_worker(root, gate.clone(), confirm.clone(), shell)
+    .unwrap();
+    for path in ["/", base.to_str().unwrap()] {
+        assert!(matches!(
+            gate.check(PrimitiveOperation::Bash, path).unwrap(),
+            PermissionDecision::NeedConfirm { .. }
+        ));
+    }
+    let test_dir = |p: &Path| format!("test -d '{}'", p.display());
+    assert_eq!(
+        ex.execute_bash(&test_dir(&source), None, "worker", None)
+            .await
+            .unwrap()
+            .exit_code,
+        0
+    );
+    assert_eq!(confirm.0.load(Ordering::SeqCst), 0);
+    gate.grant_confirmed_path(PrimitiveOperation::Read, base.clone());
+    for _ in 0..2 {
+        assert_eq!(
+            ex.execute_bash(&test_dir(&base), None, "worker", None)
+                .await
+                .unwrap()
+                .exit_code,
+            0
+        );
+    }
+    assert_eq!(confirm.0.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        parent
+            .check(PrimitiveOperation::Bash, base.to_str().unwrap())
+            .unwrap(),
+        PermissionDecision::NeedConfirm { .. }
+    ));
+    parent.grant_path_rule(PathRule::new(base.to_str().unwrap(), PathRuleMode::Deny));
+    assert!(ex
+        .execute_bash(&test_dir(&base), None, "worker", None)
+        .await
+        .is_err());
+    assert_eq!(confirm.0.load(Ordering::SeqCst), 1);
+}
+
+fn assert_worker_system_ticket(req: &ChatRequest, ticket: &Value) {
+    let context = req
+        .messages
+        .iter()
+        .filter(|m| m.role == crate::core::llm::ChatMessageRole::System)
+        .filter_map(|m| m.text_content())
+        .find_map(|s| s.split_once("Runtime task context: "))
+        .expect("Worker context must be in the system message")
+        .1;
+    let saved = serde_json::Deserializer::from_str(context)
+        .into_iter::<Value>()
+        .next()
+        .unwrap()
+        .unwrap();
+    for key in ["planPath", "planTodos", "todosPath"] {
+        assert!(!ticket[key].is_null());
+        assert_eq!(saved[key], ticket[key], "{key}");
+    }
+}
+
 #[tokio::test]
 async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     let _g = home_lock().lock().unwrap();
@@ -148,7 +263,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         tool(
             "commit-first",
             "bash",
-            json!({"command":"test \"$TEST_PORT\" = 3010 && git add result.txt && git commit -m first"}),
+            json!({"command":"git add result.txt && git commit -m first"}),
         ),
         tool(
             "ledger-one",
@@ -159,6 +274,19 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     ];
     let (other, unused) = RecordingProvider::success("deepseek", "unused");
     let fx = build_fixture(main.clone(), other, requests.clone(), unused, false);
+    let (rt, repo, base, path, followups) = bind_worker_fixture(&fx);
+    let mut task =
+        json!({"type":"worker","name":"invalid","description":"implement","prompt":"first brief"});
+    exercise_worker_history(
+        rt, repo, base, path, followups, main, requests, last, &fx, &mut task,
+    )
+    .await;
+}
+
+type ReportQueue = Arc<Mutex<Vec<ChatMessage>>>;
+fn bind_worker_fixture(
+    fx: &BindingFixture,
+) -> (&Arc<PlanRuntime>, &Path, String, PathBuf, ReportQueue) {
     let rt = &fx.plan_runtime;
     let repo = fx.workspace.path();
     git(repo, &["init", "-q"]);
@@ -171,7 +299,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     plan.frontmatter.todos[0].worker = Some("Jerry".into());
     write_plan(&path, &plan, 1000).unwrap();
     rt.build_plan("binding_plan", None, false).unwrap();
-    let mut deps = reviewer_deps(&fx, None);
+    let mut deps = reviewer_deps(fx, None);
     deps.primitive = Arc::new(
         DefaultPrimitiveExecutor::new(
             AppConfig::default().primitive,
@@ -191,11 +319,49 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         fx.agent_trail_dir.clone(),
         "parent-binding".into(),
     );
-    let mut task =
-        json!({"type":"worker","name":"invalid","description":"implement","prompt":"first brief"});
+    (rt, repo, base, path, followups)
+}
+
+#[tokio::test]
+async fn worker_system_context_survives_real_compaction() {
+    let _g = home_lock().lock().unwrap();
+    let (main, requests) = RecordingProvider::success("fcodex", "completed after compact");
+    let (summary, summaries) = RecordingProvider::success("summary", "unused");
+    let mut fx = build_fixture(main, summary, requests.clone(), summaries.clone(), false);
+    Arc::get_mut(&mut fx.resolver).unwrap().main_input_budget = Some(8000);
+    let (rt, _, _, _, followups) = bind_worker_fixture(&fx);
+    let ticket = rt.workers.dispatch(rt, &json!({"type":"worker","name":"Jerry","description":"compact","prompt":"Review the module. ".repeat(24_000)}), "compact").await.unwrap();
+    let result = report(rt, &followups).await;
+    assert_eq!(result["status"], "completed", "{result}");
+    assert!(!summaries.lock().is_empty());
+    let reqs = requests.lock();
+    let compacted = reqs
+        .iter()
+        .find(|r| {
+            r.messages
+                .iter()
+                .any(|m| m.kind == crate::core::llm::MessageKind::CompactionSummary)
+        })
+        .expect("Worker must receive a compaction summary");
+    assert_worker_system_ticket(compacted, &ticket);
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn exercise_worker_history(
+    rt: &Arc<PlanRuntime>,
+    repo: &Path,
+    base: String,
+    path: PathBuf,
+    followups: ReportQueue,
+    main: Arc<RecordingProvider>,
+    requests: Arc<Mutex<Vec<ChatRequest>>>,
+    last: tokio::sync::oneshot::Sender<String>,
+    fx: &BindingFixture,
+    task: &mut Value,
+) {
     assert!(rt
         .workers
-        .dispatch(rt, &task, "wrong")
+        .dispatch(rt, task, "wrong")
         .await
         .unwrap_err()
         .contains("Jerry"));
@@ -204,7 +370,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     task["id"] = json!("turn-history");
     assert!(rt
         .workers
-        .dispatch(rt, &task, "conflicting-id")
+        .dispatch(rt, task, "conflicting-id")
         .await
         .unwrap_err()
         .contains("resume_agent"));
@@ -225,15 +391,11 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         .unwrap_err()
         .contains("duplicate"));
     assert!(git(repo, &["branch", "--list", "tomcat/worker-*"]).is_empty());
-    let env_dir = repo.join(".agents");
-    std::fs::create_dir_all(&env_dir).unwrap();
-    let env_file = env_dir.join("worker.env");
-    std::fs::write(&env_file, "PORT=${TOMCAT_FIXTURE_UNSET:?missing-port}\n").unwrap();
-    let err = rt.workers.dispatch(rt, &task, "bad-env").await.unwrap_err();
-    assert!(err.contains("missing-port"), "{err}");
-    assert!(git(repo, &["branch", "--list", "tomcat/worker-*"]).is_empty());
-    std::fs::write(&env_file, "TEST_PORT=$((3000 + TOMCAT_WORKER_SLOT * 10))\n").unwrap();
-    let first = rt.workers.dispatch(rt, &task, "first-job").await.unwrap();
+    // A repository-provided script is not part of Worker startup.
+    let legacy = repo.join(".agents/worker.env");
+    std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    std::fs::write(legacy, "exit 17\n").unwrap();
+    let first = rt.workers.dispatch(rt, task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
     assert_eq!(first["name"], "Jerry");
     assert_eq!(first["planTodos"], json!(["t1"]));
@@ -385,6 +547,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
             req.messages.last().and_then(|m| m.text_content()) == Some("resume after cleanup")
         })
         .unwrap();
+    assert_worker_system_ticket(resumed, &first);
     let history: Vec<_> = resumed
         .messages
         .iter()

@@ -123,6 +123,7 @@ fn run_plan_build_returns_continue_for_existing_plan() {
     let plan_path = file_store::plan_path_for_id(plan_id).expect("plan path");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: plan_id.to_string(),
             goal: "ship the release".to_string(),
             state: PlanFileState::Planning,
@@ -207,6 +208,7 @@ fn run_plan_build_without_target_uses_runtime_default_source() {
     let plan_path = file_store::plan_path_for_id(plan_id).expect("plan path");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: plan_id.to_string(),
             goal: "ship the default release".to_string(),
             state: PlanFileState::Planning,

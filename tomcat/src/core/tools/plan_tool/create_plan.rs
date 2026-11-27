@@ -185,6 +185,7 @@ pub fn execute(
 
     let now = chrono::Local::now().to_rfc3339();
     let frontmatter = PlanFileFrontmatter {
+        build_mode: Default::default(),
         plan_id: plan_id.clone(),
         goal: args.goal.clone(),
         state: PlanFileState::Planning,
@@ -282,6 +283,7 @@ pub async fn execute_for_tool(
         let result = panel
             .ask_with_identity(
                 AskQuestionIdentity {
+                    auto_select: false,
                     session_id: runtime.current_session_id(),
                     tool_call_id: tool_call_id.map(str::to_owned),
                 },

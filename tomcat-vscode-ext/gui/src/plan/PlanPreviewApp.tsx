@@ -590,6 +590,8 @@ export function PlanPreviewApp({
           buildModel={state.buildModel}
           canBuild={state.canBuild}
           fileState={state.state}
+          buildMode={state.buildMode}
+          onSetMode={state.canSetBuildMode ? (buildMode => send(vscodeApi, { type: "setPlanBuildMode", data: { buildMode } })) : undefined}
           todos={state.todos}
           onBuild={() => send(vscodeApi, { type: "build" })}
           onSetBuildModel={(modelId) =>

@@ -45,7 +45,6 @@ pub mod safety;
 pub mod todo_runtime;
 pub mod verify;
 pub(crate) mod worker;
-mod worker_env;
 mod worker_resume;
 mod worker_scope;
 pub(crate) mod worker_workspace;
@@ -1619,6 +1618,33 @@ impl PlanRuntime {
         )))
     }
 
+    pub fn set_build_mode(
+        &self,
+        target: &str,
+        mode: file_store::BuildMode,
+    ) -> Result<(), PlanRuntimeError> {
+        let (path, expected_id) = self.resolve_build_target(target)?;
+        let id = file_store::update_plan_locked(&path, self.lock_timeout_ms, |plan| {
+            if plan.frontmatter.state != file_store::PlanFileState::Planning
+                || expected_id
+                    .as_ref()
+                    .is_some_and(|id| id != &plan.frontmatter.plan_id)
+            {
+                return Err(PlanRuntimeError::BuildBlocked(
+                    "Build mode can only be set on the requested planning file".into(),
+                ));
+            }
+            plan.frontmatter.build_mode = mode;
+            Ok(plan.frontmatter.plan_id.clone())
+        })
+        .map_err(|e| match e {
+            file_store::LockedPlanMutationError::Plan(e) => PlanRuntimeError::from_plan_io(e),
+            file_store::LockedPlanMutationError::Callback(e) => e,
+        })?;
+        self.write_transcript_custom(serde_json::json!({"event":crate::infra::wire::WIRE_PLAN_UPDATE,"plan_id":id,"path":crate::infra::platform::format_home_path(&path),"state":"planning","buildMode":mode}));
+        Ok(())
+    }
+
     /// `/plan build <plan_id/path>` 入口；执行 plan-runtime §5.1 的 5 件事 + 原子回滚。
     ///
     /// **闸门**（任一不通过 → `BuildBlocked`）：
@@ -1651,6 +1677,7 @@ impl PlanRuntime {
         let (path, requested_plan_id) = self.resolve_build_target(plan_id_or_path)?;
 
         struct BuildCommit {
+            has_workers: bool,
             plan_id: String,
             prev_disk_state: file_store::PlanFileState,
             warnings: Vec<String>,
@@ -1703,6 +1730,16 @@ impl PlanRuntime {
                     }
                 }
             }
+            if std::mem::take(&mut plan.frontmatter.build_mode) == file_store::BuildMode::Sequential
+            {
+                for todo in &mut plan.frontmatter.todos {
+                    todo.worker = None;
+                }
+                crate::core::tools::plan_tool::update_plan::rewrite_todos_board(
+                    &mut plan.body,
+                    &plan.frontmatter.todos,
+                );
+            }
             // 1, 2: frontmatter 改 session_key/session_id/state
             plan.frontmatter.session_key = Some(self.session_key.clone());
             plan.frontmatter.session_id = session_id.clone();
@@ -1711,6 +1748,7 @@ impl PlanRuntime {
             plan.frontmatter.code_review_handoff = false;
             plan.frontmatter.code_review_handoff_acknowledged = false;
             Ok(BuildCommit {
+                has_workers: plan.frontmatter.has_unfinished_workers(),
                 plan_id,
                 prev_disk_state,
                 warnings,
@@ -1800,6 +1838,7 @@ impl PlanRuntime {
         self.leave_plan_for_build()?;
 
         Ok(BuildPlanOutcome {
+            has_workers: build.has_workers,
             plan_id: plan_id.to_string(),
             plan_path: path,
             prev_disk_state,
@@ -1953,12 +1992,25 @@ impl PlanRuntime {
 /// `/plan build` 成功返回。
 #[derive(Debug, Clone)]
 pub struct BuildPlanOutcome {
+    pub has_workers: bool,
     pub plan_id: String,
     pub plan_path: PathBuf,
     /// 目标 PlanFile 的写前 state（planning / pending）；命令层据此打印不同提示。
     pub prev_disk_state: file_store::PlanFileState,
     /// 非致命警告（如 pending 续跑 session_key 不一致）。
     pub warnings: Vec<String>,
+}
+
+impl BuildPlanOutcome {
+    pub const WORKER_HINT: &'static str = "Todos with a worker field go to Workers; first call load_skill(\"dispatch-workers\") alone.";
+    pub fn entry_line(&self) -> String {
+        let mut line = format!("start building {}", self.plan_path.display());
+        if self.has_workers {
+            line.push('\n');
+            line.push_str(Self::WORKER_HINT);
+        }
+        line
+    }
 }
 
 /// plan reviewer 子 Agent 派发器 trait。

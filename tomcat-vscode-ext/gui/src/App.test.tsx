@@ -2541,7 +2541,7 @@ describe("Tomcat webview App", () => {
         ([message]) =>
           message.type === "setPlanMode" &&
           message.data?.action === "build" &&
-          message.data?.planId === "plan-1",
+          message.data?.planId === "/workspace/login-refactor.plan.md",
       ),
     ).toBe(true);
   });

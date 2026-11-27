@@ -63,6 +63,51 @@ async fn recommended_policy_uses_option_ids_without_panel_in_both_modes() {
     }
 }
 
+#[tokio::test]
+async fn ask_question_timeout_is_only_offered_during_execution_and_records_answer_source() {
+    use crate::core::plan_runtime::panels::{AskQuestionIdentity, AskQuestionPanel, Question};
+    struct Host(bool);
+    #[async_trait::async_trait]
+    impl AskQuestionPanel for Host {
+        async fn ask(&self, _: Vec<Question>, _: AskQuestionTermination) -> AskQuestionResult {
+            unreachable!()
+        }
+        async fn ask_with_identity(
+            &self,
+            identity: AskQuestionIdentity,
+            _: Vec<Question>,
+            _: AskQuestionTermination,
+        ) -> AskQuestionResult {
+            assert_eq!(identity.auto_select, self.0);
+            let mut result = AskQuestionResult::answered(vec![Answer {
+                question_id: "q1".into(),
+                option_ids: vec!["a".into()],
+                picked_recommended: true,
+                skipped: false,
+                custom_text: None,
+            }]);
+            result.auto_selected = self.0;
+            result
+        }
+    }
+    for (planning, executing) in [(false, false), (true, false), (false, true)] {
+        let rt = PlanRuntime::new("session");
+        if planning {
+            rt.enter_plan().unwrap();
+        }
+        if executing {
+            rt.seed_active_plan_for_test("active".into(), PlanFileState::Executing);
+        }
+        let result = ask_question::execute(&rt, &Host(executing), &good_args(), Default::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            result["answer_source"].as_str(),
+            executing.then_some("timeout_recommended")
+        );
+    }
+}
+
 fn rt_planning() -> std::sync::Arc<PlanRuntime> {
     let rt = PlanRuntime::new("s1");
     rt.enter_plan().unwrap();
@@ -86,6 +131,7 @@ fn good_args() -> serde_json::Value {
 async fn ask_question_visible_in_chat() {
     let rt = PlanRuntime::new("s1");
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         outcome: crate::core::plan_runtime::AskQuestionOutcome::Answered,
         answers: vec![Answer {
             question_id: "q1".into(),
@@ -113,6 +159,7 @@ async fn ask_question_emits_transcript_event_on_answer() {
         }));
     }
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         outcome: crate::core::plan_runtime::AskQuestionOutcome::Answered,
         answers: vec![Answer {
             question_id: "q1".into(),
@@ -158,6 +205,7 @@ async fn ask_question_emits_transcript_event_on_cancelled() {
         }));
     }
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         outcome: crate::core::plan_runtime::AskQuestionOutcome::CancelledUnknown,
         answers: vec![],
     }]);
@@ -342,6 +390,7 @@ async fn ask_question_blocks_until_answered() {
     let _g = env_mutex().lock();
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec!["a".into()],
@@ -364,6 +413,7 @@ async fn ask_question_blocks_until_answered() {
 async fn ask_question_handles_user_abort_returns_cancelled_not_err() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![],
         outcome: crate::core::plan_runtime::AskQuestionOutcome::CancelledUnknown,
     }]);
@@ -379,6 +429,7 @@ async fn ask_question_first_ctrl_c_returns_interrupted_via_signal() {
     let _g = env_mutex().lock();
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![],
         outcome: crate::core::plan_runtime::AskQuestionOutcome::Answered,
     }])
@@ -402,6 +453,7 @@ async fn custom_answer_limit_counts_unicode_characters_not_bytes() {
         for (count, allowed) in [(500, true), (501, false)] {
             let text = glyph.repeat(count);
             let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+                auto_selected: false,
                 outcome: crate::core::plan_runtime::AskQuestionOutcome::Answered,
                 answers: vec![Answer {
                     question_id: "q1".into(),
@@ -431,6 +483,7 @@ async fn custom_answer_limit_counts_unicode_characters_not_bytes() {
 async fn ask_question_custom_text_required_when_custom_selected() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec!["__custom__".into()],
@@ -450,6 +503,7 @@ async fn ask_question_custom_text_required_when_custom_selected() {
 async fn ask_question_custom_text_forbidden_otherwise() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec!["a".into()],
@@ -469,6 +523,7 @@ async fn ask_question_custom_text_forbidden_otherwise() {
 async fn ask_question_result_carries_picked_recommended_flag() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec!["b".into()],
@@ -489,6 +544,7 @@ async fn ask_question_result_carries_picked_recommended_flag() {
 async fn ask_question_ui_appends_custom_slot_via_panel_round_trip() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec!["__custom__".into()],
@@ -509,6 +565,7 @@ async fn ask_question_ui_appends_custom_slot_via_panel_round_trip() {
 async fn ask_question_result_carries_skipped_flag_for_skipped_question() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec![],
@@ -530,6 +587,7 @@ async fn ask_question_result_carries_skipped_flag_for_skipped_question() {
 async fn ask_question_skipped_answer_rejects_option_ids() {
     let rt = rt_planning();
     let panel = MockAskQuestionPanel::new(vec![AskQuestionResult {
+        auto_selected: false,
         answers: vec![Answer {
             question_id: "q1".into(),
             option_ids: vec!["a".into()],

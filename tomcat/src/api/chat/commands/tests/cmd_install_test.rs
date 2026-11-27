@@ -153,6 +153,7 @@ async fn run_install_refreshes_current_session_inventory() {
 
     let panel: Arc<dyn AskQuestionPanel> =
         Arc::new(MockAskQuestionPanel::new(vec![AskQuestionResult {
+            auto_selected: false,
             answers: vec![Answer {
                 question_id: "install-target".to_string(),
                 option_ids: vec!["scope".to_string()],
@@ -226,6 +227,7 @@ async fn run_install_cancelled_has_no_side_effects() {
 
     let panel: Arc<dyn AskQuestionPanel> =
         Arc::new(MockAskQuestionPanel::new(vec![AskQuestionResult {
+            auto_selected: false,
             answers: vec![],
             outcome: crate::core::plan_runtime::AskQuestionOutcome::Skipped,
         }]));

@@ -11,6 +11,7 @@ async fn run_ended_while_executing_hands_back_visibly() {
     let path = directory.path().join("plan.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: "run-exit".into(),
             goal: "finish remaining work".into(),
             state: PlanFileState::Executing,

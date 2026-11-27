@@ -81,6 +81,8 @@ impl AskQuestionOutcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AskQuestionResult {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_selected: bool,
     pub answers: Vec<Answer>,
     pub outcome: AskQuestionOutcome,
 }
@@ -88,7 +90,8 @@ pub struct AskQuestionResult {
 impl AskQuestionResult {
     /// Accept only one explicit, non-custom answer to the requested runtime-owned question.
     pub fn is_single_choice(&self, question_id: &str, option_id: &str) -> bool {
-        self.outcome == AskQuestionOutcome::Answered
+        !self.auto_selected
+            && self.outcome == AskQuestionOutcome::Answered
             && self.answers.len() == 1
             && self.answers[0].question_id == question_id
             && !self.answers[0].skipped
@@ -98,6 +101,7 @@ impl AskQuestionResult {
 
     pub fn answered(answers: Vec<Answer>) -> Self {
         Self {
+            auto_selected: false,
             answers,
             outcome: AskQuestionOutcome::Answered,
         }
@@ -106,6 +110,7 @@ impl AskQuestionResult {
     pub fn terminal(outcome: AskQuestionOutcome) -> Self {
         debug_assert!(!matches!(outcome, AskQuestionOutcome::Answered));
         Self {
+            auto_selected: false,
             answers: Vec::new(),
             outcome,
         }
@@ -119,6 +124,8 @@ impl AskQuestionResult {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AskQuestionIdentity {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub auto_select: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

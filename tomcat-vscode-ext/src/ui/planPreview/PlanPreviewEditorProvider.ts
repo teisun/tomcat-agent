@@ -316,8 +316,7 @@ export class PlanPreviewEditorProvider
     if (!entry) {
       return;
     }
-    const { planId } = parsePlanDocument(entry.getText());
-    await this.deps.buildPlan(planId);
+    await this.deps.buildPlan(entry.canonicalPath);
   }
 
   /**
@@ -577,6 +576,7 @@ export class PlanPreviewEditorProvider
       bodyMarkdown: parsed.bodyMarkdown,
       buildModel: "",
       canBuild: false,
+      buildMode: parsed.buildMode,
       overview: parsed.overview,
       path: planPath,
       planId: parsed.planId,
@@ -620,10 +620,8 @@ export class PlanPreviewEditorProvider
       // Optional enrichment must not hide the plan when serve is unavailable.
     }
     const state = ui.stateHint ?? parsed.state;
-    const canBuild = deriveCanBuild(
-      state,
-      await this.hasSetPlanModeCapability(),
-    );
+    const init = await this.deps.ensureInitialized().catch(() => null);
+    const canBuild = deriveCanBuild(state, !!init && hasServeCapability(init, SERVE_CAPABILITY_SET_PLAN_MODE));
     return {
       availableModels,
       availableModelDetails: modelCatalog.modelDetails,
@@ -631,6 +629,8 @@ export class PlanPreviewEditorProvider
       bodyMarkdown: parsed.bodyMarkdown,
       buildModel,
       canBuild,
+      canSetBuildMode: !!init && hasServeCapability(init, "set_plan_build_mode"),
+      buildMode: parsed.buildMode,
       overview: parsed.overview,
       path: planPath,
       planId: parsed.planId,
@@ -760,9 +760,18 @@ export class PlanPreviewEditorProvider
         await postState();
         return;
       }
+      case "setPlanBuildMode": {
+        const session = await this.deps.ensureSession?.();
+        if (!session) return;
+        try {
+          const response = await this.deps.messenger.sendSetPlanBuildMode(session, doc.path, intent.data.buildMode);
+          if (!response.success) throw new Error(response.error ?? t("host.planModeFailed"));
+        } catch (error) { await vscode.window.showErrorMessage(error instanceof Error ? error.message : t("host.planModeFailed")); }
+        await postState();
+        return;
+      }
       case "build": {
-        const { planId } = parsePlanDocument(doc.getText());
-        await this.deps.buildPlan(planId);
+        await this.deps.buildPlan(doc.path);
         return;
       }
       case "addSelectionToChat": {
@@ -774,15 +783,6 @@ export class PlanPreviewEditorProvider
         await this.deps.addSelectionToChat(doc.path, text, lineRange);
         return;
       }
-    }
-  }
-
-  private async hasSetPlanModeCapability(): Promise<boolean> {
-    try {
-      const init = await this.deps.ensureInitialized();
-      return hasServeCapability(init, SERVE_CAPABILITY_SET_PLAN_MODE);
-    } catch {
-      return false;
     }
   }
 

@@ -26,6 +26,7 @@ fn write_files_plan_fixture(path: &std::path::Path, plan_id: &str, timeout: u64)
         path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
+                build_mode: Default::default(),
                 plan_id: plan_id.into(),
                 goal: "files accumulate".into(),
                 state: PlanFileState::Planning,

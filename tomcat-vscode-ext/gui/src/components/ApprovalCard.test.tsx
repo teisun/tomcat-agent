@@ -77,6 +77,17 @@ function ControlledApprovalCard({
 }
 
 describe("ApprovalCard", () => {
+  it("displays the host deadline and cancels without selecting an answer", () => {
+    const cancel = vi.fn(), answer = vi.fn();
+    const props = {item:buildItem([buildQuestion("q", "Pick one")]), onAnswer:answer, onDraftChange:vi.fn(), onCancelAutoSelect:cancel};
+    const {rerender} = render(<ApprovalCard {...props} autoSelectDueAt={Date.now()+300000}/>);
+    expect(screen.getByText(/Selecting recommended options in 05:00/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name:"Cancel automatic selection"}));
+    expect(cancel).toHaveBeenCalledOnce(); expect(answer).not.toHaveBeenCalled();
+    rerender(<ApprovalCard {...props}/>);
+    expect(screen.queryByText(/Selecting recommended/)).toBeNull();
+    expect(screen.getByRole("button", {name:"Continue"})).toBeTruthy();
+  });
   it.each(["en", "zh-CN"] as const)("keeps fixed-choice questions free of custom controls and submits explicit consent (%s)", (locale) => {
     const answer = vi.fn();
     const question = { ...buildQuestion("review", "Review this plan?"), allowCustom: false };

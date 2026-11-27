@@ -90,7 +90,7 @@ impl DefaultPrimitiveExecutor {
                         }
                         ConfirmDecision::AllowOnce => {
                             // 落 SessionGrants：AllowOnce 授权当前目标路径本身。
-                            gate.grant_session(normalized.clone(), GrantTrigger::UserConfirm);
+                            gate.grant_confirmed_path(op, normalized.clone());
                             // 重新 check：现在应该 Allow。
                             continue;
                         }

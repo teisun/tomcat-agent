@@ -14,11 +14,17 @@ use std::{
     sync::Arc,
 };
 
+#[derive(Default)]
+pub(super) struct LocalGrants {
+    read: SessionGrants,
+    bash: SessionGrants,
+}
+
 pub(super) struct WorkerGate {
     pub parent: Arc<dyn PermissionGate>,
     pub root: PathBuf,
     pub source: PathBuf,
-    pub read_grants: SessionGrants,
+    pub local_grants: LocalGrants,
 }
 impl PermissionGate for WorkerGate {
     fn check(&self, op: PrimitiveOperation, raw: &str) -> Result<PermissionDecision, AppError> {
@@ -30,24 +36,24 @@ impl PermissionGate for WorkerGate {
             return Ok(deny());
         }
         let target = gate::canonicalize_with_existing_ancestor(path);
+        if op != PrimitiveOperation::Read && path.ancestors().any(|p| p.is_symlink() && !p.exists())
+        {
+            return Ok(deny());
+        }
         let Ok(relative) = target.strip_prefix(&self.root) else {
-            return if op == PrimitiveOperation::Read {
-                match self.parent.check(op, raw)? {
-                    PermissionDecision::NeedConfirm { .. }
-                        if self.read_grants.contains(&target) =>
-                    {
-                        Ok(PermissionDecision::Allow {
-                            grant: GrantTrace::new(
-                                GrantType::SessionScope,
-                                GrantTrigger::UserConfirm,
-                            ),
-                            scope: PermissionScope::Read,
-                        })
-                    }
-                    decision => Ok(decision),
+            let (grants, scope) = match op {
+                PrimitiveOperation::Read => (&self.local_grants.read, PermissionScope::Read),
+                PrimitiveOperation::Bash => (&self.local_grants.bash, PermissionScope::Bash),
+                _ => return Ok(deny()),
+            };
+            return match self.parent.check(op, raw)? {
+                PermissionDecision::NeedConfirm { .. } if grants.contains(&target) => {
+                    Ok(PermissionDecision::Allow {
+                        grant: GrantTrace::new(GrantType::SessionScope, GrantTrigger::UserConfirm),
+                        scope,
+                    })
                 }
-            } else {
-                Ok(deny())
+                decision => Ok(decision),
             };
         };
         if op != PrimitiveOperation::Read
@@ -57,12 +63,7 @@ impl PermissionGate for WorkerGate {
         {
             return Ok(deny());
         }
-        // Do not follow a dangling symlink, or reinterpret a checkout-relative path as a way
-        // around a deny/readonly rule that applies at its original source location.
-        if op != PrimitiveOperation::Read && path.ancestors().any(|p| p.is_symlink() && !p.exists())
-        {
-            return Ok(deny());
-        }
+        // Preserve deny/readonly rules at the original checkout location too.
         let decision = self.parent.check(op, raw)?;
         if matches!(decision, PermissionDecision::Deny { .. }) {
             return Ok(decision);
@@ -103,9 +104,16 @@ impl PermissionGate for WorkerGate {
         self.parent.effective_path_rules()
     }
     fn grant_session(&self, path: PathBuf, trigger: GrantTrigger) {
-        // The executor rechecks after AllowOnce. Satisfy that read locally;
-        // the parent's SessionGrants would also authorize write/edit/bash.
-        self.read_grants.add(path, trigger)
+        self.local_grants.read.add(path, trigger)
+    }
+    fn grant_confirmed_path(&self, op: PrimitiveOperation, path: PathBuf) {
+        // The retry is local to this Worker and operation; a Read is not Bash consent.
+        match op {
+            PrimitiveOperation::Read => &self.local_grants.read,
+            PrimitiveOperation::Bash => &self.local_grants.bash,
+            _ => return,
+        }
+        .add(path, GrantTrigger::UserConfirm)
     }
     fn grant_path_rule(&self, _rule: PathRule) {
         // Worker tools cannot change the parent's permission policy.

@@ -581,6 +581,7 @@ async fn failed_run_does_not_double_report_a_stalled_plan() {
         &path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
+                build_mode: Default::default(),
                 plan_id: "failed-run".into(),
                 goal: "prove fatal errors do not park plans".into(),
                 state: PlanFileState::Executing,

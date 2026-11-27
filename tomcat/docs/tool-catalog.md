@@ -953,7 +953,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `bash background task output tail log`
 
-Read incremental output from a background `bash` task (started with run_in_background=true). Returns a UTF-8 lossy chunk from `since` plus `finished` and `exit_code`; pass the previous response's `next_offset` as the next `since` to tail across turns (first call may omit `since`). `block=false` (default) returns immediately; `block=true` waits until the task finishes or `wait_ms` elapses (default 5000; block=true clamps to 5000-600000ms; block=false ignores wait_ms). For builds and tests, prefer `block=true` with `wait_ms` at least 300000, up to 600000, unless another task truly needs the result sooner. Mid-stream output does not interrupt the wait. Blocking waits add a `wakeReason` of `finished` | `wait_window_elapsed`; a `wait_window_elapsed` wakeReason is NOT a failure, so inspect `content` first (`content=""` means no new output arrived during that slice) and wait again only if you still need to. Do not busy-poll. See the background bash tasks section in the system prompt for the full workflow.
+Read incremental output from a background `bash` task (started with run_in_background=true). Returns a UTF-8 lossy chunk from `since` plus `finished` and `exit_code`; pass the previous response's `next_offset` as the next `since` to tail across turns (first call may omit `since`). `block=false` (default) returns immediately; `block=true` waits for completion, a queued message or `wait_ms` expiry (default 5000; block=true clamps to 5000-600000ms; block=false ignores wait_ms). For builds and tests, prefer `block=true` with `wait_ms` at least 300000, up to 600000, unless another task truly needs the result sooner. Mid-stream output does not interrupt the wait. Blocking waits add a `wakeReason` of `finished` | `message_arrived` | `wait_window_elapsed`; a `wait_window_elapsed` wakeReason is NOT a failure, so inspect `content` first (`content=""` means no new output arrived during that slice) and wait again only if you still need to. Do not busy-poll. See the background bash tasks section in the system prompt for the full workflow.
 
 Parameters:
 
@@ -972,7 +972,7 @@ Parameters:
     },
     "block": {
       "type": "boolean",
-      "description": "If true, wait until the task finishes or `wait_ms` elapses, and return wakeReason `finished` or `wait_window_elapsed`. Mid-stream output does not interrupt the wait. Default false."
+      "description": "If true, wait for `finished`, `message_arrived`, or `wait_window_elapsed` and return it as wakeReason. Mid-stream output does not interrupt the wait. Default false."
     },
     "wait_ms": {
       "type": "integer",
@@ -1024,7 +1024,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `bash background task list status enumerate`
 
-List every background `bash` task in the current session with its status (`Running`, `Stopped`, or `Finished{exit_code}`), originating command, started_at timestamp, and log path. Use it to discover task ids to follow up on.
+Return {tasks, omittedFinished}: all active shell tasks and the 10 most recently ended, with status, command (up to 200 characters for ended tasks), start time and log path.
 
 Parameters:
 

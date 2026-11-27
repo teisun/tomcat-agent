@@ -1,17 +1,16 @@
 //! Git owns the work; the child transcript owns its identity. Never force-remove a checkout.
-use crate::infra::platform::{canonicalize, EnvironmentSnapshot};
+use crate::infra::platform::canonicalize;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
     ffi::OsStr,
     fs, io,
     path::{Path, PathBuf},
     process::Command,
 };
 
-/// File locks also cover two standalone CLI processes using the same machine/ports.
+/// File locks bound concurrency across standalone processes sharing this storage root.
 /// The file is intentionally not unlinked: close releases the lease even on process exit.
 pub(crate) struct WorkerSlot {
     pub number: u8,
@@ -288,24 +287,6 @@ impl WorkerWorkspace {
             }
         }
         facts
-    }
-    pub(super) fn slot_environment(
-        &self,
-        slot: &WorkerSlot,
-        parent: &EnvironmentSnapshot,
-    ) -> Result<EnvironmentSnapshot, String> {
-        parent
-            .overlay(BTreeMap::from([
-                ("TOMCAT_WORKER_SLOT".into(), slot.number.to_string()),
-                (
-                    "TOMCAT_WORKTREE".into(),
-                    self.worktree_path
-                        .to_str()
-                        .ok_or("non-UTF-8 worktree path")?
-                        .to_owned(),
-                ),
-            ]))
-            .map_err(|e| e.to_string())
     }
 }
 

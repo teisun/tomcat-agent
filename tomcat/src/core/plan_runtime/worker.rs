@@ -413,7 +413,6 @@ impl Workers {
                             Arc::new(EnvironmentSnapshot::capture().map_err(|e| e.to_string())?)
                         }
                     };
-                    let env = w.slot_environment(&s, &base)?;
                     slot = Some(s);
                     if token.is_cancelled() {
                         return Err("Worker stopped during setup".into());
@@ -432,15 +431,12 @@ impl Workers {
                         parent: deps.gate.clone(),
                         root: cwd.clone(),
                         source: w.repo.clone(),
-                        read_grants: Default::default(),
+                        local_grants: Default::default(),
                     });
                     let confirm = Arc::new(WorkerConfirmation {
                         parent: deps.confirmation.clone(),
                         source: format!("{name} · {description}"),
                     });
-                    let env =
-                        super::worker_env::load(&deps, &w.repo, &cwd, &confirm.source, env, &token)
-                            .await?;
                     let shell = build_bash_task_registry(
                         &deps.bash_config,
                         PathBuf::from(&deps.agent_trail_dir)
@@ -452,7 +448,7 @@ impl Workers {
                         deps.bash_ast.clone(),
                         Some(cwd.clone()),
                     );
-                    shell.set_environment(Some(Arc::new(env)));
+                    shell.set_environment(Some(base));
                     deps.primitive = deps
                         .primitive
                         .scoped_worker(cwd, gate, confirm, shell.clone())

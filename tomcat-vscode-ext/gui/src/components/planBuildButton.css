@@ -1,0 +1,4 @@
+.tc-plan-build-split { display: inline-flex; align-items: stretch; }
+.tc-plan-build-split__mode { position: relative; display: grid; place-items: center; min-width: 1.6em; background: var(--vscode-button-background); color: var(--vscode-button-foreground); border-radius: 0 3px 3px 0; }
+.tc-plan-build-split__mode:focus-within { outline: 1px solid var(--vscode-focusBorder); }
+.tc-plan-build-split__mode select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

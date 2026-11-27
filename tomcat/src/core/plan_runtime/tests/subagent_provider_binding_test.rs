@@ -96,6 +96,7 @@ fn write_planning_plan(plan_id: &str, body: &str) -> PathBuf {
         &path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
+                build_mode: Default::default(),
                 plan_id: plan_id.to_string(),
                 goal: "goal".into(),
                 state: PlanFileState::Planning,

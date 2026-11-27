@@ -14,6 +14,7 @@ export interface PlanTodo {
   status: PlanTodoStatus;
 }
 
+export type PlanBuildMode = "parallel" | "sequential";
 export type PlanFileState = "completed" | "executing" | "pending" | "planning";
 
 /**
@@ -44,6 +45,8 @@ export interface PlanPreviewModelInfo {
 }
 
 export interface PlanPreviewStateSnapshot {
+  buildMode?: PlanBuildMode;
+  canSetBuildMode?: boolean;
   locale?: import("./i18n").Locale;
   availableModels: string[];
   availableModelDetails: Record<string, PlanPreviewModelInfo>;
@@ -178,6 +181,7 @@ export interface PlanPreviewDomSnapshotReply {
 }
 
 export type PlanPreviewIntent =
+  | { messageId: string; type: "setPlanBuildMode"; data: { buildMode: PlanBuildMode } }
   | {
       messageId: string;
       type: "plan.ready";
@@ -274,6 +278,8 @@ export function isPlanPreviewIntent(value: unknown): value is PlanPreviewIntent 
         Array.isArray(value.data.paths) &&
         value.data.paths.every((path) => typeof path === "string")
       );
+    case "setPlanBuildMode":
+      return isRecord(value.data) && (value.data.buildMode === "sequential" || value.data.buildMode === "parallel");
     case "setBuildModel":
       return isRecord(value.data) && typeof value.data.modelId === "string";
     case "setSpeed":

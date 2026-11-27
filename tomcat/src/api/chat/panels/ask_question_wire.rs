@@ -43,6 +43,8 @@ impl Drop for ResponseListenerGuard {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AskQuestionWireRequest {
+    #[serde(default)]
+    pub auto_select: bool,
     #[serde(alias = "request_id")]
     pub request_id: String,
     #[serde(alias = "response_event")]
@@ -175,6 +177,8 @@ impl From<WireAnswer> for Answer {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireAskQuestionResult {
+    #[serde(default, alias = "auto_selected", skip_serializing_if = "is_false")]
+    auto_selected: bool,
     answers: Vec<WireAnswer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     outcome: Option<AskQuestionOutcome>,
@@ -186,6 +190,7 @@ impl From<AskQuestionResult> for WireAskQuestionResult {
     fn from(value: AskQuestionResult) -> Self {
         let cancelled = value.legacy_cancelled();
         Self {
+            auto_selected: value.auto_selected,
             answers: value.answers.into_iter().map(Into::into).collect(),
             outcome: Some(value.outcome),
             cancelled: Some(cancelled),
@@ -203,6 +208,7 @@ impl From<WireAskQuestionResult> for AskQuestionResult {
             }
         });
         Self {
+            auto_selected: value.auto_selected,
             answers: value.answers.into_iter().map(Into::into).collect(),
             outcome,
         }
@@ -369,6 +375,7 @@ impl AskQuestionPanel for EventBusAskQuestionPanel {
         };
 
         let request = AskQuestionWireRequest {
+            auto_select: identity.auto_select,
             request_id,
             response_event: response_event.clone(),
             session_id: identity.session_id,

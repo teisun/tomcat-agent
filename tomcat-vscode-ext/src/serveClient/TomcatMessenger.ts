@@ -629,6 +629,10 @@ export class TomcatMessenger {
     );
   }
 
+  sendSetPlanBuildMode(sessionId: string, planId: string, buildMode: import("../shared/planPreviewProtocol").PlanBuildMode): Promise<ResponseFrame> {
+    return this.request({ type: "set_plan_build_mode", sessionId, planId, buildMode }, this.timeoutMs());
+  }
+
   sendSetPlanMode(
     command: SetPlanModeRequest,
     timeoutMs = this.timeoutMs(),

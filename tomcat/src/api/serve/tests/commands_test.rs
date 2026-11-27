@@ -6966,6 +6966,7 @@ async fn serve_set_plan_mode_exit_returns_plan_mode_to_chat_without_changing_pla
     let plan_path = temp.path().join("exit-pending.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: "plan-exit".into(),
             goal: "leave plan mode safely".into(),
             state: PlanFileState::Pending,
@@ -7062,6 +7063,7 @@ async fn serve_build_persists_kickoff_message_before_responding() {
     let plan_path = temp.path().join("build-persist.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: "build-persist".into(),
             goal: "persist the build kickoff".into(),
             state: PlanFileState::Planning,
@@ -7244,6 +7246,7 @@ async fn serve_get_state_ignores_persisted_context_ratio() {
     let plan_path = temp.path().join("active.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: "plan-1".into(),
             goal: "Restore active plan".into(),
             state: PlanFileState::Planning,

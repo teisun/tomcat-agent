@@ -1404,7 +1404,8 @@ async fn tool_exec_bash_background_full_lifecycle() {
         execute_tool(&primitive, &None, &registry_opt, None, &list_tc).await;
     assert!(!list_err, "task_list 必须成功：{}", list_msg);
     let infos: serde_json::Value = serde_json::from_str(&list_msg).expect("list 应为合法 JSON");
-    let arr = infos.as_array().expect("list 是数组");
+    assert_eq!(infos["omittedFinished"], 0);
+    let arr = infos["tasks"].as_array().expect("tasks 是数组");
     assert_eq!(arr.len(), 1);
     assert_eq!(arr[0]["taskId"], serde_json::Value::String(task_id));
     assert_eq!(

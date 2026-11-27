@@ -264,6 +264,7 @@ pub fn write_plan_file_at(
     disk_state: PlanFileState,
 ) -> std::path::PathBuf {
     let fm = PlanFileFrontmatter {
+        build_mode: Default::default(),
         plan_id: plan_id.into(),
         goal: "P6 build target".into(),
         state: disk_state,

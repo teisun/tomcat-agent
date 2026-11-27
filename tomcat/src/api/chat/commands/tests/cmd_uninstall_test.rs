@@ -187,10 +187,12 @@ async fn cmd_uninstall_terminal_chooser_selects_agent_and_cancel_preserves_packa
     skill(source.path(), "agent-hello", "greeting");
     let panel: Arc<dyn AskQuestionPanel> = Arc::new(MockAskQuestionPanel::new(vec![
         AskQuestionResult {
+            auto_selected: false,
             answers: vec![],
             outcome: AskQuestionOutcome::Skipped,
         },
         AskQuestionResult {
+            auto_selected: false,
             answers: vec![Answer {
                 question_id: "uninstall-target".into(),
                 option_ids: vec!["agent".into()],

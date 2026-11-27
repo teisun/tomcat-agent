@@ -504,6 +504,10 @@ pub(super) async fn run_tool_calls_with_usage(
                         Some(&agent.emitter),
                         agent.completion_routes.as_ref(),
                         agent.file_baselines.as_ref(),
+                        Some(tool_exec::MessageQueues {
+                            follow_up: &agent.follow_up_queue,
+                            steering: &agent.steering_queue,
+                        }),
                     );
                     if must_settle_on_cancel(tc.name.as_str()) {
                         // These native tools observe cancellation themselves and settle their
@@ -550,6 +554,10 @@ pub(super) async fn run_tool_calls_with_usage(
                 Some(&agent.emitter),
                 agent.completion_routes.as_ref(),
                 agent.file_baselines.as_ref(),
+                Some(tool_exec::MessageQueues {
+                    follow_up: &agent.follow_up_queue,
+                    steering: &agent.steering_queue,
+                }),
             );
             if must_settle_on_cancel(tc.name.as_str()) {
                 exec.await

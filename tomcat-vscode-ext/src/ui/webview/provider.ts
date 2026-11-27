@@ -79,6 +79,7 @@ import { parsePlanDocument } from "../planPreview/planDocument";
 import { ContextSearchService } from "./contextSearch";
 import { HostDraftCoordinator } from "./hostDraftCoordinator";
 import { MessageQueue, type QueueContent } from "./messageQueue";
+import { scheduleQuestionAnswer } from "./questionAutoSelect";
 import { ErrorRecoveryWaits, takesOverErrorRecovery, type ErrorRecoveryClock } from "./errorRecovery";
 import { buildFileReference } from "./contextReferences";
 import { TomcatSessionPool } from "./sessionPool";
@@ -110,6 +111,7 @@ const HISTORY_ATTACHMENT_MODE = "reference" as const;
 const ATTACHMENT_ROOT_MEMENTO_KEY = "tomcat.attachmentRoot";
 
 type PendingQuestion = {
+  autoSelect?: ReturnType<typeof scheduleQuestionAnswer>;
   promise?: Promise<AskQuestionWireResponse>;
   request: AskQuestionWireRequest;
   resolve(response: AskQuestionWireResponse): void;
@@ -432,6 +434,7 @@ function shouldForceServeEventFlush(event: ServeEvent): boolean {
 }
 
 type PlanMetadataCacheEntry = {
+  buildMode?: WebviewPlanFileCard["buildMode"];
   mtimeMs: number;
   overview?: string;
   title?: string;
@@ -452,9 +455,10 @@ function expandHomePath(filePath: string): string {
 
 export function parsePlanFrontmatter(
   text: string,
-): Pick<WebviewPlanFileCard, "overview" | "title"> {
+): Pick<WebviewPlanFileCard, "overview" | "title" | "buildMode"> {
   const parsed = parsePlanDocument(text);
-  const metadata: Pick<WebviewPlanFileCard, "overview" | "title"> = {};
+  const metadata: Pick<WebviewPlanFileCard, "overview" | "title" | "buildMode"> = {};
+  if (parsed.buildMode) metadata.buildMode = parsed.buildMode;
   if (parsed.title) {
     metadata.title = parsed.title;
   }
@@ -467,7 +471,7 @@ export function parsePlanFrontmatter(
 export async function readPlanMetadata(
   filePath: string,
   cache: Map<string, PlanMetadataCacheEntry>,
-): Promise<Pick<WebviewPlanFileCard, "overview" | "title">> {
+): Promise<Pick<WebviewPlanFileCard, "overview" | "title" | "buildMode">> {
   const resolvedPath = expandHomePath(filePath);
   try {
     const stat = await fs.promises.stat(resolvedPath);
@@ -1129,10 +1133,18 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       this.stateStore.resolveApproval(request.requestId, observing ? undefined : response.result);
       return response;
     }).finally(() => {
+      pending.autoSelect?.cancel();
       if (this.pendingQuestions.get(key) === pending) this.pendingQuestions.delete(key);
       void this.postState();
     });
     pending.promise = responsePromise;
+    if (this.peekState().sessionViews[ownerSessionId]?.access !== "observe") {
+      pending.autoSelect = scheduleQuestionAnswer(request, result => {
+        if (pending.settled || this.pendingQuestions.get(key) !== pending || signal?.aborted || this.disposed) return;
+        pending.settled = true;
+        pending.resolve({requestId: request.requestId, result});
+      }, this.deps.errorRecoveryClock);
+    }
     const abort = () => this.finalizePendingQuestion(pending, "host_disconnected");
     signal?.addEventListener("abort", abort, { once: true });
 
@@ -1204,6 +1216,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       activeSessionId: snapshot.activeSessionId && this.draftCoordinator.isRetired(snapshot.activeSessionId) ? null : snapshot.activeSessionId,
       sessionViews: Object.fromEntries(Object.entries(snapshot.sessionViews).filter(([id]) => !this.draftCoordinator.isRetired(id))),
       sessions: sessions.map(session => ({ ...(this.sessionPins ? this.sessionPins.project(session) : session), deleting: this.pendingDeletions.has(session.sessionId) })),
+      planBuildModeSupported: !!this.initialized && hasServeCapability(this.initialized, "set_plan_build_mode"),
       pinSupported: !!this.sessionPins,
       deleteSupported: !!this.initialized && hasServeCapability(this.initialized, "delete_session"),
       sessionActionFeedback: this.sessionFeedback,
@@ -1220,7 +1233,10 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     sessionId: string,
     session: WebviewStateSnapshot["sessionViews"][string],
   ): WebviewStateSnapshot["sessionViews"][string] {
-    session = { ...session, errorRecovery: this.errorRecovery.projection(sessionId), deleting: this.pendingDeletions.has(sessionId), commandPending: session.commandPending === true || this.pendingDeletions.has(sessionId) };
+    const questionDeadlines = Object.fromEntries([...this.pendingQuestions.values()]
+      .filter(q => q.sessionId === sessionId && !q.settled && q.autoSelect)
+      .map(q => [q.request.requestId, q.autoSelect!.dueAt]));
+    session = { ...session, questionDeadlines, errorRecovery: this.errorRecovery.projection(sessionId), deleting: this.pendingDeletions.has(sessionId), commandPending: session.commandPending === true || this.pendingDeletions.has(sessionId) };
     if (this.messageQueueEnabled) {
       const queue = this.messageQueue.view(sessionId);
       session = { ...session, busy: session.busy || this.messageQueue.isRunning(sessionId),
@@ -2246,6 +2262,16 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         );
         return;
       }
+      case "cancelQuestionAutoSelect": {
+        const {sessionId, requestId} = intent.data;
+        const pending = this.pendingQuestions.get(`${sessionId}\0${requestId}`);
+        if (pending?.autoSelect && !pending.settled) {
+          pending.autoSelect.cancel();
+          pending.autoSelect = undefined;
+          await this.postSessionView(sessionId);
+        }
+        return;
+      }
       case "cancelErrorRecovery":
         this.errorRecovery.cancel(intent.data.sessionId, intent.data);
         await this.postSessionView(intent.data.sessionId);
@@ -2787,6 +2813,20 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           .getConfiguration(TOMCAT_CONFIG_SECTION)
           .update("plan.buildModel", intent.data.modelId, vscode.ConfigurationTarget.Global);
         this.stateStore.setBuildModel(intent.data.modelId);
+        await this.postState();
+        return;
+      }
+      case "setPlanBuildMode": {
+        const {sessionId, path, buildMode} = intent.data;
+        const session = this.peekState().sessionViews[sessionId];
+        if (!session || session.access === "observe" || session.busy || !hasServeCapability(await this.ensureInitialized(), "set_plan_build_mode")) return;
+        try {
+          const result = await this.deps.messenger.sendSetPlanBuildMode(sessionId, path, buildMode);
+          if (!result.success) throw new Error(result.error ?? t("host.planModeFailed"));
+          this.planMetadataCache.delete(path);
+        } catch (error) {
+          this.stateStore.appendMessage(sessionId, "error", formatBridgeError("host.bridge.planMode", error));
+        }
         await this.postState();
         return;
       }
@@ -3475,6 +3515,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         }
         const metadata = await readPlanMetadata(planPath, this.planMetadataCache);
         if (item.type === "plan") {
+          item.buildMode = metadata.buildMode;
           if (metadata.title) {
             item.title = metadata.title;
           } else {
@@ -3493,6 +3534,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         }
         item.planActivity = {
           ...planActivity,
+          buildMode: metadata.buildMode,
           overview: metadata.overview ?? null,
           title: metadata.title ?? planActivity.title ?? null,
         };

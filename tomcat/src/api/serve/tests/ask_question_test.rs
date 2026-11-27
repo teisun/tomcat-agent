@@ -30,6 +30,7 @@ async fn wait_for_line(
 
 fn sample_request(request_id: &str) -> AskQuestionWireRequest {
     AskQuestionWireRequest {
+        auto_select: false,
         request_id: request_id.to_string(),
         response_event: ask_question_response_event_name(request_id),
         session_id: Some("sid-a".to_string()),

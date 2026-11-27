@@ -187,7 +187,7 @@ fn executor_prompt_renders_plan_id() {
 #[test]
 fn executor_prompt_points_final_acceptance_to_verify_skill() {
     let rendered = load(PromptKey::ExecutorReminderFmt);
-    assert!(rendered.contains("load_skill(verify)"));
+    assert!(rendered.contains("## Finishing and verifying"));
     assert!(!rendered.contains("[gate]"));
     assert!(!rendered.contains("green_build"));
 }
@@ -703,6 +703,7 @@ fn every_tool_named_in_a_template_exists_in_the_catalog() {
         "in_progress",
         "issues",
         "log_path",
+        "message_arrived", // task_output wake reason
         "next_offset",
         "next_step",
         "none",

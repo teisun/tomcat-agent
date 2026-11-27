@@ -188,6 +188,21 @@ pub(crate) fn valid_worker_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildMode {
+    #[default]
+    Parallel,
+    Sequential,
+}
+impl BuildMode {
+    fn is_parallel(&self) -> bool {
+        *self == Self::Parallel
+    }
+}
+
 /// PlanFile 顶部 YAML frontmatter；**v1 schema**。
 ///
 /// 未声明字段通过 `#[serde(flatten)]` 兜底到 `unknown`，写盘时保留，
@@ -197,6 +212,8 @@ pub struct PlanFileFrontmatter {
     pub plan_id: String,
     pub goal: String,
     pub state: PlanFileState,
+    #[serde(default, skip_serializing_if = "BuildMode::is_parallel")]
+    pub build_mode: BuildMode,
     #[serde(default)]
     pub session_key: Option<String>,
     #[serde(default)]
@@ -235,6 +252,11 @@ pub struct PlanFileFrontmatter {
 }
 
 impl PlanFileFrontmatter {
+    pub fn has_unfinished_workers(&self) -> bool {
+        self.todos.iter().any(|t| {
+            t.worker.is_some() && matches!(t.status, TodoStatus::Pending | TodoStatus::InProgress)
+        })
+    }
     /// `max=0` disables the review gate; it is not an exhausted review budget.
     pub fn code_review_budget_exhausted(&self, max_code_review_rounds: u32) -> bool {
         max_code_review_rounds > 0

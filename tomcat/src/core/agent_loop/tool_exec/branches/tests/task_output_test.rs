@@ -199,6 +199,62 @@ async fn finish_blocking_with_timeout_caps_tail_and_advances_to_eof() {
     let _ = registry.stop(&ticket.task_id).await;
 }
 
+#[tokio::test]
+async fn task_output_message_arrived_releases_route_without_consuming_message() {
+    use crate::core::agent_loop::{tool_exec::MessageQueues, SteeringInbox};
+    use crate::core::llm::ChatMessage;
+    for steer in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Arc::new(BashTaskRegistry::new(dir.path().into()));
+        let mut lifecycle = registry.subscribe_lifecycle();
+        let ticket = registry.spawn("sleep 2".into(), None).await.unwrap();
+        let id = &ticket.task_id;
+        let tc = ToolCallInfo {
+            id: "wait".into(),
+            name: "task_output".into(),
+            arguments: "{}".into(),
+        };
+        let follow_up = parking_lot::Mutex::new(vec![]);
+        let steering = parking_lot::Mutex::new(SteeringInbox::default());
+        let routes = BackgroundCompletionRoutes::default();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let wait = handle_task_output_blocking(
+            &registry,
+            id,
+            None,
+            5000,
+            &cancel,
+            &tc,
+            None,
+            Some(&routes),
+            Some(MessageQueues {
+                follow_up: &follow_up,
+                steering: &steering,
+            }),
+        );
+        let enqueue = async {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            let msg = ChatMessage::user("incoming");
+            if steer {
+                steering.lock().push(msg)
+            } else {
+                follow_up.lock().push(msg)
+            }
+        };
+        let (result, ()) = tokio::join!(wait, enqueue);
+        let chunk: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(chunk["wakeReason"], "message_arrived");
+        assert_eq!(chunk["finished"], false);
+        assert_eq!(follow_up.lock().len() + steering.lock().len(), 1);
+        assert!(!routes.lock().contains_key(id));
+        let end = tokio::time::timeout(std::time::Duration::from_secs(5), lifecycle.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&end.task_id, id);
+    }
+}
+
 #[test]
 fn task_output_update_event_inherits_scoped_session_id() {
     let bus: Arc<dyn EventBus> = Arc::new(DefaultEventBus::new());

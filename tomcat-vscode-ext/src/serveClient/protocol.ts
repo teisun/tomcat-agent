@@ -42,6 +42,7 @@ export interface AskQuestion {
 }
 
 export interface AskQuestionWireRequest {
+  autoSelect?: boolean;
   requestId: string;
   responseEvent: string;
   sessionId?: string;
@@ -65,6 +66,7 @@ export type AskQuestionOutcome =
   | "cancelled_unknown";
 
 export interface AskQuestionResult {
+  autoSelected?: boolean;
   answers: AskQuestionAnswer[];
   /** Legacy compatibility. New peers also send `outcome`; there is no timeout outcome. */
   cancelled: boolean;
@@ -232,6 +234,7 @@ export function parseAskQuestionRequest(payload: unknown): AskQuestionWireReques
   }
 
   return {
+    ...(payload.autoSelect === true && {autoSelect: true}),
     requestId: payload.requestId,
     responseEvent: payload.responseEvent,
     sessionId: payload.sessionId,

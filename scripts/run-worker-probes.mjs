@@ -6,8 +6,8 @@ import {resolve,isAbsolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {parseEnv} from 'node:util';
 const [binary,out,models,only]=process.argv.slice(2);
-assert.ok(binary && out && models && [binary,out,models].every(isAbsolute),'usage: node scripts/run-worker-probes.mjs TEST_BINARY NEW_OUTPUT_DIR MODELS_TOML [1..5]');
-if(only)assert.match(only,/^[1-5]$/);
+assert.ok(binary && out && models && [binary,out,models].every(isAbsolute),'usage: node scripts/run-worker-probes.mjs TEST_BINARY NEW_OUTPUT_DIR MODELS_TOML [1..4]');
+if(only)assert.match(only,/^[1-4]$/);
 const target=process.env.TOMCAT_WORKER_PROBE_MODEL ?? 'nickmjiang/gpt-6.2-sol';
 assert.ok(['nickmjiang/gpt-6.2-sol','nickmjiang/gpt-6.2-astra'].includes(target));
 const key=parseEnv(await readFile(new URL('../tomcat/.env',import.meta.url),'utf8')).NICKMJIANG_API_KEY;
@@ -19,7 +19,7 @@ const stop=()=>child.kill('SIGTERM');process.on('SIGINT',stop);process.on('SIGTE
 try{
   const code=await new Promise((ok,fail)=>{child.once('error',fail);child.once('exit',ok);});
   const sessions=new Set();let failed=false;
-  for(const c of only?[Number(only)]:[1,2,3,4,5]){
+  for(const c of only?[Number(only)]:[1,2,3,4]){
     let passed=0;
     for(let n=1;n<=3;n++){
       const f=resolve(out,`P${c}-${n}.json`);let r;try{r=JSON.parse(await readFile(f,'utf8'));}catch{failed=true;continue;}

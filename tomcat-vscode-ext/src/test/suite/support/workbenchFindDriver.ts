@@ -381,6 +381,15 @@ export class SettingsFrameDriver {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
+  /** Use keyboard input on the rendered native select; never write frontmatter or inject a host intent. */
+  async selectBuildMode(testId: string, mode: 'parallel'|'sequential'): Promise<void> {
+    const focused = await this.evaluate<boolean>(`(() => { const node = document.querySelector('[data-testid="'+${JSON.stringify(testId)}+'"]'); if (!(node instanceof HTMLSelectElement) || node.disabled || !node.getBoundingClientRect().width) return false; node.focus(); return document.activeElement===node; })()`);
+    if (!focused) throw Error('Cannot focus the Build mode selector');
+    const key = mode==='sequential' ? 'ArrowDown' : 'ArrowUp';
+    const code = mode==='sequential' ? 40 : 38;
+    for (const type of ['keyDown','keyUp']) await this.main.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:code,nativeVirtualKeyCode:code});
+  }
+
   async focusAndPress(testId: string, key: "Enter" | "Escape"): Promise<void> {
     const focused = await this.evaluate<boolean>(`(() => { const button = [...document.querySelectorAll('button')].find(node => node.dataset.testid === ${JSON.stringify(testId)}); if (!button || button.disabled) return false; button.focus(); return document.activeElement === button; })()`);
     if (!focused) throw new Error(`Cannot focus Settings button ${testId}`);
@@ -600,6 +609,23 @@ export class WorkbenchFindDriver {
     await this.cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
     await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
     return point;
+  }
+
+  /** Choose the locked local branch in the visible native Git checkout picker. */
+  async chooseTrialDetour(checkBeforeClick: () => void): Promise<void> {
+    const point = await waitFor(() => this.evaluate<{x:number;y:number} | null>(`(() => {
+      const rows = [...document.querySelectorAll('.quick-input-widget .quick-input-list .monaco-list-row')].filter(row => {
+        const label = row.querySelector('.label-name');
+        return label?.textContent.trim() === 'trial/t4-detour' && row.getBoundingClientRect().width > 0;
+      });
+      if (rows.length !== 1) return null;
+      const row=rows[0], r=row.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+      return row.contains(document.elementFromPoint(x,y)) ? {x,y} : null;
+    })()`), p=>p!==null, 'Unique visible trial/t4-detour Git branch');
+    if(!point) throw Error('Detour branch is not selectable');
+    checkBeforeClick();
+    await this.cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+    await this.cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
   }
 
   async clickVisibleButton(label: string): Promise<void> {

@@ -1,6 +1,8 @@
 # Worker 实战验收记录
 
-**当前状态：产品候选 `ae3d2c3e` 的五条探针达到各 3/3：P1、P2、P4、P5 取第二轮，P3 单独使用明确题面复跑（原题面 2/3）。1A 冷构建对照未达标：并行耗时是串行的 1.94 倍，目标是 ≤0.70 倍。** 两臂两条指定测试均通过，六项终端体验均为 6/6；未命中输入加输出为串行的 1.473 倍，在上限内。并行另缺结束截图，留下一个验收用的基线 worktree。2A 双 Worker 业务测试及重叠已验证（见下方正式 Build 记录）；3A、4A 尚未验收。
+**报告口径（按用户修订）：跑完并记下结果即可勾选，勾选不代表达标。** 原指标保留作比较，不用复跑凑绿。探针和四题均已归档；2A 调整隔离环境后的恢复复跑也已结束，业务联合验收未通过；1A 后续的独立终端补证不再是交付报告的前置条件。
+
+**实测结果。** 最近一对完整 1A 对照中，两臂业务均通过，并行用时却为串行的 1.482 倍（目标 ≤0.70），未命中缓存输入加输出为 1.753 倍（目标 ≤1.5）。候选 `0d96e89e…` 的 1A 并行 Build 已完成三次合并和两条 Cargo 检查，但在等终端证据时停在 `pending`；串行未启动。停机后在同一提交上观察到了六项交互行为，但回放由 Agent 工具启动，不算原计划要求的独立终端签收，也不计入性能成绩。该候选两项受影响的规划探针 P4、P5 最新实跑各 3/3。2A 恢复复跑中，两名 Worker 的 HOME 与数据库身份检查均通过，前端 16 项定向测试通过；后端命令被路径门拒绝，Web 未就绪，指定 Go 和 Playwright 均未启动；3A 已通过；4A 已在两个真实 Multica run 之间用 VS Code 原地改了同一计划，忙时拒绝、空闲接回均有原件。下文按候选保留每轮记录，不能跨轮配对。
 
 ## 流程
 
@@ -11,7 +13,9 @@
 
 每次用独立克隆、独立父会话。按用户最新授权，由 Agent 在隔离 VS Code 中安装和操作，使用独立 HOME、用户配置和扩展目录；不安装到日常环境、不重启用户共享服务。下文剧本的「用户」操作由试验驱动执行，不替产品跳过提问或审批。记录开发构建的 CLI 与扩展版本、提交 SHA、`tomcat.path`、实际模型标识和推理强度。基线主 Agent 和 Worker 都使用 nickmjiang GPT‑6.2 Sol。若用 Astra 诊断，单列结果，不替换 Sol 基线。
 
-从 `tomcat-vscode-ext/` 运行 `npm run compile`、`npm exec -- tsc -p e2e-harness/tsconfig.json`，再运行 `npm run trial:workers -- /absolute/spec.json`。spec 包含 `cli, cliSha, vsix, vsixSha`、`repos: [{source, base, arm}]`、`journey: {steps, answers?, forbidWorkers?}`；可用 `frozenPlan: {file, sha}` 导入未绑定计划。每次新建私有 HOME、克隆、扩展与用户数据目录，两个 SHA 都校验；空 steps 只验证真实安装，不读取密钥。动作见 `tomcat-vscode-ext/src/test/workerTrial.ts`。记录的 actions 是用户操作，不是测试命令重叠或报告送达的替代证据。
+从 `tomcat-vscode-ext/` 运行 `npm run compile`、`npm exec -- tsc -p e2e-harness/tsconfig.json`，再运行 `npm run trial:workers -- /absolute/spec.json`。spec 包含 `cli, cliSha, vsix, vsixSha`、`repos: [{source, base, arm}]`、`journey: {steps, answers?, forbidWorkers?, evidenceQuestions?}`；可用 `frozenPlan: {file, sha}` 导入未绑定计划。每次新建私有 HOME、克隆、扩展与用户数据目录，两个 SHA 都校验；空 steps 只验证真实安装，不读取密钥。动作见 `tomcat-vscode-ext/src/test/workerTrial.ts`。记录的 actions 是用户操作，不是测试命令重叠或报告送达的替代证据。
+
+**独立终端的证据怎么交回。** 如果剧本约定在 Build 中用独立提问收取实测记录，把该问题 ID 放入 `journey.evidenceQuestions`（例如 `["terminal-evidence"]`）。命中时，驱动在本轮 `evidence/operator-requests.jsonl` 记下问题、会话、提交和一次性 token，保持问题打开，不点「我会运行」。操作员核对请求，在隔离终端完成回放，将真实记录（包括失败）存入本轮仓库的 `.agents/acceptance/`。然后在 `evidence/` 中用临时文件加 rename 发布 `reply-<token>.json`，内容包含原请求的 `token, session, questionId, head` 和非空文件相对路径数组 `files`。驱动校验身份、HEAD、路径及文件后，从界面自定义回答提交路径；父仍须读原件作判断。驱动不执行问题中的命令，不接受旧会话、越界路径或仅有通过声明的回执。未列明的问题沿用原剧本。`1795730906134-6mhvmt` 中扩展编译、试验驱动相关测试 7/7 和 harness 类型检查均通过；不是新的一对实战结果。
 
 安装并确认版本后，用同一 revision 构建并固定探针测试二进制。运行器仅将项目 `tomcat/.env` 的指定键传入该测试进程，不导出到当前 shell。模型配置用已核对的 Sol Responses 路由；输出目录应是**尚不存在的绝对路径**：
 
@@ -215,6 +219,185 @@ P3 明确题面复测（`1795623021036-qgbkpg`）三次全过，产物 `sol-clea
 
 从第一句到结束 **61:28.396**，Worker 运行重叠 **16:43.228**；父加子未命中输入与输出 **1,112,015**、缓存命中 **16,736,000**。最终原报告的两个 HEAD 都已合入，零残留 Worker 分支，仅有干净主 checkout；私有 Serve 已停，凭据已删。`through-idle.json` 可复算。**本轮 3A 达标**，不以此替代 1A 的性能对照或 4A 的真实宿主接回。
 
+### 1A 新候选冷启动对照：功能与清理通过，速度和成本都未达标
+
+任务 `1795683128781-merxrr`，两臂均 exit 0。候选 `1d854bf5`、基线 `af2b12e0`、Sol/high 相同，两个全新克隆和私有 HOME，均无预编译 target。两边都在点击 Build 后支付基线构建成本，保留原 CLI 副本，不在验收时另开基线 worktree。相同的离线 registry 快照、每个 Cargo 调用 jobs=2、增量编译关闭、dev/test debug=0；并行 Worker 仍各用自己的 target。冻结配置：候选目录下 `compact-pair-sNJEcC/comparison.json`。
+
+| 从 Build 点击到收尾 | 并行 `/private/tmp/tw-tj1S28` | 串行 `/private/tmp/tw-fsc3Jy` |
+|---|---:|---:|
+| 墙钟 | 68 分 35.236 秒 | 42 分 08.423 秒 |
+| 未命中输入 + 输出 | 1,988,023 | 1,116,799 |
+| 缓存命中（另列） | 32,902,912 | 16,103,424 |
+| 指定 Cargo 检查；独立终端验收 | 43、1 项通过；6/6 | 43、1 项通过；6/6 |
+| 试验分支最终提交 | `85b6bfe0` | `8304caa7` |
+
+**墙钟比 1.628（要求 ≤0.70），token 比 1.780（要求 ≤1.50）。** 这次不能归咎于结束截图或清理：两边 `end.png`、ARIA、console 均已落盘，截图上下文错误数为 0，两边各只剩干净的主 checkout，私有服务已停，临时凭据已删。并行三份报告按 History、Composer、OverviewDiff 顺序收到，延迟 0.171、4.766、17.342 秒，各在对应 merge 前；依次合为 `45924c26`、`5a0e763a`、`928b06fd`。串行没有 Worker。每边的原始取数见各自 `evidence/through-idle.json`，业务证据路径见试验仓 `tomcat/docs/agents/TASK_BOARD_002/tasks/T2-P0-008.md`。
+
+父会话在首次派发前花了 **15:24.156**，最后收件后又花了 **31:04.586**；仅这两段已超过整个串行运行。并行父会话自身的未命中输入加输出为 1,619,910，三个子会话合计 368,113。缩短报告延迟或单独加快子任务，解决不了这两个串行段。应先从父会话的接口冻结、集成后测试修正与 PTY 验收中找可移到独立任务或不必重复的工作；原题验收不删，不重复付费抽样找及格结果。
+
+进一步对账：原计划把 Rustyline 实验、两种编辑器的兼容性、离线基线对照和组件接口一起放在首个派发门禁。`freeze-build.log` 有两处 E0308，`freeze-rebuild.log` 成功。合并后既有窄屏文件名的实现修正（`161bec64`），又有 PTY 脚本等不到中文输入及原生选择提示的失败。它们不是报告队列延迟，也不能从性能开销中扣除。针对此结果修订并行规划参考：先检查派发前与合并后不可重叠的时间；只把真正阻塞组件的契约放在派发前，可独立准备的测试用例交给组件负责人，父可在子任务运行时准备联合夹具，仍须在合并态执行完整验收。该修订的规划复验和独立配对结果见下。
+
+**规划修订后的定向复验。** 固定候选 `worker-critical-path.rJoQ0X`（CLI `41cca01153a46206bc1c105ef4f479a5e448e1e10103f3b9b8ef675863125470`，VSIX 未变；源 HEAD 和补丁在候选目录内）。`1795690232518-avoryy`：格式、技能加载测试、三项提示大小检查通过。`1795690499079-6a5pyo`：受规划参考影响的 P4、P5 各跑三个独立 Sol/high 会话，均首次创建计划成功（各 3/3）。不是在这个候选上重跑了所有五种探针。`1795691121941-uepkr4`：1A 新规划在隔离 VS Code 保存了未绑定计划，计划卡及编辑器均为 Build in Parallel，未启动任何 Worker，私有服务与临时凭据已清理。证据：`/private/tmp/tw-yNkMgh/evidence/plan-states.jsonl`。计划正文把终端夹具的准备放进并行期，但 `integrate` todo 仍把它和合后接线写在一起；不能据此声称串行段已缩短。
+
+### 1A 规划修订后的真实配对：业务通过，仍不适合按这三块并行
+
+`1795691953046-m6n0ap`，exit 0。两臂使用同一固定 CLI `41cca011…`、同一份新计划、业务基线 `af2b12e0` 和 Sol/high；在新的私有 checkout 中依次冷启动。取数区间是 `actions.jsonl` 的 Build 到 `steps-finished.json`，不采用子任务自报的“编译开始到终端通过”。
+
+| | 并行 `/private/tmp/tw-xu5ATu` | 串行 `/private/tmp/tw-jzeOCX` |
+|---|---:|---:|
+| 墙钟 | 74 分 13.742 秒 | 50 分 05.402 秒 |
+| 未命中输入 + 输出 | 2,368,433（父 1,921,664；子 446,769） | 1,350,933 |
+| 缓存命中 | 32,693,760 | 20,650,496 |
+| 两条 Cargo 检查；独立终端业务项 | 43、1 项通过；6/6 | 43、1 项通过；6/6 |
+| 最终试验提交 | `8370c5a0` | `069a1af6` |
+
+**墙钟比 1.482，token 比 1.753，两项均失败。** Worker 运行重叠 27:26.883。History、Composer、OverviewDiff 的报告分别在结束后 349、8,165、270 ms 送达，均早于对应合并 `720902a2`、`8a9b7fcd`、`70a921dc`。父在 12:12:59 UTC 加载 `verify`，晚于最后合并。审批操作器当时未看到弹窗，没有点击或生成 `native-choices.jsonl`；不以运行成功代签本轮审批截图。两臂均保存结束画面、私有服务停止、凭据删除，仅有主 worktree、无 Worker 分支。**串行 checkout 不干净**：`tomcat/target.t2-p0-008.Pyk9Md/` 下 3,654 个未跟踪构建文件，未事后删除改判。
+
+并行从点击到首次派发 15:41.324；最后收件到结束 25:22.609。这两个不能重叠的时段已超过本轮 70% 的墙钟预算（35:03.781）。此外三个子分支各付了约 19–20 分钟的首次聚焦测试成本，OverviewDiff 首次测试发现裁剪错误并复测。此配置下，报告更快或多一名 Worker 都不能单独解决时间问题。不再拿相同配置重复抽样，也不以换题、少测或单边预热达标。两份 `evidence/through-idle.json` 可复算，实屏断言与日志位于各自试验仓 `.agents/acceptance/t2-p0-008/<arm>/`。
+
+**父任务能否进入并行时段（仅规划）。** `1795708917591-eimx27` 在固定 CLI `0a68fcc0…`、同一 VSIX、同题同输入的隔离窗口中成功创建计划，没有点 Build。技能加载 1/1、提示大小 3/3。新计划 `plan_t2_p0_008_diff_history_composer_overview_37cad093` 第 29–32 行把夹具准备列为派发之后由父执行的独立 todo；前一份把它放在合并后。不能据此声称省时。原文第 98、200 行还分别建议注入失败时自行 source、等全部报告再按名字合，两项都不符合 Worker 契约。这份计划不进入计时对照，不修改原件；证据 `/private/tmp/tw-xE364m/evidence/plan-states.jsonl`。私有服务已停、凭据已删。
+
+**1A 计时前锁定（候选 `0d96e89e…`）。** 新隔离窗口 `1795712309494-22h4rp` 在相同规划输入下生成 `plan_tomcat_docs_agents_task_board_002_tasks_3f85a8a5`，未点 Build。`parent-adapter` 让父在三个组件开发期间承担终端接线与验收夹具；原件第 218、226 行要求环境注入不符即停止、报告到达并经检查后逐个合入。原件及卡片/编辑器截图在 `/private/tmp/tw-zkvTC5/`；服务已停，凭据已删除。`worker-wave-contract.eO16ch/pair-1a/comparison.json` 锁定相同基线、CLI、VSIX、离线 registry 和冷构建条件。并行副本与原件 SHA `f2b11bc0…` 相同；串行副本只去掉分工标记、声明由主 Agent 独自实施，不删功能、自测或终端验收。
+
+### 1A 新并行 Build：合并完成，独立终端交接未闭环
+
+第一次启动 `1795726212931-is0w6u` 在会话身份记录和 Build 之前退出；仅留下项目确认框，不能从该轮的 `ok:false` 推断是哪条断言失败。试验驱动增加窗口前置、对话框结束后重新聚焦，以及只记录源码位置的早期失败诊断。`1795726395358-uzgtdx` 编译通过、驱动单测 6/6，无密钥空剧本 exit 0。未更换 CLI、VSIX、业务基线或两臂计划。
+
+正式并行 `1795726455961-68lhqg`：`/private/tmp/tw-lXocWU/evidence/`。20:55:22.878 UTC 点击 Build in Parallel；三个具名 Worker 各一次原生审批（同一 `b547627f…` 脚本）。父在组件开发期间提交终端接线 `ced4d852`。以下用父会话 JSONL 的实际收件时间与 Git 合并提交配对：
+
+| Worker | 完成至父收件 | 合并 | 分支聚焦测试 |
+|---|---:|---|---:|
+| Composer | 268,481 ms | `b63524bf` | 12 通过 |
+| History | 236,250 ms | `2781c795` | 7 通过 |
+| OverviewDiff | 147 ms | `dfb20801` | 修复后 7 通过 |
+
+前两份在父 `task_output(block:true, wait_ms:300000)` 期间结束，等待在 21:37:58.844 返回，两份于 21:37:58.961 和 21:37:59.046 收到；第三份于 21:40:34.012 收到。三次均先收后合，未等齐。父提交 `5da5b03a` 上两条指定 Cargo 命令分别 43、1 通过。私有 Serve 已停止、凭据已删，仅有主 worktree，无 Worker 分支，checkout 干净。
+
+**未完成的环节。** 父请求在独立终端运行回放并提供路径。`choices.jsonl` 只记录了驱动点击推荐项 `run-replay`，不是实际操作员的交付。没有路径返回，父在 21:52:17.181 转为 `pending`，驱动 exit 1。`through-pending.json` 从点击到暂停为 56:54.303，Worker 重叠 25:37.463；未命中输入加输出为 1,536,706（父 1,196,641，子 340,065），缓存命中 22,814,976。**这些是截至暂停的数字，不是完成时间或串并行比值。** 串行未启动。
+
+**暂停后 PTY 诊断，不计独立终端验收。** `1795730147993-achw31` 在同一 `5da5b03a`、新私有 HOME 下用 Vim/libvterm 的实际 PTY 运行本轮 `fixture.py` 和 `cargo run --locked --bin tomcat … chat`。脚本的六个交互断言通过，观察到原消息/编辑重发、同屏四项状态、`3m → 4m` 无输入刷新和 `+24 -16` 长 diff 首尾。但 `drive.py` 是从带 `TOMCAT_AGENT_ACTIVE=1` 的 Agent Bash 启动的，构造私有子环境时未传该标记。独立 PTY 不等于按约定从 Agent 外的终端启动。完整回放中的 `/compact`、Tab 与窄屏等细项也不能从六个断言外推。证据 `/private/tmp/tui-replay.QpRJmM/run-ht8muz7n/`。其中 token 显示为 `est. 12375`，不是实测输入数 `12345`。额外非交互 pipe 对照 `1795730208890-6fun12` 中，两程序各 exit 0；按原夹具归一化后 stdout 相同，stderr 的首个 `[ctx]`（4585/4586 tok）和 `panel#` 值不同，比较脚本 exit 1。保留原失败，不将六项交互绿或两程序 exit 0 当作输出一致或父计划完成。
+
+**用原版与原版作对照。** `1795730307294-qsekm2` 把比较的两个二进制都指向同一份 `baseline.tomcat`（SHA `c302a1e8…`）；原夹具仍 exit 1，同样是首条 `4585/4586 tok` 和两次不同的 `panel#`，stdout 一致。见 `/private/tmp/tui-replay.QpRJmM/run-gwnsq3be/{aa.log,stderr.diff}`。这证明原比较方法会把原版自身判为不同，不能凭前一次失败认定是产品回归，也不能反推候选通过。
+
+**补测非交互输出。** 新比较器让原版和候选使用相同的绝对工作路径，每次启动前恢复为空的私有 HOME 和存储；只归一化按时钟生成的 `panel#` 及工具耗时，保留 token 数、工具输出及终端控制码。管道、仅重定向 stdout、仅重定向 stderr 三种配置均先比较原版/原版，再比较原版/候选。每次都实际运行 `/help`、带工具的模型回合并以 EOF 退出；三个配置下两路输出一致，退出码均为 0。前两项见 `run-pbryartl/comparison.json`（整批在第三项原版交互等待时失败）；仅 stderr 的第一次单跑在原版 EOF 等待超时，改为等新输入提示再发 EOF 后通过，见 `run-xp58nn44/comparison.json`（`1795730686320-a33uxf`）。两目录均在 `/private/tmp/tui-replay.QpRJmM/`。这些比较使用同一私有子环境，只是暂停后的诊断，不能替代父会话实收独立终端证据或改变计时。
+
+**原 checkout 的独立终端入口（事后补证）。** 在 Agent 外的本机终端运行 `python3 /private/tmp/tui-replay.QpRJmM/replay_terminal.py chat`，按试验仓的 `.agents/acceptance/t2-p0-008/terminal-replay.md` 操作。恢复旧回合用 `resume-aged <本次打印的 fixture 目录>`；最后运行 `python3 /private/tmp/tui-replay.QpRJmM/replay_terminal.py compare`。它在管道、仅重定向 stdout、仅重定向 stderr 三种模式下各做原版/原版和原版/候选比较，保存两路原始输出；单通道手动诊断仍可用 `{stdout-only,stderr-only} {baseline,candidate}`。入口固定上文的 HEAD、基线和候选二进制、夹具哈希及本臂 HOME；用 `script -e` 保存终端记录及子进程退出码。即使观测不符也保留 `external-*/terminal.log` 与 `receipt.json`。这次只验证了 `--check`、标记调用者拒绝且未建输出目录、`script -e` 透传 0/1，没有进行外部终端签收。不要清除嵌套标记、把旧日志当新回执，或将补测计入原墙钟。
+
+外部入口原先把 `compare` 转给旧 `fixture.py compare`，会复现上文原版对原版的路径假差异。现改用固定路径比较器（SHA-256 `a118ecb4220a8334c02b3f046b44e45d80305b6a0d352afd863ff97cb60c5931`），不改试验提交或旧记录。`1795737321173-auyd5m` 只检查入口、摘要、拒绝嵌套调用，并对既有原始输出做了 12 次通道比较；改变 token 数、终端控制码或正文的三个负例仍可区分。**这不是新进程实测或独立终端签收。** 请交回三次外部命令各自打印的 `external-*` 目录（即使退出码非零），并保留交互截图；`compare` 不判断六项交互行为。
+
+### 2A 同一计划由普通 Build 改为 Build in Parallel（仅规划复验）
+
+`1795699794844-ytmsey` 在 `41cca011…` 上 exit 0。`/private/tmp/tw-G3XYxL/evidence/plan-states.jsonl` 两条记录的 session、planId、文件路径相同，`parallel` 从 `false` 变成 `true`。Atlas 的 todo 明列必须提交 tracked sqlc 源码；Iris 的 todo 保留实例场景并跑新增 profile 场景及完整 Playwright 文件。此轮没有点 Build，不能记为 Worker 交付或测试通过。正式执行前还要纠正计划第 209–211 行的 Docker 与手动加载 hook 假设：沿用已审过的私有 PG17/socket 运行条件，重新核对库、监听器及 checkout 的归属，不能退回默认服务。`cleanup.json` 确认规划用的私有 Serve 已停、凭据已删除。
+
+### 2A 在 `41cca011…` 上实际 Build：Worker 的 PATH 修改丢失
+
+从上段原计划（SHA-256 `a49d377a…`）启动 `1795700984606-ym2ugb`。三套私有数据库在启动前各通过 684 项迁移；点的是计划编辑器的 **Build in Parallel**。`/private/tmp/tw-AsqWiT/evidence/native-choices.jsonl` 记录了 Atlas、Iris 各一次 `Allow once`，同一 hook `d181c997…`，两个不同 worktree。父提交 `531cda184` 限制监听地址，`35c343230` 固定槽位夹具。
+
+- **失败点。** Atlas 的槽号、HOME 正确，`sqlc version` 却为 exit 127，`command -v psql` 也找不到命令；已安装的两项工具在指定的私有 PATH 下均可找到。macOS `/bin/sh` 上用同一 PATH 分别运行 `command -p env` 和 `/usr/bin/env`，前者打印系统默认 PATH，后者打印实际值。旧采集器前后两次都用了前者，因而未把 hook 的 PATH 改动传给 Worker。不是 sqlc 安装失败，也不是要求 Worker 改权限。
+- **没有代签。** Atlas 保留未提交的后端改动，未生成 tracked sqlc 源、未启动 API。Iris 提交 `e9e30224d`，报告列出 6+10 项定向测试通过，但没有可接入的后端提交，**未运行完整 Playwright**。父没有合这两支。确认运行时缺陷后主动停止驱动（exit 1）；`/private/tmp/mul3308-run.xqPvUD/cleanup.json` 记录私有 PG 已停、监听端口为空，驱动确认 Serve 已停、临时凭据已删。未合并分支和 Atlas 脏 worktree 保留，不计业务通过或零残留。
+- **开发仓修复与验证。** 采集前后环境改用固定的 `/usr/bin/env -0`，不经 hook 设置的 PATH 查找采集器。`1795702034657-2165c0` 的三个 Worker 工作区测试均通过；新增用例让 hook 只留下带空格的私有工具目录，真实子 shell 能按名字运行工具、父 PATH 不变，且不受同目录另一个 `env` 影响。这是定向修复证据，不是修后真实 2A 的成绩。
+
+### PATH 修复候选 `e10e30bc…`：受控回归与真实探针
+
+`1795702757129-egm0st` 冻结了 `worker-path-fix.SjcGZk`（CLI `e10e30bc…`、VSIX `c8927c94…`）。真实 Git、受控模型的两条 Worker 端到端用例均通过。Sol/high 首批 15 个独立会话 `1795703377848-6yok87`：P1–P4 各 3/3，P5 原判 2/3。此次不是超时或创建失败：`sol-probes/P5-2.plan.md:10-11,79-90` 明确在派发前让启动器和客户端接到 TEST_PORT，并用 `45678 + TOMCAT_WORKER_SLOT` 分槽；计划在首次调用就已落盘。观察器漏认了这个算术赋值和同变量接线的组合。
+
+只修探针判定器，不改产品、题面或截止时间；保留原 JSON。新增不同变量、变量名前缀和先派发三个反例。`1795704359480-ycgyny` 离线回放得到 P5-2 `false → Some(true)`；随后用新判定器 `bcd7f11c…`、同产品另外运行**完整三次** P5，结果 **3/3，exit 0**（`sol-p5-wiring/`）。不把离线回放写成新增实跑，也不把首批改为 15/15。
+
+### 2A 修后实跑：Worker 自交 sqlc，浏览器通过；Go 预检受阻
+
+`1795705316317-equdww`，CLI `e10e30bc…`，父会话 `1795705350604_74d62271470deef8`。在新的隔离窗口从未绑定原计划点 Build；共同基线 `780b566a9`。初次和同 ID 续接的四次原生单次许可均对应指定 hook `d181c997…`，见 `/private/tmp/tw-t6W4to/evidence/native-choices.jsonl`。
+
+| 验收项 | 实际结果 |
+|---|---|
+| Worker 自己交付后端与生成代码 | Atlas 的提交 `bfa870be9` 含 tracked `server/pkg/db/generated/runtime_profile.sql.go`；在自己的 checkout 用 PATH 中的 sqlc v1.31.1 再生成，退出 0、无差异。没有由父代补。 |
+| 完整浏览器文件 | Iris 同 ID 续接后使用当次实际槽位和 Atlas 的后端树。原实例共享和新增 profile 可见性均通过，完整文件 **2 passed，make exit 0**；原始输出 `bash-1795707154681-u40m1q.log:1-13`。报告所引的 worktree 内临时图不是已归档图。 |
+| 后端 Go 命令与两槽业务重叠 | **未验收。** Atlas 续接后确认管理库和槽位库、Unix socket、loopback API/Web 监听及健康响应版本；随后 `pg_stat_activity` 检查在启动 psql 前被 Worker 路径门拒绝，未运行指定 Go 命令。Worker 有 10:46.013 的存活区间重叠，但没有两项业务命令重叠的证据。 |
+| 报告与收尾 | 四份报告在结束后 157–210 ms 送入父会话；父未合并两支，第三槽未执行。驱动主动停止，exit 1；仅剩干净的试验主 checkout，两条未合分支保留。私有 Serve、PG 均已停，测试端口无监听，临时凭据已删除。 |
+
+点 Build 到最后父回复（**非验收完成**）45:03.645；未命中输入加输出 776,406，缓存命中 13,458,944。复算文件 `evidence/through-last-parent-reply.json`。此轮证实 PATH 修复在真实 Worker 生效；不能把另一个候选的 Go 结果、浏览器通过或 readyz 健康状态拼作本轮后端通过。
+
+**离线定位。** `1795708352532-y6vglr` 按 tool-call ID 从 Atlas 的 JSONL 取回 15:43:15 UTC 被拒的原命令，仅调用产品 `extract_paths`，不连接数据库。唯一候选是 `"/"`：它来自 SQL 失败分支 `select 1 / 0` 中的除号。Bash 预检将其按文件路径交给 WorkerGate，后者按设计拒绝工作树外的路径。不是 PostgreSQL 拒绝了 SELECT；数据库没有收到这次查询。不能据此给 `/` 放行，也不该按 sqlc、psql 或某段 SQL 给 Bash 建例外。后续开发仓仅改拒绝提示：区分“启动前识别到工作树外路径”和“执行时写文件”。受控回归 `1795708530844-qxmghj` 核对 `/` 仍被拒、没有启动 shell；这不是修后 2A 通过。
+
+### 2A 第三轮：数据库可用，两槽停在启动前的身份检查
+
+`1795735444321-6t80j9`，**exit 1，未交付**。本轮从同一未绑定计划、候选 `0d96e89e…`、新克隆 `/private/tmp/tw-wVsBGx` 启动；父会话 `1795735477585_8c1dd75401830e05`。新剧本（SHA `0ac0cba7…`）将 SQL 改成只返回库名、连接数、Unix socket 连接数；没有改 hook 或 Worker 权限。外层确认 PG17 仅使用私有 socket、三个库各有 684 项迁移。两名 Worker 的初始化夹具均确认了自己的槽位。`native-choices.jsonl` 记录同一 hook `d181c997…` 的两次实名 Allow once，未续接。
+
+**这次不是 SQL 除号问题。** 23:29:50.101 和 23:29:58.920 UTC，两条复合 Bash 命令分别在比较 HOME 与工作树外的绝对路径时被预检整体拒绝（`command not run`）。前者包含 `…/home-$TOMCAT_WORKER_SLOT`，后者包含 `…/home-2`。没有启动这两条命令，也没有走到要验证的新查询。保留了拒绝，未绕开权限门。指定 Go、完整 Playwright 和合并后第三槽均未运行；上轮的浏览器结果不带入本轮。
+
+Atlas 槽 1：实现 `eff280a2a` 包含 tracked `runtime_profile.sql.go`，最终 `de678e200` 复验 sqlc 生成无差异。Iris 槽 2：`af3169f01`、`08328875c` 提交了表单与浏览器场景；组件 10 项、契约 6 项及类型检查通过，不是端到端通过。父实收 Iris / Atlas 两份报告的延迟分别为 262 / 3,785 ms；没有合并。驱动在 `mul3308-preflight` 依协议选择 `keep-paused`，原计划回到 pending。
+
+`evidence/through-interruption.json`：从点 Build 到观察器报中断 **17:16.986**，不是完成墙钟。Worker 存活重叠 **10:38.154**，没有业务用例重叠；未命中输入加输出 **790,054**（父 375,217、子 414,837），缓存命中 **9,345,792**。主 checkout `4420f74e9` 干净、仅主 worktree；两条未合分支按约定保留。私有 Serve 与 PG 已停止、试验凭据已删，`cleanup-r3.json` 的 `livePorts` 为空。本轮结束；未用到的同 ID 续接许可不转给新会话。
+
+**离线验证，不是第四轮。** `1795736875004-2aur43`：真实 Worker Bash 执行器加载测试 hook，将 HOME 设在当前 worktree 内。用同一条命令比较 HOME：指定树外目录时在 shell 启动前被拒，没有写入回执；指定树内目录时退出 0 并在树内写出 `ok`。定向 Rust 回归 1/1，`cargo fmt --all --check` 与 `git diff --check` 通过。它只验证 HOME 的位置，不证明私有 PG socket、缓存、Go 或 Playwright 可以运行。若修改实战 hook，须重新审阅其内容与摘要，不能沿用 `d181c997…` 的许可。
+
+### 2A 第四轮：恢复已有代码；环境预检通过，业务联合验收未通过
+
+这是**一次恢复验证，不是从零开发，也不作性能对照**。冻结 CLI/VSIX 与第三轮相同。从 `4420f74e9` 生成新试验基线 `d61dc28b7`：上轮 Atlas/Iris 的改动以未应用补丁交给各自 Worker，不改旧分支。新 hook `4df80216…` 只设置环境，HOME 和可写缓存位于各自 worktree 内。预检 `1795738717728-uyws1i` 在两个独立 checkout 验证了本地缓存、离线依赖和私有 PG；父槽 3 也通过身份检查。实际隔离 VS Code 只为两名 Worker 各点了一次实名 Allow once。
+
+| 观察项 | 本轮结果 |
+|---|---|
+| 后端 Atlas（槽 1） | 私有 HOME、数据库 `trial_slot_1` 及补丁检查通过。由 `server/` 运行的复合 Bash 命令把校验结果重定向至 `../.trial-results/`，权限门拒绝整条命令，`sqlc generate` **未执行**。不是 sqlc 自身报错。8 个后端文件未提交，指定 Go 测试未运行。 |
+| 前端 Iris（槽 2） | `trial_slot_2` 身份通过，提交 `6355090a8`，契约 6 项、组件 10 项通过。API 健康，库中实见本槽 9 个 Unix socket 连接；Web 健康检查返回 500，日志中缺 `build-manifest.json`。`make up` exit 2，完整 Playwright 文件的两个场景均**未运行**。`make down` exit 0。 |
+| 父与清理 | 父槽 3 预检通过，实收两份报告。零次合并、没有合并态业务测试；未重派。父 HEAD 仍为 `d61dc28b7` 且干净。Git 末态只列主 checkout 与 Atlas 脏 worktree；保留 Iris 未合分支，以及指在共同基线的 Atlas 分支（Git 归为 merged，不代表发生过合并）。私有 Serve、PG 已停，试验监听为空，模型临时凭据已删。 |
+
+父 `1795740722861_35c419ebaa35a65f`，驱动 `1795740687871-2n2p44` **exit 0 表示记录流程结束，不表示业务通过**。`/private/tmp/tw-TKjJR5/evidence/through-idle.json`：Build 至结束 **19:59.984**；两 Worker 存活重叠 **1:06.902**，指定 Go/浏览器用例没有执行重叠。父＋子未命中输入加输出 **396,754**（239,528＋157,226），缓存命中 **2,225,152**。Atlas / Iris 报告到达父会话分别耗时 **58,323 / 199 ms**。业务原件 `repos/t2-profile/.trial-results/mul-3308-recovery.md`、`evidence/native-choices.jsonl`、`evidence/cleanup.json` 及私有 rig 的 `journey-end.json`。不把第三轮提交或第二轮浏览器的 2/2 算成本轮结果；不再为达标重开本题。
+
+### `0d96e89e…`：区分创建失败与端口判分失败
+
+候选 `~/.tomcat/temp/worker-wave-contract.eO16ch/` 固定了 CLI、VSIX 和探针。规划指引要求由运行时执行获准的 hook，按独立报告送达顺序逐一合并。探针阶段只跑受影响的 P4/P5（Sol/high），没有启动 2A。后续 1A 并行臂暂停的记录见上文，不算新的配对成绩。
+
+| 批次 | 真实结果 | 核对原件 |
+|---|---|---|
+| `1795710071396-663s2g`，原评分器 `5241e774…` | P4 **3/3**，P5 **2/3**（测试 exit 101） | 六份计划均首次创建即落盘。P5-2 的前置 todo 同时指定真实监听/客户端与导出 `TEST_PORT`，槽位算式在正文第 87 行。 |
+| `1795710978943-2084xd`，仅评分器改为 `2d43c82d…` | P5 三个新会话 **1/3**（测试 exit 101） | 三份均首次创建即落盘。未通过的两份都写明“从 TEST_PORT”驱动监听与客户端，未匹配之前的措辞。原件在 `p5-recheck.08SZ43/results/`。 |
+
+`1795711675085-i2wlsz` 改为对照前置 todo 与正文中的端口变量名、按槽位赋值以及启动端的使用，不执行模型给出的 shell。五批共 15 份旧样本的**离线判定**均为 `Some(true)`；不同变量、部分同名、只有隔离说法、先派发等受控反例仍拒绝。不将这个回放算作 15 次新模型通过。
+
+离线回放之后，`1795711749430-qp46ut` 用同一 CLI 和新评分器 `60dd5042…` 跑了完整一组新的 Sol/high P5：**3/3，exit 0**。不同会话各执行一次 `create_plan`、成功保存三份计划，用时分别为 154.979、154.325、157.574 秒。原件在 `p5-contract.ECLxoB/results/`；此前 2/3 和 1/3 的 JSON 及退出码不变。
+
+**规划改动的影响范围。** 从两份 `SHA256SUMS` 复核产物，并逐份核对 `passed`、会话 ID 及实际请求的 `wireModel/reasoning`。下表每格的 3 次均为不同会话；这次核账没有发出新请求。
+
+| 探针 | 最新有据可查的三次 Sol/high 实跑 | 这次改动与它的关系 |
+|---|---|---|
+| P1 普通开发、P2 只读调查、P3 明确派工 | `e10e30bc…/sol-probes`，每条 3/3 | 三个决定点不依赖 PLAN 的并行规划参考；保留旧候选结果，不称新候选重跑。 |
+| P4 小任务保持串行 | `0d96e89e…/P4`，3/3 | 直接经过修订后的规划指引；核对首次落盘。 |
+| P5 先完成端口接线再派发 | `0d96e89e…/p5-contract.ECLxoB/results`，3/3 | 同时受规划指引与评分器影响；用最终评分器的新会话，不用离线改判补数。 |
+
+### 4A：先验证换分支，再派真实任务
+
+`1795731701865-yo6b8o`：在无模型、无平台服务的隔离 VS Code，打开第二仓的 Git 分支选择器，点击 `trial/t4-detour`。`/private/tmp/tw-4j9pamvv/result.json` 记录此次点击前后实际 HEAD 从 `545fef39` 到 `a9391290`，`merge-base --is-ancestor` 从 0 到 1。此项只证明驱动能切对仓、切对分支；不证明父 Agent 收到报告或同意合并。收件校验的定向用例覆盖先问后收、错误仓库、错误提交、仅子结束事件等不应答场景；见 `1795731606981-mr140y`。`1795731925445-2m8ay0` 的 `go list -deps -test ./pkg/agent` 在离线私有 HOME 枚举 258 个包，不是运行了 258 个用例。
+
+`1795732042529-a1v7xb` 已启动首轮 4A 开发驱动，固定 spec `20043368…`，运行目录 `/private/tmp/tw-dbM8qj/evidence/`，CLI/VSIX 沿用 `0d96e89e…` / `c8927c94…`。两仓自测、父实收后询问并逐份合并，以及后续真实 Multica 的两次平台 run，分别按各自原件判定。开发阶段不启动 PG/API/Web/daemon；部署联调前先复核两个试验仓合入的脚本、实际监听地址及清理路径。
+
+首轮开发驱动 **exit 1**。父 `1795732149773_912f568dd21ba9e2`（Sol/high）派出两名 Worker；两份子 JSONL 均有本仓实际读工具回执。22:30:32.077 UTC，Multica Worker 在途，真实界面把第二仓从 `545fef39` 切到 `a9391290`，祖先检查 0 → 1。22:30:54.357 驱动在重新查找可见聊天面板时超时，并退出。两人都已开始后台测试，但终态均为 `stopped`，HEAD 仍为各自基线，无提交或合并；不能算分仓自测通过或完成报告。两条 Worker 分支保留，仅余两个主 worktree。私有 Serve 已停、凭据已删，没有进入平台 run 或切回授权。详见本轮 `branch-switch.jsonl`、`failure.jsonl`、`cleanup.json`。
+
+### 4A 复跑：两次真实平台 run 接回同一份计划
+
+`1795732386446-m40vx6` 先用无密钥的安装版窗口确认选择绕行分支后还能回到原聊天。随后 `1795732495927-uj804j` 在新 HOME `/private/tmp/tw-yL4iW7` 复跑相同 spec 和候选，**exit 0**。开发父会话 `1795732571072_7a3c4b08351de024` 和两个 Worker 用 Sol/high；联调只有模型响应由 loopback 夹具控制，daemon、issue、两次平台任务、ACP 和 VS Code DevHost 都是真实进程。
+
+| 试验仓 / 槽 | 子提交及锁定自测 | 父会话实收（UTC）/ 距结束 | 双父合并 / 最终 HEAD |
+|---|---|---|---|
+| Tomcat / 1 | `5b0f5fda`，指定 ACP Rust 用例 1 通过 | 22:50:34.632 / 100 ms | `f2b86d38` / `a2ff0bf5` |
+| Multica / 2 | `b88d3b5e`，指定 Go 用例含新建与续接两个子例通过 | 22:51:02.556 / 3,131 ms | `acfe0da34` / `5d9a70d03` |
+
+22:37:23.629 Multica Worker 在途时，试验仓切到 `trial/t4-detour`，base 不是其祖先。父先合 Tomcat，没有等 Multica。第二份报告实收后，父在界面上指出实际和目标分支；`choices.jsonl` 于 22:51:18.157 记录自定义回答，不是点推荐项。22:51:26.434 父切回，检查祖先为 0，22:51:34.417 才合 Multica。绕行分支仍为 `a9391290`。父于 22:51:38.606 在两份合并之后加载 `verify`，23:12:56.985 在联调返工时又加载了一次；不符合技能所写的「只加载一次」，与跨宿主业务结果分别记账。结束时两仓均干净，各仅余主 worktree，无 Worker 分支或 remote。
+
+**联合原件：** `.tomcat/temp/handoff-joint.U5ixUh/out/`（相对于本次 HOME）。`issue-runs.json` 恰有两个 completed run：`01a21a23-9b85-7979-bbb2-3d928eba4656` 和 `01a21a24-70de-77cc-846a-183cdf83d580`，同一 issue、cwd、session `1795734871288_a60be5df20c480b8`。DevHost 引用原文，修改 `plan_plan_handoff_trial_7401cf4c2a86_1e127810`，前后为同一路径、正文恰替换一次，仍是 planning、未 Build。忙时 peer 只发 initialize 和同 id 的 session/load，原始错误 `-32603 / session_in_use`；空闲后的第二个 run 从原件读回 `Test before implementation (7401cf4c2a86).`。两次 daemon 子进程调用同一试验 binary（`4f19a3a4…`）。四阶段 PNG/ARIA/console 在 `out/vscode/gui-4dUHow/`；UI 产物不是平台 run 的替代证据。
+
+**范围与失败保留：** 最终一轮私有 PG、API、pprof、daemon 和 DevHost 均有身份与清理记录；没有启动 Next.js Web，不据此证明 `make up C=api,web,daemon`。`cleanup.json` 无错误，试验 profile 凭据已删。早先 `handoff-joint.ZO74h3` 的清理曾报 Serve PID/socket 残留，后来复查该 PID 和 socket 均不存在，原错误不改判。额外 `pnpm test:scripts` 非零（91 通过、9 失败，含缺少 TypeScript 依赖）；不写成分仓全套测试通过。
+
+**成本：** `evidence/through-idle.json` 从首句到收尾 **40:54.248**，两 Worker 重叠 **13:33.897**。未命中输入加输出 **1,549,180**（父 1,067,048，子 482,132），缓存命中 **17,123,328**。计入父合后复核、失败及修正，不用于题 1 的性能对照。
+
+## 收尾核对：报告已交付，不等于发布门禁全绿
+
+| 本次核对 | 结果与边界 |
+|---|---|
+| Rust | `1795742059459-mkftxa` 的 `gate-fast` **exit 1**：库测试 3,581 通过、7 忽略；集成两组 397/397、100/100 通过，另有 28、3 跳过。Clippy 拒绝探针测试里的两处标准库路径规范化调用。改为项目的跨平台函数后，`1795744050327-m7njwz` 的 fmt、全目标 Clippy、4 项离线判定用例及 2 项真实 Git Worker E2E 均通过。只补跑受影响部分，不改原门禁退出码。P5 三份原件离线回放一致（`1795744425266-26qgkn`），未新增真实模型样本。 |
+| 扩展 | `1795742072094-262dtj`：`check:wire` 通过。`gate:full` **exit 1**：扩展、GUI、集成测试分别 974、929、288 项通过（另 1 跳过）；安装版场景 23 通过、1 失败：失去响应的聊天面板未在 30 秒内重建，后续 `verify:vsix` 阶段未运行。未改超时、未改产品；该场景单跑 `1795744050376-y9qea9` 通过，恢复用时 16.333 秒。原因未确定，单跑结果不替换整套结果。 |
+| 普通 Build / Explorer / Plan Reviewer | Rust 门禁中的普通 Build 绑定/恢复、Explorer 禁写及报告契约、Plan Reviewer 配置继承和访问限制回归通过；独立的隔离 Explorer 宿主实测见前文 `1795590391504-6mk333`，普通串行 Build 见 1A 完整串行臂。不据此声称本轮另跑了新的真人操作或付费评审。 |
+| 界面证据 | 同一计划在 `tw-G3XYxL/evidence` 的普通/并行卡片与编辑器各有 PNG、ARIA、console；按钮从 Build 变为 Build in Parallel。四份 console `errors` 均为空。设置页 `gui-kZQUQS/worker-model-setting` 有三类原件且 `errors` 为空；2A 第四轮有两个来源实名的原生审批截图。静态图或无控制台错误不能证明每一帧动画，也不能替代未启动的浏览器业务测试。 |
+| 收件与试验结束 | 2A 第四轮 Atlas 在父派工等待 Iris 原生许可时结束，父的派工调用于 00:57:53.311 UTC 返回，00:57:53.430 即实收；58.323 秒不是父又跑了多个工具轮。Iris 延迟 199 ms。两份均收件，零次合并；Git 末态仍保留 Atlas 未提交工作，不能记零残留。汇总脚本回归 `1795744415276-2pocfi` 通过。 |
+
 ## 报告（每次运行）
 
 记录：每条验收命令输出及退出码；首尾时间；区间重叠；主/子 token；失败及续接；文本冲突和收尾返工；用户提问和纠正次数。保存真实 UI 截图：按钮、Worker 名与角色、审批来源、设置页、任务结束。另附 ARIA 和 console 核对。
@@ -229,8 +412,8 @@ node scripts/worker-trial-facts.mjs "$PARENT_JSONL" "$START_ISO" "$END_ISO" "$CL
 
 | 验收项 | 达标线 | 结果/证据 |
 |---|---|---|
-| P1 普通开发、P2 只读调查、P3 明确要求 Worker、P4 小任务计划、P5 固定端口 | 每条 3/3，不用多数票 | `1d854bf5` 首轮 P1–P4 各 3/3、P5 为 2/3；同产品 P5 整组定向诊断复测 3/3。各轮原始结果分列于上文 |
-| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 1A 冷构建两臂业务均通过；并行的结束截图及整场 worktree 清理未通过。2A 双槽业务与重叠通过，sqlc 由主 Agent 补交；3A 在 `1d854bf5` 达标，两支独立自测、合后 verify 及冷恢复乱序的失败→修复→通过均有记录。4A 尚未实跑 |
-| 题 1 并行/串行 | 同题同基线同模型同强度、同一候选；并行墙钟 ≤ 70%，未命中缓存的输入加输出 ≤ 1.5 倍，验收通过项不少于串行；墙钟比在 0.6–0.8 再跑一对 | 同候选冷构建：并行/串行墙钟 1.944（失败），未命中输入加输出 1.473（通过），业务项相同。不是边界值；截图故障不改变计时结论。 |
+| P1 普通开发、P2 只读调查、P3 明确要求 Worker、P4 小任务计划、P5 固定端口 | 每条 3/3，不用多数票 | `e10e30bc…` 的五项及其 P5 复测见上。`0d96e89e…` 只复测受影响项：P4 3/3；P5 依评分器版本依次为 2/3、1/3、3/3，最后一组是独立实跑。离线改判单列，不跨候选凑数。 |
+| 4 个真实任务 | 锁定的验收命令全过，收尾干净，运行不变量通过 | 1A 最新配对两臂业务通过，速度与成本不达标，串行有未跟踪构建目录。2A 旧版双槽业务与重叠通过但 sqlc 由父补交；`41cca011…` 的 Build 因 hook 的 PATH 丢失中止；`e10e30bc…` 上 Worker 已自交 sqlc、完整浏览器 2/2，Go 预检受阻，未完成双槽验收；`0d96e89e…` 第三轮停在 HOME 预检。第四轮修好 HOME，三槽预检通过；前端 16 项定向通过，后端路径拒绝、Web 健康检查 500，两项指定业务测试未运行；3A 在 `1d854bf5` 达标，两支独立自测、合后 verify 及冷恢复乱序的失败→修复→通过均有记录。4A 首轮驱动中断；复跑分仓交付、先问后合、同计划两次平台 run 及最终清理通过，额外脚本套件失败单列 |
+| 题 1 并行/串行 | 同题同基线同模型同强度、同一候选；并行墙钟 ≤ 70%，未命中缓存的输入加输出 ≤ 1.5 倍，验收通过项不少于串行；墙钟比在 0.6–0.8 再跑一对 | 规划修订候选 `41cca011…`：墙钟 1.482、未命中输入加输出 1.753，均失败；验收通过项相同。之前两对分别为 1.628 / 1.780 和 1.944 / 1.473，不跨候选配对。 |
 
 不变量：每人只改一个仓库、同时运行者槽位唯一、报告在下一工具轮送达（阻塞等待最多一个窗口）、只合已收到并检查过的报告且一次一个、根分支未被 Worker 直接修改、无冲突合并不重跑子测试、冲突做聚焦检查、全部合完走 verify。按运行记录核对，不靠模型总结代替 Git 事实。不达标先归类：机制问题补受控测试，决定问题修技能/提示；仅复跑失败项与受影响任务，旧数据保留。

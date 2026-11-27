@@ -71,17 +71,6 @@ impl EnvironmentSnapshot {
         self.0.get(key).map(String::as_str)
     }
 
-    /// Return a private child environment; never mutate the controlling connection or service.
-    pub(crate) fn overlay(&self, overrides: BTreeMap<String, String>) -> Result<Self, AppError> {
-        let mut values = self.0.clone();
-        for (key, value) in overrides {
-            #[cfg(windows)]
-            values.retain(|k, _| !k.eq_ignore_ascii_case(&key));
-            values.insert(key, value);
-        }
-        Self::from_values(values)
-    }
-
     pub fn apply(&self, command: &mut std::process::Command) {
         command.env_clear().envs(&self.0);
     }

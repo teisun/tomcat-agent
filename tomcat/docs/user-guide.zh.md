@@ -938,7 +938,7 @@ tomcat claw --resume
 
 每个 Worker 从**一个仓库的已提交 HEAD** 建工作树，看不到源目录尚未提交的改动。它在自己的分支自测、提交。报告在主 Agent 的工具轮之间送达，空闲时会唤醒它；主 Agent 只合已看过报告的分支，一次一个，冲突做聚焦检查，全部合完再统一验收。回合结束时，Tomcat 用非强制方式删除已合入各仓库当前 HEAD 的分支；未合并的或 Git 拒删的都保留。干净的工作树由 Git 移除；移除失败会保留目录并在报告里给出路径。用 `resume_agent` 传入原 ID 和新指令即可续接：运行中追加指令，结束后恢复原会话。若已合并的分支被删除，会先确认上次提交已包含在仓库当前 HEAD 中，再从该 HEAD 重建同名分支。在设置页「子 Agent → Worker」可单独选模型，不选就继承父会话。
 
-测试会争用端口或数据库时，先改测试使其读取环境变量，提交这个前置改动。在源 checkout 的 `.agents/worker.env` 分两行写 `TEST_PORT=$((3000 + TOMCAT_WORKER_SLOT * 10))` 和 `TEST_DB=app_test_${TOMCAT_WORKER_SLOT}`。这是可执行的 shell 文件，不是 dotenv；执行前应检查，执行失败会停止派发。槽位是整数 `1`–`16`，不补零，共用同一 Tomcat HOME 的不同仓库也不会分到同一在用槽位；`${TOMCAT_WORKTREE}` 是工作树路径。这些变量只进入 Worker 的 shell。文件工具的写入范围是工作树；Bash 沿用命令检查与审批，**不是操作系统沙箱**。
+联调由主 Agent 在合并后跑。文件工具的写入范围是工作树；Bash 沿用命令检查与审批，**不是操作系统沙箱**。
 
 **用户确认提示**（当 `require_approval_for_all_write = true` 时）：
 

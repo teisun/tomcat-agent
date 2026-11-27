@@ -42,6 +42,7 @@ fn resolved_plan_path_prefers_active_external_path() {
         &external_path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
+                build_mode: Default::default(),
                 plan_id: "external_path_plan".into(),
                 goal: "goal".into(),
                 state: PlanFileState::Planning,
@@ -95,6 +96,7 @@ fn concurrent_exit_and_build_leave_one_chat_mode_transition() {
         &plan_path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
+                build_mode: Default::default(),
                 plan_id: "concurrent-plan".into(),
                 goal: "prove concurrent mode transitions are serialized".into(),
                 state: PlanFileState::Planning,

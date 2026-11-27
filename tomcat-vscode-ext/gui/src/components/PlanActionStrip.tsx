@@ -3,7 +3,8 @@ import { useT } from "../i18n/LocaleProvider";
 import type { Speed } from "../../../src/shared/modelSpeed";
 import { buildPickerModels } from "./buildPickerModels";
 import { ModelPicker, type ModelPickerModel } from "./ModelPicker";
-import type { PlanFileState } from "../../../src/shared/planPreviewProtocol";
+import { PlanBuildButton } from "./PlanBuildButton";
+import type { PlanBuildMode, PlanFileState } from "../../../src/shared/planPreviewProtocol";
 
 /**
  * Hybrid (B) in-body action strip: the model dropdown plus the yellow Build
@@ -17,6 +18,8 @@ export function PlanActionStrip({
   buildModel,
   canBuild,
   fileState,
+  buildMode,
+  onSetMode,
   todos,
   onBuild,
   onSelectContextWindow,
@@ -32,6 +35,8 @@ export function PlanActionStrip({
   buildModel: string;
   canBuild: boolean;
   fileState: PlanFileState | null;
+  buildMode?: PlanBuildMode;
+  onSetMode?(mode: PlanBuildMode): void;
   todos?: {worker?: string}[];
   onBuild(): void;
   onSelectContextWindow(modelId: string, contextWindow: number): void;
@@ -68,15 +73,7 @@ export function PlanActionStrip({
         selectedModelId={selectedModelId}
         testId="plan-build-model-select"
       />
-      <button
-        className="tc-button tc-plan-build-button"
-        data-testid="plan-build"
-        disabled={!canBuild}
-        onClick={onBuild}
-        type="button"
-      >
-        {t(isParallelPlan(todos) ? "plan.buildParallel" : fileState === "pending" ? "common.resume" : "plan.build")}
-      </button>
+      <PlanBuildButton state={fileState} parallel={isParallelPlan(todos)} buildMode={buildMode} disabled={!canBuild} testId="plan-build" onBuild={onBuild} onSetMode={onSetMode} />
     </div>
   );
 }

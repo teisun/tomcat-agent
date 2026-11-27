@@ -43,6 +43,8 @@ pub async fn execute_for_tool(
     let questions = parse_and_validate_questions(raw_args)?;
     let recommended = runtime.interaction_policy().questions
         == crate::core::plan_runtime::QuestionPolicy::Recommended;
+    let auto_select = runtime.mode() == crate::core::session::AgentMode::Chat
+        && runtime.executing_plan_id().is_some();
     let result = if let Some(result) = termination.result() {
         result
     } else if recommended {
@@ -70,6 +72,7 @@ pub async fn execute_for_tool(
         panel
             .ask_with_identity(
                 AskQuestionIdentity {
+                    auto_select,
                     session_id: runtime.current_session_id(),
                     tool_call_id: tool_call_id.map(str::to_owned),
                 },
@@ -78,6 +81,9 @@ pub async fn execute_for_tool(
             )
             .await
     };
+    if result.auto_selected && (!auto_select || result.outcome != AskQuestionOutcome::Answered) {
+        return Err(ToolError::Internal("Unexpected timeout answer".into()));
+    }
     if matches!(result.outcome, AskQuestionOutcome::Answered) {
         validate_answers(&questions, &result)?;
     } else if !result.answers.is_empty() {
@@ -89,6 +95,9 @@ pub async fn execute_for_tool(
     let mut payload = answer_to_json(&result);
     if recommended && result.outcome == AskQuestionOutcome::Answered {
         payload["answer_source"] = serde_json::json!("policy_recommended");
+    }
+    if result.auto_selected {
+        payload["answer_source"] = serde_json::json!("timeout_recommended");
     }
     write_ask_question_transcript(runtime, &questions, &payload, tool_call_id);
     Ok(payload)
@@ -191,6 +200,18 @@ pub(crate) fn validate_answers(
                 "Panel returned question_id={}, which does not match question {}",
                 ans.question_id, q.id
             )));
+        }
+        if result.auto_selected
+            && (ans.skipped
+                || !ans.picked_recommended
+                || !q
+                    .options
+                    .iter()
+                    .any(|o| o.recommended && ans.option_ids.as_slice() == [o.id.as_str()]))
+        {
+            return Err(ToolError::Internal(
+                "Automatic answers must select the recommended option".into(),
+            ));
         }
         if ans.skipped {
             if !ans.option_ids.is_empty() {

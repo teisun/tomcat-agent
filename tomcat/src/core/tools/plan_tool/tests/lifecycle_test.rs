@@ -298,6 +298,7 @@ fn concurrent_write_plan_serialized_by_lock() {
     let path = plan_path_for_id("hot_plan").unwrap();
     let base = PlanFile {
         frontmatter: PlanFileFrontmatter {
+            build_mode: Default::default(),
             plan_id: "hot_plan".into(),
             goal: "concurrent".into(),
             state: PlanFileState::Planning,

@@ -334,6 +334,7 @@ fn verify_prompt_uses_active_external_plan_path() {
         &external_path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
+                build_mode: Default::default(),
                 plan_id: "external_path_plan".into(),
                 goal: "goal".into(),
                 state: PlanFileState::Planning,

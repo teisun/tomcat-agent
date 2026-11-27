@@ -1,4 +1,6 @@
 import { memo } from "react";
+import { PlanBuildButton } from "./PlanBuildButton";
+import type { PlanBuildMode } from "../../../src/shared/planPreviewProtocol";
 import { isParallelPlan } from "../../../src/shared/todos";
 import { useLocale, useT } from "../i18n/LocaleProvider";
 import { pluralKey, t as defaultT, type Translator } from "../../../src/shared/i18n";
@@ -110,6 +112,7 @@ export function createPlanFileCardFromTool(
       : undefined;
   return {
     id: item.id,
+    buildMode: item.planActivity?.buildMode,
     overview: item.planActivity?.overview ?? undefined,
     path,
     planId: item.planId ?? null,
@@ -142,6 +145,7 @@ function PlanFileCardComponent({
   modelPicker,
   onBuild,
   onOpenPlanFile,
+  onSetMode,
   planTodos = [],
 }: {
   canBuild: boolean;
@@ -149,6 +153,7 @@ function PlanFileCardComponent({
   item: WebviewPlanFileCard;
   modelPicker?: PlanFileCardModelPicker;
   onBuild(planId: string | null, path: string): void;
+  onSetMode?(path: string, mode: PlanBuildMode): void;
   onOpenPlanFile(path: string): void;
   planTodos?: WebviewTodo[];
 }) {
@@ -241,15 +246,7 @@ function PlanFileCardComponent({
             testId="plan-card-build-model"
           />
         ) : null}
-        <button
-          className="tc-button tc-plan-build-button"
-          data-testid="build-plan"
-          disabled={!buildAllowed}
-          onClick={() => onBuild(item.planId ?? null, item.path)}
-          type="button"
-        >
-          {t(isParallelPlan(item.todos) ? "plan.buildParallel" : item.state === "pending" ? "common.resume" : "plan.build")}
-        </button>
+        <PlanBuildButton state={item.state} parallel={isParallelPlan(item.todos)} buildMode={item.buildMode} disabled={!buildAllowed || creating} testId="build-plan" onBuild={() => onBuild(item.planId ?? null, item.path)} onSetMode={onSetMode && (mode => onSetMode(item.path, mode))} />
       </div>
     </section>
   );
@@ -265,6 +262,7 @@ function arePlanFileCardPropsEqual(
     previous.item === next.item &&
     previous.modelPicker === next.modelPicker &&
     previous.onBuild === next.onBuild &&
+    previous.onSetMode === next.onSetMode &&
     previous.onOpenPlanFile === next.onOpenPlanFile &&
     previous.planTodos === next.planTodos
   );

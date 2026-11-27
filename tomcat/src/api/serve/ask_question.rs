@@ -44,11 +44,15 @@ pub struct ServeAskQuestionBridge {
 }
 
 fn question_frame(pending: &PendingQuestion) -> Result<OutFrame, AppError> {
+    let mut payload = serde_json::to_value(&pending.request)?;
+    if pending.recipient.is_acp {
+        payload["autoSelect"] = false.into();
+    }
     Ok(OutFrame::Control(ControlFrame::request(
         pending.request.request_id.clone(),
         "ask_question",
         Some(pending.session_id.clone()),
-        serde_json::to_value(&pending.request)?,
+        payload,
     )))
 }
 
@@ -278,7 +282,14 @@ impl ServeAskQuestionBridge {
             );
             return Ok(false);
         }
-        let rejection = if observer && parsed.result.outcome != AskQuestionOutcome::Answered {
+        let rejection = if parsed.result.auto_selected
+            && (!entry.request.auto_select
+                || entry.recipient.is_acp
+                || observer
+                || parsed.result.outcome != AskQuestionOutcome::Answered)
+        {
+            Some("automatic selection not enabled for this request")
+        } else if observer && parsed.result.outcome != AskQuestionOutcome::Answered {
             Some("observers may only submit answers")
         } else if parsed.result.outcome == AskQuestionOutcome::Answered
             && crate::core::tools::plan_tool::ask_question::validate_answers(

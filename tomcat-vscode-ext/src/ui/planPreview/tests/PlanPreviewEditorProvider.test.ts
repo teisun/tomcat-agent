@@ -578,11 +578,11 @@ describe("PlanPreviewEditorProvider.handleIntent", () => {
     }
   });
 
-  it("builds the plan using the planId parsed from the document", async () => {
+  it("builds the exact file even when its ID is not its filename", async () => {
     const deps = makeDeps();
     const provider = new PlanPreviewEditorProvider(deps);
     await provider.handleIntent({ messageId: "1", type: "build" }, makeDoc(), vi.fn());
-    expect(deps.buildPlan).toHaveBeenCalledWith("plan-xyz");
+    expect(deps.buildPlan).toHaveBeenCalledWith("/workspace/plans/sample.plan.md");
   });
 
   it("forwards an addSelectionToChat intent with its line range", async () => {
@@ -714,12 +714,12 @@ describe("PlanPreviewEditorProvider active-panel + native controls", () => {
     expect(state?.toolbarStyle).toBe("hybrid");
   });
 
-  it("runBuildForActive builds the focused plan's planId", async () => {
+  it("runBuildForActive builds the focused plan's path", async () => {
     const { deps, provider } = setup();
     await resolveEditor(provider, PLAN_TEXT, docPath);
 
     await provider.runBuildForActive();
-    expect(deps.buildPlan).toHaveBeenCalledWith("plan-xyz");
+    expect(deps.buildPlan).toHaveBeenCalledWith("/workspace/plans/sample.plan.md");
   });
 
   it("clears the active plan when the panel loses focus", async () => {

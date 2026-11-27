@@ -1,6 +1,6 @@
 # Executing an assigned plan
 
-Read the active plan’s dependency diagram. Do not split an ordinary Build at execution time. Finish and commit unassigned prerequisites first (shared contract and test-resource configuration); new worktrees start from that commit.
+Read the active plan’s dependency diagram. Do not split an ordinary Build at execution time. Finish and commit unassigned prerequisites first (shared contract); new worktrees start from that commit.
 
 Dispatch one Worker per ready **name**, not per todo. Use `dispatch_agent` only for new Workers; there is no `id` argument. Continue an existing Worker with `resume_agent({id, prompt})`. Set `name` to the assigned name and `repo` to that group’s repository if different. Respect waves in the plan. Check that each ticket’s assigned IDs match the intended group before marking those items `in_progress`. An item-level error is not a ticket. Continue any independent parent work; if only Workers remain, end the turn rather than polling.
 

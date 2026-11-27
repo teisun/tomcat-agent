@@ -36,6 +36,13 @@ function result(outcome: AskQuestionOutcome, answers: AskQuestionResult["answers
 }
 
 describe("AnswerCard", () => {
+  it("distinguishes a timeout from someone picking the same recommendation", () => {
+    const manual = result("answered", [{questionId:"editor",optionIds:["vscode"],pickedRecommended:true}]);
+    const {rerender} = render(<AnswerCard questions={questions} result={manual}/>);
+    expect(screen.queryByText(/after timeout/)).toBeNull();
+    rerender(<AnswerCard questions={questions} result={{...manual, autoSelected:true}}/>);
+    expect(screen.getByText(/after timeout/)).toBeTruthy();
+  });
   it("shows every question and option while distinguishing answered and question-level skipped", () => {
     render(
       <AnswerCard

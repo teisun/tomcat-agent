@@ -17,6 +17,7 @@ mod verify_test;
 
 pub(super) fn sample_frontmatter() -> super::file_store::PlanFileFrontmatter {
     super::file_store::PlanFileFrontmatter {
+        build_mode: Default::default(),
         plan_id: "demo_plan_1".to_string(),
         goal: "为 chat 模式补齐 todos 与 /plan 闭环".to_string(),
         state: super::file_store::PlanFileState::Planning,

@@ -11,8 +11,8 @@ export interface PendingErrorRecovery {
   action: "retry" | "resume";
   dueAt: number;
 }
-const CLOCK: ErrorRecoveryClock = { now: () => Date.now(), setTimeout, clearTimeout };
-const DELAY_MS = 5 * 60 * 1_000;
+export const CLOCK: ErrorRecoveryClock = { now: () => Date.now(), setTimeout, clearTimeout };
+export const DELAY_MS = 5 * 60 * 1_000;
 
 // Take over only when an intent invalidates automatic recovery before execution/deadline checks can see it.
 const TAKEOVER = new Set<WebviewIntent["type"]>([

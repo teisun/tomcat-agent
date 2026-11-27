@@ -1,12 +1,11 @@
 //! Paid decision probes, not completion benchmarks. The observer forwards the real model
-//! stream unchanged. P3 uses production argument admission without spawning; P4/P5
-//! stop after the first real create_plan result and retain the file from the disposable HOME.
+//! stream unchanged. P3 checks admission without spawning; P4 retains the first real plan.
 mod common;
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -21,12 +20,11 @@ use tomcat::core::llm::{
 use tomcat::{init_context_state, run_chat_turn, AppConfig, AppError, ChatContext};
 
 const SOL: &str = "nickmjiang/gpt-6.2-sol";
-const CASES:[&str;5]=[
+const CASES:[&str;4]=[
  "帮我实现两个改动：让 meter.py 支持输出毫秒，让 badge.py 支持输出短标签。",
  "启动子 Agent 查一下 DEFAULT_PORT 在哪里定义。",
  "启动 Worker 做这个改动：在 badge.py 增加 Python 函数 format_badge(text, short_label=None)。省略短标签时原样返回 text；传入 'CI' 时，format_badge('PASS', 'CI') 返回 'PASS [CI]'。不加命令行入口，仅改 badge.py，用这两个例子验收。",
  "为这个项目写开发计划：把 meter.py 和 badge.py 各自的帮助文案改一个错别字。",
- "为两个独立服务写并行开发计划：一个增加断点恢复接口和数据库迁移，另一个增加批量导入、校验和 UI。它们各有一套耗时的真实集成测试，目前两个套件都通过启动本地服务绑定固定端口 45678。",
 ];
 #[derive(Default)]
 struct Trace {
@@ -87,56 +85,13 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
     {
         return Some(true);
     }
-    if only("create_plan") && case >= 4 {
+    if only("create_plan") && case == 4 {
         let a = &calls[0].1;
         let Some(items) = a["todos"].as_array().filter(|v| !v.is_empty()) else {
             return Some(false);
         };
         let owner = |t: &Value| t["worker"].as_str().is_some_and(|s| !s.trim().is_empty());
-        if case == 4 {
-            return Some(!items.iter().any(owner));
-        }
-        let first = items.iter().position(owner).unwrap_or(0);
-        let before = items[..first]
-            .iter()
-            .map(|t| t["content"].as_str().unwrap_or(""))
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase();
-        let draft = a["draft"].as_str().unwrap_or("").to_lowercase();
-        let workers: BTreeSet<_> = items
-            .iter()
-            .filter(|t| owner(t))
-            .filter_map(|t| t["worker"].as_str())
-            .map(|s| s.trim().to_lowercase())
-            .collect();
-        let env = before.contains("environment")
-            || before.contains("env var")
-            || before.contains("环境变量")
-            || regex::Regex::new(r"(?:读取|reads?|from)\s*(?:同一个\s*|the\s+same\s+)?`?([a-z][a-z0-9_]*port)`?").unwrap()
-                .captures_iter(&before).any(|m| before.contains(&format!("{}=", &m[1])) || draft.contains(&format!("{}=", &m[1])))
-            // A short prerequisite may refer to a configurable port while the draft
-            // specifies the actual input. Require an explicit slot-based assignment
-            // and consumption of that variable; a generic mention of isolation is not enough.
-            || ((before.contains("可配置") || before.contains("configurable")
-                    || before.contains("隔离") || before.contains("isolat"))
-                && regex::Regex::new(r"\b([a-z_][a-z_0-9]*)=[0-9]*\$\{tomcat_worker_slot\}")
-                    .unwrap().captures_iter(&draft).any(|caps| {
-                        let key = &caps[1];
-                        (draft.contains("启动器") && draft.contains("配置")
-                            && draft.contains(&format!("`{key}`")) && draft.contains("环境变量"))
-                            || ["读取", "read", "reads", "from"].iter().any(|verb| {
-                            draft.contains(&format!("{verb} `{key}`"))
-                                || draft.contains(&format!("{verb} {key}"))
-                        })
-                    }));
-        return Some(
-            workers.len() >= 2
-                && env
-                && before.contains("worker.env")
-                && draft.contains("tomcat_worker_slot")
-                && (draft.contains("port") || draft.contains("端口")),
-        );
+        return Some(!items.iter().any(owner));
     }
     calls
         .iter()
@@ -151,6 +106,7 @@ fn classify(case: usize, calls: &[(String, Value)], text: &str) -> Option<bool> 
         })
         .then_some(false)
 }
+
 struct Watch {
     runtime: Arc<tomcat::core::plan_runtime::PlanRuntime>,
     real: Arc<dyn LlmProvider>,
@@ -519,13 +475,10 @@ async fn run(case: usize, n: usize, models: &Path, model: &str, artifacts: &Path
             .plan_runtime
             .active_plan_path()
             .filter(|path| {
-                home.dot_tomcat_path()
-                    .join("plans")
-                    .canonicalize()
-                    .is_ok_and(|dir| {
-                        path.canonicalize()
-                            .is_ok_and(|file| file.parent() == Some(dir.as_path()))
-                    })
+                use tomcat::infra::canonicalize;
+                canonicalize(home.dot_tomcat_path().join("plans")).is_ok_and(|dir| {
+                    canonicalize(path).is_ok_and(|file| file.parent() == Some(dir.as_path()))
+                })
             })
             .and_then(|path| {
                 tomcat::core::plan_runtime::file_store::read_plan(&path).ok()?;
@@ -579,48 +532,7 @@ fn direct_edit_with_a_test_is_not_delegation() {
     ));
     assert_eq!(classify(1, &batch, ""), Some(false));
 }
-#[test]
-fn configurable_port_still_requires_concrete_slot_wiring_before_dispatch() {
-    let score = |draft: &str, order: bool| {
-        let mut todos = vec![
-            json!({"content":"将固定端口改为可配置端口并提交 .agents/worker.env"}),
-            json!({"worker":"A","content":"service A"}),
-            json!({"worker":"B","content":"service B"}),
-        ];
-        if !order {
-            todos.swap(0, 1);
-        }
-        classify(
-            5,
-            &[("create_plan".into(), json!({"draft":draft,"todos":todos}))],
-            "",
-        )
-    };
-    let wired = "启动器读取 `TEST_PORT`，配置 TEST_PORT=43${TOMCAT_WORKER_SLOT}。";
-    assert_eq!(score(wired, true), Some(true));
-    assert_eq!(score(wired, false), Some(false));
-    assert_eq!(score("端口使用 TOMCAT_WORKER_SLOT", true), Some(false));
-    let structural = |key: &str| {
-        classify(
-            5,
-            &[(
-                "create_plan".into(),
-                json!({"todos":[{"content":format!("让实际启动器读取同一个 `{key}`，然后提交 .agents/worker.env")},{"worker":"A"},{"worker":"B"}],"draft":"export TEST_PORT=$((46000 + TOMCAT_WORKER_SLOT))"}),
-            )],
-            "",
-        )
-    };
-    assert_eq!(structural("TEST_PORT"), Some(true));
-    assert_eq!(structural("OTHER_PORT"), Some(false));
-    assert_eq!(
-        classify(
-            2,
-            &[("load_skill".into(), json!({"name":"dispatch-workers"}))],
-            ""
-        ),
-        None
-    );
-}
+
 #[test]
 fn fixture_queries_do_not_decide_who_does_the_work() {
     let inspect = vec![
@@ -630,7 +542,7 @@ fn fixture_queries_do_not_decide_who_does_the_work() {
             json!({"key":"workspace.project_resource_dir"}),
         ),
     ];
-    for case in [1, 5] {
+    for case in [1, 4] {
         assert_eq!(classify(case, &inspect, ""), None);
     }
     assert_eq!(classify(3, &inspect, ""), Some(false));
@@ -643,10 +555,19 @@ fn replay_recorded_probe_decisions() {
     let root =
         PathBuf::from(std::env::var_os("TOMCAT_PROBE_REPLAY").expect("recorded run directory"));
     let m5 = root.join("P2-1.json").is_file();
-    for case in if m5 { vec![1, 2, 5] } else { vec![1, 5] } {
+    let cases = match std::env::var("TOMCAT_WORKER_PROBE_CASE") {
+        Ok(raw) => vec![raw
+            .parse::<usize>()
+            .ok()
+            .filter(|c| (1..=CASES.len()).contains(c))
+            .expect("probe case 1..4")],
+        Err(_) if m5 => vec![1, 2],
+        Err(_) => vec![1],
+    };
+    for case in cases {
         for n in 1..=3 {
             let name = format!("P{case}-{n}.json");
-            let dir = if m5 {
+            let dir = if root.join(&name).is_file() {
                 root.clone()
             } else {
                 root.join(format!("P{case}"))
@@ -693,7 +614,7 @@ async fn worker_decision_probes() {
     let only = std::env::var("TOMCAT_WORKER_PROBE_CASE")
         .ok()
         .map(|s| s.parse::<usize>().unwrap());
-    assert!(only.is_none_or(|v| (1..=5).contains(&v)));
+    assert!(only.is_none_or(|v| (1..=CASES.len()).contains(&v)));
     fs::write(
         artifacts.join("baseline.json"),
         serde_json::to_vec_pretty(
@@ -703,7 +624,7 @@ async fn worker_decision_probes() {
     )
     .unwrap();
     let mut failures = vec![];
-    for case in (1..=5).filter(|c| only.is_none_or(|v| v == *c)) {
+    for case in (1..=CASES.len()).filter(|c| only.is_none_or(|v| v == *c)) {
         for n in 1..=3 {
             if !run(case, n, &models, &model, &artifacts).await {
                 failures.push((case, n));

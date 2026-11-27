@@ -15,9 +15,7 @@ One Worker, one Git repository, one self-contained brief. The child does not see
 - **Scope and contract:** owned files, shared interface, non-goals, project-specific restrictions and dependencies.
 - **Done when:** observable behavior, focused verification commands and what evidence to record. Respect user restrictions on commands. Pass the command and its worktree-relative working directory; leave inherited toolchain and cache settings in the environment. Do not copy paths from the parent shell into a Worker command.
 
-The runtime supplies the checkout, branch, baseline, slot, plan and private todo paths. Do not invent them. A Worker starts at committed HEAD, not the parent’s uncommitted changes. If those changes are prerequisites, resolve that before dispatch. Check whether tests compete for ports, databases or output directories. Use the source checkout’s `.agents/worker.env` and `${TOMCAT_WORKER_SLOT}` / `${TOMCAT_WORKTREE}` rather than changing shared services or the parent environment.
-
-`worker.env` is executable shell code, not dotenv. Use unpadded slots 1–16. For example, `TEST_PORT=$((3000 + TOMCAT_WORKER_SLOT * 10))`. Review the file before running it; self-check the largest slot without printing the whole environment: `TOMCAT_WORKER_SLOT=16 TOMCAT_WORKTREE=/tmp/w sh -ec 'set -a; . ./.agents/worker.env; printf "%s\n" "$TEST_PORT"'` (expected 3160 with this mapping).
+The runtime supplies the checkout, branch, baseline, slot, plan and private todo paths. Do not invent them. A Worker starts at committed HEAD, not the parent’s uncommitted changes. If those changes are prerequisites, resolve that before dispatch.
 
 ## Integrate one report
 

@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useState } from "react";
 import { useT } from "../i18n/LocaleProvider";
 
 import { AttachmentStrip } from "./AttachmentStrip";
+import { useCountdown } from "./useCountdown";
 import { ReferenceChip } from "./ReferenceChip";
 import { InvocationChip } from "./InvocationChip";
 import { ChatMarkdown } from "./markdown/ChatMarkdown";
@@ -60,16 +61,8 @@ function MessageBubbleComponent({
       ? item.recoveryAction
       : null;
   const recoveryHintId = useId();
-  const [now, setNow] = useState(Date.now);
   const deadline = recoveryAction ? recoveryDueAt : undefined;
-  useEffect(() => {
-    if (deadline === undefined) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [deadline]);
-  const seconds = deadline === undefined ? null : Math.max(0, Math.ceil((deadline - now) / 1_000));
-  const countdown = seconds === null ? null : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const countdown = useCountdown(deadline);
   const showHeader = item.kind === "error" && recoveryAction === null;
   const statusIcon =
     item.kind === "notice" ? "codicon-info" : item.kind === "warn" ? "codicon-warning" : null;

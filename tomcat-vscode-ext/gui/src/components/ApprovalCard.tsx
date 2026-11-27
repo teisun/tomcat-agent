@@ -1,5 +1,6 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useT } from "../i18n/LocaleProvider";
+import { useCountdown } from "./useCountdown";
 import { pluralKey } from "../../../src/shared/i18n";
 
 import {
@@ -56,6 +57,8 @@ function ApprovalCardComponent({
   draft: suppliedDraft,
   item,
   onAnswer,
+  autoSelectDueAt,
+  onCancelAutoSelect,
   onCollapsedChange,
   onDraftChange,
   pendingGroupCount = 1,
@@ -66,6 +69,8 @@ function ApprovalCardComponent({
   draft?: ApprovalAnswerDraft;
   item: WebviewApprovalCard;
   onAnswer(sessionId: string, requestId: string, result: AskQuestionResult): void;
+  autoSelectDueAt?: number;
+  onCancelAutoSelect?(): void;
   onCollapsedChange?(collapsed: boolean): void;
   onDraftChange(sessionId: string, requestId: string, draft: ApprovalAnswerDraft): void;
   pendingGroupCount?: number;
@@ -74,6 +79,7 @@ function ApprovalCardComponent({
 }) {
   const t = useT();
   const locale = useLocale();
+  const countdown = useCountdown(item.live && !item.resolved ? autoSelectDueAt : undefined);
   const draft = suppliedDraft ?? createApprovalAnswerDraft(item);
   const isPendingPanel = presentation === "pending";
   const questions = item.request.questions;
@@ -209,6 +215,10 @@ function ApprovalCardComponent({
           {isPendingPanel ? <span aria-hidden="true" className="codicon codicon-question" /> : null}
           {t("question.title")}
         </h3>
+        {countdown !== null && <div className="tc-approval-card__timer">
+          <span>{t("question.autoSelectIn", {time: countdown})}</span>{" "}
+          <button type="button" onClick={onCancelAutoSelect}>{t("question.cancelAutoSelect")}</button>
+        </div>}
         {isPendingPanel ? (
           <div className="tc-approval-card__navigation">
             {extraGroupCount > 0 ? (
@@ -398,6 +408,8 @@ function areApprovalCardPropsEqual(
     && previous.presentation === next.presentation
     && previous.collapsed === next.collapsed
     && previous.pendingGroupCount === next.pendingGroupCount
+    && previous.autoSelectDueAt === next.autoSelectDueAt
+    && previous.onCancelAutoSelect === next.onCancelAutoSelect
     && previous.onAnswer === next.onAnswer
     && previous.onCollapsedChange === next.onCollapsedChange
     && previous.onDraftChange === next.onDraftChange

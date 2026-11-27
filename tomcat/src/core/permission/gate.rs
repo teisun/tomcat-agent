@@ -63,6 +63,11 @@ pub trait PermissionGate: Send + Sync {
     /// 把一个会话级授权写入 SessionGrants（confirm 通过 / 拖入路径）。
     fn grant_session(&self, path: PathBuf, trigger: GrantTrigger);
 
+    /// Scoped gates can confine an approved path to the requested operation.
+    fn grant_confirmed_path(&self, _op: PrimitiveOperation, path: PathBuf) {
+        self.grant_session(path, GrantTrigger::UserConfirm);
+    }
+
     /// 把当前会话新增的 path_rule 写入运行时规则集，让 deny / readonly 立即生效。
     fn grant_path_rule(&self, rule: PathRule);
 }

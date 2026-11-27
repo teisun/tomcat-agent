@@ -56,5 +56,5 @@ fn runtime_reminders_point_final_acceptance_to_the_verify_skill() {
     ));
     assert!(verification
         .contains("Do not schedule the same test family once per todo and again at the end"));
-    assert!(executor.contains("load_skill(verify)"));
+    assert!(executor.contains("## Finishing and verifying"));
 }

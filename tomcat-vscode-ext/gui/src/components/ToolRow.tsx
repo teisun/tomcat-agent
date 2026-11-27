@@ -743,6 +743,7 @@ function parseAskQuestionResult(
   try {
     const parsed = JSON.parse(summary) as {
       answers?: unknown[];
+      answer_source?: unknown;
       cancelled?: unknown;
       outcome?: unknown;
     };
@@ -814,6 +815,7 @@ function parseAskQuestionResult(
       answers: answers.filter(
         (entry): entry is AskQuestionAnswer => entry !== null,
       ),
+      autoSelected: parsed.answer_source === "timeout_recommended",
       cancelled: parsed.cancelled,
       outcome,
     };

@@ -115,7 +115,7 @@ pub(crate) fn run(ctx: &ChatContext, cmd: PlanCommand) -> ChatCommandOutcome {
                         eprintln!("[plan] warning: {w}");
                     }
                     return ChatCommandOutcome::Continue {
-                        line: format!("start building {}", outcome.plan_path.to_string_lossy()),
+                        line: outcome.entry_line(),
                         echo_user: true,
                         history_line: None,
                     };
