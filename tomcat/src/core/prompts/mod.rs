@@ -8,6 +8,7 @@
 pub enum PromptKey {
     SystemCoreIdentity,
     SystemToolInstructions,
+    SystemUserInvocations,
     SystemOutputConventions,
     SystemParallelTools,
     SystemPagedReading,
@@ -35,6 +36,7 @@ pub fn load(key: PromptKey) -> &'static str {
     match key {
         PromptKey::SystemCoreIdentity => include_str!("templates/system/core_identity.txt"),
         PromptKey::SystemToolInstructions => include_str!("templates/system/tool_instructions.txt"),
+        PromptKey::SystemUserInvocations => include_str!("templates/system/user_invocations.txt"),
         PromptKey::SystemOutputConventions => {
             include_str!("templates/system/output_conventions.txt")
         }

@@ -368,8 +368,10 @@ fn register_execution_sections(builder: &mut SystemPromptBuilder, tools: Option<
         |name: &str| tools.is_none_or(|defs| defs.iter().any(|v| v["function"]["name"] == name));
     builder.register(Box::new(ToolInstructionsSection(
         crate::core::tools::contract::catalog::render_tool_guidelines_for(has),
-        has("load_skill"),
     )));
+    if tools.is_none() {
+        builder.register(Box::new(UserInvocationsSection));
+    }
     builder.register(Box::new(ParallelToolsSection));
     if has("read") {
         builder.register(Box::new(PagedReadingSection));
@@ -412,7 +414,7 @@ pub(crate) fn build_worker_system_prompt(
     )
 }
 
-struct ToolInstructionsSection(String, bool);
+struct ToolInstructionsSection(String);
 
 impl SystemPromptSection for ToolInstructionsSection {
     fn section_name(&self) -> &str {
@@ -421,19 +423,24 @@ impl SystemPromptSection for ToolInstructionsSection {
     fn render(&self, _context: &WorkspaceContext) -> String {
         // 跨工具规则从 catalog 的 prompt_guidelines 聚合去重后注入 {tool_guidelines}，
         // 只说一遍，避免在每条 description 里逐工具重复（见 catalog.rs 成功率红线注释）。
-        let rendered = render_prompt(
+        render_prompt(
             PromptKey::SystemToolInstructions,
             &[("tool_guidelines", &self.0)],
-        );
-        if self.1 {
-            rendered
-        } else {
-            rendered
-                .lines()
-                .filter(|line| !line.contains("load_skill"))
-                .collect::<Vec<_>>()
-                .join("\n")
-        }
+        )
+    }
+    fn priority(&self) -> u32 {
+        20
+    }
+}
+
+struct UserInvocationsSection;
+
+impl SystemPromptSection for UserInvocationsSection {
+    fn section_name(&self) -> &str {
+        "user_invocations"
+    }
+    fn render(&self, _: &WorkspaceContext) -> String {
+        load_prompt(PromptKey::SystemUserInvocations).into()
     }
     fn priority(&self) -> u32 {
         20

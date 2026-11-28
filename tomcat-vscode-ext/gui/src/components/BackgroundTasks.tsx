@@ -7,7 +7,7 @@ import { DockSection } from './DockSection';
 export interface TaskView {
   rows: BackgroundTask[];
   stop?(row: BackgroundTask): void;
-  open?(row: ChildTask): void;
+  open?(row: ChildTask, origin: HTMLButtonElement): void;
   settings?(row: ChildTask): void;
   shellTitle?(row: BackgroundTask): string | undefined;
 }
@@ -20,6 +20,11 @@ export function stateLabel(state: BackgroundTask['state']) {
   return state[0].toUpperCase() + state.slice(1);
 }
 
+const stateIcons = {running: 'record', stopping: 'record', completed: 'pass', failed: 'error', stopped: 'circle-slash', interrupted: 'circle-slash'} as const;
+export function TaskStatusIcon({state}: {state: BackgroundTask['state']}) {
+  return <span className={`tc-task-status codicon codicon-${stateIcons[state]}`} data-state={state} aria-hidden="true"/>;
+}
+
 function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
   const { stop, open, settings, shellTitle } = useContext(TasksContext);
   const t = useT();
@@ -28,11 +33,12 @@ function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
   const state = stateLabel(row.state);
   return <li className="tc-background-task" data-task-id={row.id} data-state={row.state}>
     <div className="tc-background-task__header">
+      <TaskStatusIcon state={row.state}/>
       {row.kind === 'subagent' && open
-        ? <button type="button" data-testid={detail ? 'card-child-title' : 'dock-child-title'} className="tc-background-task__title" title={title} onClick={() => open(row)}>{title}</button>
+        ? <button type="button" data-testid={detail ? 'card-child-title' : 'dock-child-title'} className="tc-background-task__title" title={title} onClick={e => open(row, e.currentTarget)}>{title}</button>
         : <span className="tc-background-task__title" title={title}>{title}</span>}
       {row.kind === 'subagent' && (settings
-        ? <button type="button" data-testid="child-role-settings" className="tc-background-task__role" onClick={() => settings(row)}>{role}</button>
+        ? <button type="button" data-testid="child-role-settings" className="tc-background-task__role" title={t('task.configureModel')} onClick={() => settings(row)}>{role}</button>
         : <small className="tc-background-task__role">{role}</small>)}
       {activeTask(row) && stop && <button type="button" className="tc-background-task__stop" data-testid={`${detail ? 'card' : 'dock'}-stop-${row.kind}`} disabled={row.state === 'stopping'} aria-label={t('task.stop', { title })} onClick={() => stop(row)}>Stop</button>}
     </div>
@@ -57,8 +63,8 @@ export function ChildTaskCard({ item }: { item: WebviewToolCard }) {
   if (item.isError || resume) return null; // The tool row already displays the dispatch error.
   const tasks = Array.isArray(item.args?.tasks) ? item.args.tasks : [];
   return <ul className="tc-task-list">{tasks.map((task, i) => <li className="tc-background-task" key={i}>
-    <div className="tc-background-task__header"><span className="tc-background-task__title">{String(task?.description || task?.id || 'Explorer')}</span></div>
-    <small className="tc-background-task__activity">{item.status === 'complete' ? 'Interrupted' : t('progress.working')}</small>
+    <div className="tc-background-task__header"><TaskStatusIcon state={item.status === 'complete' ? 'interrupted' : 'running'}/><span className="tc-background-task__title">{String(task?.description || task?.id || roleLabel('explorer'))}</span></div>
+    <small className="tc-background-task__activity">{item.status === 'complete' ? stateLabel('interrupted') : t('progress.working')}</small>
   </li>)}</ul>;
 }
 

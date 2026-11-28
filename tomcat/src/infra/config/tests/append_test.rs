@@ -53,6 +53,33 @@ fn append_extra_root_appends_once() {
 }
 
 #[test]
+fn malformed_glob_rejected_without_rewriting_configuration() {
+    let dir = TempDir::new().unwrap();
+    let path = empty_config_file(&dir);
+    let before = std::fs::read(&path).unwrap();
+    let rule = PathRule::new("broken/*[", PathRuleMode::Deny);
+    let mut cfg = load_config_toml_file(&path).unwrap();
+    cfg.primitive.path_rules.push(rule.clone());
+    assert!(super::super::validate_config(&cfg)
+        .unwrap_err()
+        .to_string()
+        .contains(&rule.path));
+    assert!(append_path_rule_to_disk(&path, rule).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn literal_brace_prefix_agrees_with_runtime() {
+    let dir = TempDir::new().unwrap();
+    let base = dir.path().join("literal}");
+    std::fs::create_dir(&base).unwrap();
+    let rule = PathRule::new(base.join("*.rs").to_string_lossy(), PathRuleMode::Deny);
+    rule.validate().unwrap();
+    assert!(rule.matches(&base.join("main.rs")));
+    assert!(!rule.matches(&base.join("main.c")));
+}
+
+#[test]
 fn append_path_rule_dedupes() {
     let dir = TempDir::new().unwrap();
     let p = empty_config_file(&dir);

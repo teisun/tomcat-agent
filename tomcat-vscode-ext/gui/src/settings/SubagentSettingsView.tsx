@@ -14,13 +14,13 @@ export function SubagentSettingsView({state,cards,vscodeApi}:{state:SettingsStat
   },[state.focusRole?.role,state.focusRole?.revision]);
   return <SettingsShell state={state} vscodeApi={vscodeApi}><main className="tc-settings-shell__content">
     <header className="tc-settings-shell__header"><h1>{t('settings.subagents')}</h1></header>
-    {state.error && <p role="alert">{state.error}</p>}{state.warnings?.map(w=><p key={w} role="alert">{w}</p>)}{state.status && <p role="status">{state.status}</p>}
-    {childRoles.filter(role=>role !== 'worker' || state.subagentModels?.worker !== undefined).map(role=>{const locked=role==='plan_reviewer' && state.planReviewerModelLocked;
+    {state.error && <div className="tc-banner tc-banner--warning" role="alert">{state.error}</div>}{state.warnings?.map(w=><div className="tc-banner tc-banner--warning" key={w} role="alert">{w}</div>)}{state.status && <p role="status">{state.status}</p>}
+    <div className="tc-settings-groups">{childRoles.filter(role=>role !== 'worker' || state.subagentModels?.worker !== undefined).map(role=>{const locked=role==='plan_reviewer' && state.planReviewerModelLocked;
       return <section className="tc-settings-group" key={role} id={`subagent-${role}`} tabIndex={-1}>
-        <h2>{childRoleLabel[role]}</h2><p>{t(`subagent.${role}`)}</p>
+        <h2 className="tc-settings-group__title">{childRoleLabel[role]}</h2><p className="tc-muted">{t(`subagent.${role}`)}</p>
         <ModelRolePicker role={role} canSet={!!state.ready && !!state.subagentModels && !!state.capabilities.updateSubagentSettings && !locked} cards={cards} models={state.models} modelId={state.subagentModels?.[role] ?? ''} onSelect={id=>send(vscodeApi,{type:'updateSubagentSettings',data:{role,model:id || null}})}/>
-        {locked && <p>{t('subagent.envLocked')}</p>}
+        {locked && <p className="tc-muted">{t('subagent.envLocked')}</p>}
       </section>;
-    })}
+    })}</div>
   </main></SettingsShell>;
 }

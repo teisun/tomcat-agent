@@ -52,7 +52,7 @@ export function SessionFilesDock({ sessionId, files, busy, readOnly = false, onI
       {sourceTurnId ? <SessionFilesList sessionId={sessionId} sourceTurnId={sourceTurnId} files={rows} busy={busy || !!pending} readOnly={readOnly} onIntent={onIntent} listRef={listRef}
         onUndo={file => setConfirmation({ files: [file], skipped: 0 })} /> : null}
     </DockSection>
-    {files?.error && !rows.length ? <div className="tc-session-dock__error" role="status">{t("files.loadFailed")} <button type="button" onClick={refresh}>{t("common.retry")}</button></div> : null}
+    {files?.error && !rows.length ? <div className="tc-session-dock__error" role="status">{t("files.loadFailed")} <button type="button" className="tc-link-button" onClick={refresh}>{t("common.retry")}</button></div> : null}
     {error ? <div className="tc-session-files__error" role="alert">{error === true ? t("files.updateFailed") : error}</div> : null}
     {confirmation ? <UndoFilesConfirmDialog files={confirmation.files} skipped={confirmation.skipped} busy={disabled} onCancel={() => setConfirmation(null)} onConfirm={confirm} /> : null}
   </>;

@@ -82,9 +82,8 @@ fn planning_surface_omits_package_install_but_chat_surface_keeps_it() {
                 .contains("explicit Worker requests only"));
         }
         assert!(props.get("id").is_none());
-        for key in ["repo", "name"] {
-            assert_eq!(props.get(key).is_some(), expected.len() == 2, "{key}");
-        }
+        assert_eq!(props.get("repo").is_some(), expected.len() == 2);
+        assert!(props.get("name").is_none());
         assert_eq!(
             def["function"]["description"]
                 .as_str()
@@ -787,6 +786,24 @@ fn workspace_state_priority_between_paged_reading_and_workspace_context() {
         .expect("workspace ctx");
     assert!(paged_pos < state_pos, "state 应在 paged 之后");
     assert!(state_pos < ctx_pos, "state 应在 workspace ctx 之前");
+}
+
+#[test]
+fn explicit_invocations_only_belong_to_the_main_session() {
+    let instruction = "If a user message contains a <command> or <skill> block";
+    let main = build_system_prompt_with_state(fixture_context(), fixture_state());
+    assert!(main.contains(instruction));
+    let worker = build_worker_system_prompt(
+        fixture_context(),
+        &[serde_json::json!({"function":{"name":"load_skill"}})],
+        &fixture_skill_set(),
+        &SkillsConfig::default(),
+        400_000,
+        String::new(),
+        &serde_json::json!({}),
+    );
+    assert!(worker.contains("load_skill"));
+    assert!(!worker.contains(instruction));
 }
 
 #[test]

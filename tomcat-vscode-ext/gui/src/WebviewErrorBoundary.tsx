@@ -34,7 +34,7 @@ function WebviewErrorFallback({ error }: { error: Error }) {
       <h1>{t("webview.error.title")}</h1>
       <p>{t("webview.error.description")}</p>
       <pre>{error.message || "Unknown webview error"}</pre>
-      <button onClick={() => window.location.reload()} type="button">
+      <button className="tc-button tc-button--secondary" onClick={() => window.location.reload()} type="button">
         {t("common.reload")}
       </button>
     </main>

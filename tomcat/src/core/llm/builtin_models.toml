@@ -224,29 +224,31 @@ max_output_tokens = 128000
 capabilities = { vision = true, files = true, tools = true, reasoning = true }
 
 [[models]]
+# Sources: https://ai.google.dev/gemini-api/docs/models and https://ai.google.dev/gemini-api/docs/pricing
 id = "google/gemini-4-carbon"
 model_name = "gemini-4-carbon"
 api = "google-gemini"
 provider = "google"
-api_key_env = "GOOGLE_API_KEY"
+api_key_env = "GEMINI_API_KEY"
 base_url = "https://generativelanguage.googleapis.com"
 thinking_format = "gemini"
 supported_reasoning_levels = ["low", "medium", "high"]
-context_window = 400000
+context_window = 1048576
 context_window_options = [400000, 1048576]
 max_output_tokens = 65536
 capabilities = { vision = true, files = true, tools = true, reasoning = true }
 
 [[models]]
+# Sources: https://ai.google.dev/gemini-api/docs/models and https://ai.google.dev/gemini-api/docs/pricing
 id = "google/gemini-4-neon"
 model_name = "gemini-4-neon"
 api = "google-gemini"
 provider = "google"
-api_key_env = "GOOGLE_API_KEY"
+api_key_env = "GEMINI_API_KEY"
 base_url = "https://generativelanguage.googleapis.com"
 thinking_format = "gemini"
 supported_reasoning_levels = ["low", "medium", "high", "xhigh"]
-context_window = 400000
+context_window = 1048576
 context_window_options = [400000, 1048576]
 max_output_tokens = 65536
 capabilities = { vision = true, files = true, tools = true, reasoning = true }

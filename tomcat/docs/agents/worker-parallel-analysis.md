@@ -115,19 +115,21 @@
 
 ### 候选的七条慢查询回放（不是完整 Build）
 
-从旧串行 transcript 按 `stats.elapsedMs` 取最慢七条，在原串行工作树回放一次。候选是 debug 构建，临时空 PATH，所有成功响应均标记 `tier2`。右列是独立运行本机 `rg` 的进程墙钟；文件枚举用 `rg --files -g`。未运行多次求中位数；回放与新试验准备有时间重叠。
+从旧串行 transcript 按 `stats.elapsedMs` 选取最慢七条，保留原顺序和参数。旧工具列是当时自报耗时；历史 debug 是单次工具调用墙钟；独立 `rg` 是另起进程的墙钟（文件枚举用 `rg --files -g`），不含 Tomcat 权限、分页或结果处理，也不是 Tomcat Tier1。最新一列是在现存历史 Multica 工作树上，用整改后的 release 二进制、空 PATH、默认 10 秒预算顺序回放三轮的墙钟中位数；不包含编译时间。
 
-| 查询（缩写） | 旧兜底 / 秒 | 新兜底 / 秒 | 本次 rg / 毫秒 |
-|---|---:|---:|---:|
-| `server` / `lumberjack` | 49.004 | 0.718 | 41 |
-| 不存在的 `server/internal/telemetry` | 29.085（误扫父目录） | 0.001（正确报错） | 19（退出 2） |
-| `server` / SQL 方法 | 18.657 | 10.076（截断） | 777 |
-| 列 `**/*telemetry*.go` | 16.569 | 1.504 | 29 |
-| handler / profile 调用 | 14.775 | 3.699 | 45 |
-| packages / 机器查找 | 14.206 | 6.668 | 154 |
-| packages / profile 或 sync | 11.233 | 0.620 | 70（无匹配） |
+| 查询（缩写） | 旧工具 / 秒 | 历史 debug / 秒 | 独立 rg / 毫秒 | 本轮 release 中位 / 毫秒 | release 扫描数 |
+|---|---:|---:|---:|---:|---:|
+| `server` / `lumberjack` | 49.004 | 0.718 | 41 | 97.212 | 2 |
+| 不存在的 `server/internal/telemetry` | 29.085（误扫父目录） | 0.001（报错） | 19（退出 2） | 0.344（预期报错） | — |
+| `server` / SQL 方法 | 18.657 | 10.076（超时截断） | 777 | 546.258 | 4131 |
+| 列 `**/*telemetry*.go` | 16.569 | 1.504 | 29 | 51.161 | 11 |
+| handler / profile 调用 | 14.775 | 3.699 | 45 | 77.655 | 590 |
+| packages / 机器查找 | 14.206 | 6.668 | 154 | 271.178 | 2368 |
+| packages / profile 或 sync | 11.233 | 0.620 | 70（无匹配） | 54.470 | 18 |
 
-**未达到“全部低于 1 秒”的预期。** 4 条仍超过 1 秒，其中 1 条在原 10 秒预算处截断，不能把未搜完算作加速成功。原计划的 9–49 秒和 19–32 毫秒是当时的汇总，并非这七行的逐条原始回执。此次原件：`/private/tmp/tomcat-2a-single.wd9Uh7/{queries,rg,fallback}.json`；一次性测试源在同一目录，不入库。
+**release 的六条有效查询中位数均低于 1 秒，但不是每次都低于 1 秒。** SQL 三次为 1347.573、546.258、440.018 毫秒。三轮扫描数和告警一致：六条均为 Tier2、`truncated=false`，没有分页截断或耗尽时间预算；机器查找仍提示不返回前后文。第 2 条直接报目录不存在，不计作成功搜索。回放没有保存逐条命中明细，不据此宣称和 `rg` 完全等价。历史 debug 有四条超过 1 秒，SQL 触及预算，不能按搜完计算。不同源码、缓存和系统负载未控制，不能将全部差异归因于编译优化，也不外推整题 Build 时间。
+
+复核材料：原参数、历史 debug 和裸 `rg` 数据在 `/private/tmp/tomcat-2a-single.wd9Uh7/{queries,fallback,rg}.json`；早先记录的 `rg` 19–32 毫秒、单线程 24–97 毫秒是另一轮汇总。release 用 Tomcat `6debc279` 加未提交整改，测试进程调用 `DefaultPrimitiveExecutor::search_files`；被搜目录 `/private/tmp/tw-vf4hGP/repos/profile` 是 Multica `66d61243` 的现存工作树，不保证内容与最初试验逐字节相同。`/private/tmp/tomcat-review-release.0PW2Xl/final/` 保存 `candidate.diff`、原参数以及三轮 `fallback.json`（后两轮在 `run2/`、`run3/`）。
 
 ### 新候选：同环境 2A 串行复测
 

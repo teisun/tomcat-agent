@@ -58,6 +58,7 @@ import type {
 import { reconcileStateSnapshot, mergeSessionViewSnapshot } from "./stateReconcile";
 import { applySessionPatchFrame } from "./statePatch";
 import { useAutoScroll } from "./useAutoScroll";
+import { useHistoryPagination } from './useHistoryPagination';
 
 const EMPTY_STATE: WebviewStateSnapshot = {
   activeSessionId: null,
@@ -73,8 +74,6 @@ const EMPTY_STATE: WebviewStateSnapshot = {
   sessions: [],
 };
 
-const MAX_BOOTSTRAP_FILL_REQUESTS = 4;
-const TOP_HISTORY_THRESHOLD_PX = 24;
 const EMPTY_DRAFT: ComposerDraft = {
   hasContent: false,
   segments: [],
@@ -1298,6 +1297,14 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   tRef.current = t;
   const [state, setState] = useState<WebviewStateSnapshot>(EMPTY_STATE);
   const [child, setChild] = useState<{parent:string;row:ChildTask}|null>(null);
+  const returnFocus = useRef<{origin: HTMLButtonElement; parent: string} | null>(null);
+  useEffect(() => {
+    const target = returnFocus.current;
+    if (child || !target) return;
+    returnFocus.current = null;
+    if (state.activeSessionId !== target.parent) return;
+    (target.origin.isConnected ? target.origin : document.querySelector<HTMLElement>('[data-testid="composer-input"]'))?.focus({preventScroll:true});
+  }, [child, state.activeSessionId]);
   useEffect(()=>{setChild(null);},[state.activeSessionId]);
   const [editingMessage, setEditingMessage] = useState<WebviewMessageBlock | null>(null);
   useEffect(() => { setEditingMessage(null); }, [state.activeSessionId]);
@@ -1521,19 +1528,6 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   ));
   const messagesWithWrites = useMemo(() => messageIdsWithWritesAfter(activeSession?.timeline ?? []), [activeSession?.timeline]);
   const oldestTimelineItemId = activeTimeline[0]?.id ?? null;
-  const bootstrapFillRef = useRef<{ requestCount: number; sessionId: string | null }>({
-    requestCount: 0,
-    sessionId: null,
-  });
-  const topPaginationRef = useRef<{
-    active: boolean;
-    anchorOldestItemId: string | null;
-    sessionId: string | null;
-  }>({
-    active: false,
-    anchorOldestItemId: null,
-    sessionId: null,
-  });
   const userMessages = activeTimeline.filter(
     (item): item is WebviewMessageBlock => item.type === "message" && item.kind === "user",
   );
@@ -2489,101 +2483,11 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
     setPendingRestoreDialog(null);
   };
 
-  const requestOlderHistory = () => {
-    if (
-      !activeSession?.sessionId ||
-      activeSession.historyLoading === true ||
-      activeSession.hasMoreHistory !== true
-    ) {
-      return;
-    }
-    postIntent(vscodeApi, "loadOlderHistory", {
-      sessionId: activeSession.sessionId,
-    });
-  };
-
-  useEffect(() => {
-    if (bootstrapFillRef.current.sessionId !== (activeSession?.sessionId ?? null)) {
-      bootstrapFillRef.current = {
-        requestCount: 0,
-        sessionId: activeSession?.sessionId ?? null,
-      };
-    }
-    if (topPaginationRef.current.sessionId !== (activeSession?.sessionId ?? null)) {
-      topPaginationRef.current = {
-        active: false,
-        anchorOldestItemId: null,
-        sessionId: activeSession?.sessionId ?? null,
-      };
-    }
-  }, [activeSession?.sessionId]);
-
-  useEffect(() => {
-    const stream = streamRef.current;
-    if (!stream || !activeSession?.sessionId) {
-      return;
-    }
-    if (activeSession.historyLoading === true) {
-      return;
-    }
-    if (activeSession.hasMoreHistory !== true) {
-      topPaginationRef.current.active = false;
-      topPaginationRef.current.anchorOldestItemId = null;
-      return;
-    }
-    const renderableNonEmpty = activeTimeline.length > 0 || activeApprovalCount > 0;
-    if (!renderableNonEmpty) {
-      requestOlderHistory();
-      return;
-    }
-    if (topPaginationRef.current.active) {
-      if (oldestTimelineItemId === topPaginationRef.current.anchorOldestItemId) {
-        requestOlderHistory();
-        return;
-      }
-      topPaginationRef.current.active = false;
-      topPaginationRef.current.anchorOldestItemId = null;
-    }
-    if (stream.scrollHeight < stream.clientHeight * 0.9) {
-      if (bootstrapFillRef.current.requestCount >= MAX_BOOTSTRAP_FILL_REQUESTS) {
-        return;
-      }
-      bootstrapFillRef.current.requestCount += 1;
-      requestOlderHistory();
-      return;
-    }
-    bootstrapFillRef.current.requestCount = 0;
-  }, [
-    activeApprovalCount,
-    activeSession?.hasMoreHistory,
-    activeSession?.historyLoading,
-    activeSession?.sessionId,
-    activeTimeline.length,
-  ]);
-
-  useEffect(() => {
-    const stream = streamRef.current;
-    if (!stream) {
-      return;
-    }
-    const handleScroll = () => {
-      const nearTop = stream.scrollTop <= TOP_HISTORY_THRESHOLD_PX;
-      topPaginationRef.current.active = nearTop;
-      topPaginationRef.current.anchorOldestItemId = nearTop ? oldestTimelineItemId : null;
-      if (nearTop) {
-        requestOlderHistory();
-      }
-    };
-    stream.addEventListener("scroll", handleScroll);
-    return () => {
-      stream.removeEventListener("scroll", handleScroll);
-    };
-  }, [
-    activeSession?.hasMoreHistory,
-    activeSession?.historyLoading,
-    activeSession?.sessionId,
-    oldestTimelineItemId,
-  ]);
+  useHistoryPagination({
+    streamRef, sessionId: activeSession?.sessionId, hasMore: activeSession?.hasMoreHistory,
+    loading: activeSession?.historyLoading, itemCount: activeTimeline.length, oldestItemId: oldestTimelineItemId,
+    request: sessionId => postIntent(vscodeApi, 'loadOlderHistory', {sessionId}),
+  });
 
   const handleNewSession = () => {
     if (pendingDraftForkRef.current) return;
@@ -2736,7 +2640,8 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   const taskView = useMemo<TaskView>(() => ({
     rows: taskRows ?? [],
     settings: row => postIntent(vscodeApi, 'openSettings', { route: 'subagents', role: row.type }),
-    open: taskSessionId ? row => {
+    open: taskSessionId ? (row, origin) => {
+      returnFocus.current = {origin, parent: taskSessionId};
       flushComposerDraft(taskSessionId);
       setChild({ parent: taskSessionId, row });
       postIntent(vscodeApi, 'viewChild', { sessionId: taskSessionId, childId: row.id });

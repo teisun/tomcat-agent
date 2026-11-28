@@ -82,7 +82,10 @@ describe("ApprovalCard", () => {
     const props = {item:buildItem([buildQuestion("q", "Pick one")]), onAnswer:answer, onDraftChange:vi.fn(), onCancelAutoSelect:cancel};
     const {rerender} = render(<ApprovalCard {...props} autoSelectDueAt={Date.now()+300000}/>);
     expect(screen.getByText(/Selecting recommended options in 05:00/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", {name:"Cancel automatic selection"}));
+    const cancelButton = screen.getByRole('button', {name:'Cancel automatic selection'});
+    expect(cancelButton.closest('.tc-approval-card__timer')).toBeTruthy();
+    expect(cancelButton.classList.contains('tc-link-button')).toBe(true);
+    fireEvent.click(cancelButton);
     expect(cancel).toHaveBeenCalledOnce(); expect(answer).not.toHaveBeenCalled();
     rerender(<ApprovalCard {...props}/>);
     expect(screen.queryByText(/Selecting recommended/)).toBeNull();

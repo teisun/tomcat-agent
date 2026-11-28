@@ -82,7 +82,7 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 | `tasks` | 必填非空数组 | Explorer 整批准入；Worker 逐项返回票据或带索引的错误。注册表限制每父 8、总数 16，并检查深度。 |
 | `tasks[].type` | 必填字符串 | `explorer` 或 `worker`，两者不能混批。PLAN 模式仅允许 Explorer。 |
 | `tasks[].description`、`prompt` | 必填非空字符串 | 标题单行、最多 120 字符；完整指令单独交给 child。 |
-| `tasks[].repo`、`name` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；名字只用于显示，不填则随机选择。 |
+| `tasks[].repo` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；名字由运行时按界面语言从内置名单分配，只用于显示。 |
 | `run_in_background` | 可选布尔，省略为 false | 不接受 null。Explorer 的 false/true 分别返回报告/票据；Worker 总是后台。 |
 
 ```jsonc

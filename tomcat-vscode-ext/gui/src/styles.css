@@ -64,6 +64,8 @@ input {
   color: inherit;
 }
 
+:where(button) { background: none; border: 0; }
+
 button,
 select,
 textarea,
@@ -100,8 +102,8 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
+.tc-shell { --tc-question-accent: #ad8954; }
 .tc-pending-question-panel {
-  --tc-question-accent: #ad8954;
   background: var(--vscode-sideBar-background, var(--vscode-editor-background, #181818));
   border: 1px solid color-mix(in srgb, var(--tc-question-accent) 45%, var(--vscode-panel-border, #555));
   display: flex;
@@ -4251,25 +4253,35 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 .tc-session-dock__tab[aria-selected="true"] { border-bottom-color: var(--vscode-focusBorder); color: var(--vscode-foreground); font-weight: 600; }
 .tc-session-dock__tab:hover { color: var(--vscode-foreground); }
 .tc-session-dock .tc-todo-widget__list { padding: 3px 8px 5px; }
-.tc-child-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.tc-child-header strong { min-width: 0; overflow-wrap: anywhere; }
+.tc-child-header { padding: 4px 8px; }
+.tc-child-header__bar, .tc-child-header small, .tc-child-header__back { display: flex; align-items: center; gap: 6px; }
+.tc-child-header__bar { justify-content: space-between; flex-wrap: wrap; }
 .tc-child-header small { color: var(--vscode-descriptionForeground); }
-.tc-task-list { margin: 0; padding-block: 2px; padding-inline: 26px 6px; list-style: disc outside; }
+.tc-child-header__back { cursor: pointer; border-radius: 3px; padding: 3px 4px; }
+.tc-child-header__back:hover, .tc-background-task__stop:not(:disabled):hover { background: var(--vscode-toolbar-hoverBackground); }
+.tc-child-header__pending { width: 6px; height: 6px; border-radius: 50%; background: var(--tc-question-accent); }
+.tc-child-header h2 { margin: 4px 0 0; font-size: 13px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tc-child-header h2:focus:not(:focus-visible) { outline: none; }
+.tc-child-header h2:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.tc-approval-card__timer { color: var(--vscode-descriptionForeground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tc-task-list { margin: 0; padding-block: 2px; padding-inline: 8px 6px; list-style: none; }
 .tc-session-dock .tc-task-list { font-size: 12px; }
-.tc-task-list--shell { list-style: none; padding-inline-start: 8px; }
 .tc-background-task { min-width: 0; padding: 3px 4px; border-radius: 4px; }
-.tc-background-task::marker { font-size: .85em; color: var(--vscode-descriptionForeground); }
-.tc-background-task__header { display: flex; align-items: baseline; gap: 6px; min-height: 20px; }
-.tc-background-task button { background: transparent; border: 0; padding: 0; font: inherit; line-height: inherit; color: inherit; cursor: pointer; }
+.tc-task-status.codicon { flex: none; width: 16px; font-size: 14px; color: var(--vscode-descriptionForeground); }
+.tc-task-status[data-state="completed"] { color: var(--vscode-charts-green); }
+.tc-task-status[data-state="running"] { color: var(--vscode-charts-blue); }
+.tc-task-status[data-state="failed"] { color: var(--vscode-errorForeground); }
+.tc-background-task__header { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.tc-background-task button { padding: 0; font: inherit; line-height: inherit; color: inherit; cursor: pointer; }
 .tc-background-task button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 .tc-background-task__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 .tc-background-task__activity, .tc-background-task .tc-background-task__role { color: var(--vscode-descriptionForeground); font-size: .92em; }
 .tc-background-task__role, .tc-background-task__stop { flex: none; white-space: nowrap; }
-.tc-background-task__activity { display: block; overflow-wrap: anywhere; }
-.tc-background-task .tc-background-task__stop { margin-inline-start: auto; padding-inline: 4px; opacity: 0; }
+.tc-background-task__activity { display: block; margin-inline-start: 22px; overflow-wrap: anywhere; }
+.tc-background-task .tc-background-task__stop { margin-inline-start: auto; padding-inline: 4px; border-radius: 3px; opacity: 0; }
 .tc-background-task:is(:hover, :focus-within) .tc-background-task__stop { opacity: 1; }
 .tc-session-dock .tc-background-task:is(:hover, :focus-within) { background: var(--vscode-list-hoverBackground, rgba(127,127,127,.12)); }
-.tc-background-task .tc-background-task__stop:disabled { color: var(--vscode-disabledForeground); cursor: default; }
+.tc-background-task:is(:hover, :focus-within) .tc-background-task__stop:disabled { opacity: .6; color: var(--vscode-disabledForeground); cursor: default; }
 @media (hover: none) { .tc-background-task .tc-background-task__stop { opacity: 1; } }
 .tc-session-files__toolbar { display: flex; justify-content: flex-end; padding: 2px 8px 4px; }
 .tc-session-files__toolbar button { border: none; background: transparent; font-size: 12px; cursor: pointer; padding: 2px 0; }

@@ -572,7 +572,7 @@ fn additional_provider_env_names_skip_selected_provider_and_dedupe() {
         vec![
             "ANTHROPIC_API_KEY".to_string(),
             "DEEPSEEK_API_KEY".to_string(),
-            "GOOGLE_API_KEY".to_string(),
+            "GEMINI_API_KEY".to_string(),
             "MIMO_API_KEY".to_string(),
             "MOONSHOT_API_KEY".to_string(),
             "ZHIPU_API_KEY".to_string(),
@@ -582,7 +582,7 @@ fn additional_provider_env_names_skip_selected_provider_and_dedupe() {
         extra_for_deepseek,
         vec![
             "ANTHROPIC_API_KEY".to_string(),
-            "GOOGLE_API_KEY".to_string(),
+            "GEMINI_API_KEY".to_string(),
             "MIMO_API_KEY".to_string(),
             "MOONSHOT_API_KEY".to_string(),
             "OPENAI_API_KEY".to_string(),

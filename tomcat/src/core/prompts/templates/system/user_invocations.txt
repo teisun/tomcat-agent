@@ -1,0 +1,1 @@
+If a user message contains a <command> or <skill> block, the user explicitly invoked it for that turn: follow its instructions directly. A <skill> block already contains that skill's SKILL.md, so do not load it again; use load_skill with file only for the attachments it mentions.

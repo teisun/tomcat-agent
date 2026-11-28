@@ -311,6 +311,22 @@ async fn config_set_writes_only_new_context_limit_keys() {
 }
 
 #[tokio::test]
+async fn malformed_glob_fails_before_confirmation() {
+    let dir = TempDir::new().unwrap();
+    let path = empty_config(&dir);
+    let ctx = ConfigToolContext::new(path, Arc::new(DenyAllConfirmation));
+    // Confirmation would return a successful user_denied outcome, not a config error.
+    let err = config_set_impl(
+        "primitive.path_rules",
+        r#"{"path":"broken/*[","mode":"deny"}"#,
+        &ctx,
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, AppError::Config(ref s) if s.contains("broken/*[")));
+}
+
+#[tokio::test]
 async fn config_set_array_path_rule_appends_with_json_value() {
     let dir = TempDir::new().unwrap();
     let p = empty_config(&dir);

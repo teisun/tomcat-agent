@@ -2677,7 +2677,8 @@ describe("Tomcat webview App", () => {
     expect(dock.queryByRole('button', {name:'Jerry · API'})).toBeNull();
     fireEvent.click(toggle);
     expect(dock.getByRole('button', {name:'Jerry · API'})).toBeTruthy();
-    expect(dock.getByRole('button', {name:'Worker'})).toBeTruthy();
+    expect(dock.getByRole('button', {name:'Worker'}).getAttribute('title')).toBe('Configure model');
+    expect(dock.getByRole('button', {name:'Jerry · API'}).previousElementSibling?.classList.contains('codicon-record')).toBe(true);
     expect(dock.getByRole('button', {name:'Stop Jerry · API'})).toBeTruthy();
   });
 
@@ -2713,7 +2714,7 @@ describe("Tomcat webview App", () => {
     expect(screen.getByTestId('card-child-title').textContent).toBe('Investigate');
     const editor=screen.getByTestId('composer-input');fireEvent.paste(editor,{clipboardData:{getData:(type:string)=>type==='text/plain'?'Preserve draft':''}});
     fireEvent.click(screen.getAllByRole('button',{name:'Stop Investigate'})[0]);expect(screen.queryByTestId('readonly-child-view')).toBeNull();
-    for (const index of [0,1]) {if(index===1) fireEvent.click(screen.getByTestId('dock-subagent-toggle'));fireEvent.click(screen.getAllByRole('button',{name:'Investigate'})[index]);const view=screen.getByTestId('readonly-child-view');expect(view.textContent).toContain('Child reply');expect(view.querySelector('textarea,[contenteditable=true]')).toBeNull();fireEvent.click(screen.getByRole('button',{name:/Main conversation/}));expect(screen.getByTestId('composer-input')).toBe(editor);expect(editor.textContent).toContain('Preserve draft');}
+    for (const index of [0,1]) {if(index===1) fireEvent.click(screen.getByTestId('dock-subagent-toggle'));const origin=screen.getAllByRole('button',{name:'Investigate'})[index]; fireEvent.click(origin);const view=screen.getByTestId('readonly-child-view');expect(view.textContent).toContain('Child reply');expect(document.activeElement).toBe(within(view).getByRole('heading',{name:'Investigate'}));expect(view.querySelector('textarea,[contenteditable=true]')).toBeNull();fireEvent.click(screen.getByRole('button',{name:/Main conversation/}));expect(document.activeElement).toBe(origin);expect(screen.getByTestId('composer-input')).toBe(editor);expect(editor.textContent).toContain('Preserve draft');}
     expect(postMessage.mock.calls.filter(([m])=>m.type==='viewChild').map(([m])=>m.data)).toEqual(Array(2).fill({sessionId:'s1',childId:id}));
   });
 

@@ -183,6 +183,8 @@ fn builtin_seed_entries_match_expected_presets_and_embedded_toml() {
         assert_eq!(model.request_model_name(), id.trim_start_matches("google/"));
         assert_eq!(model.api, "google-gemini");
         assert_eq!(model.supported_reasoning_levels, levels);
+        assert_eq!(model.api_key_env.as_deref(), Some("GEMINI_API_KEY"));
+        assert_eq!(model.context_window, Some(1_048_576));
         assert_eq!(model.context_window_options, [400_000, 1_048_576]);
         assert_eq!(model.max_output_tokens, Some(65_536));
     }

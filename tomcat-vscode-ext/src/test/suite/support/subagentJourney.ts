@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import * as vscode from 'vscode';
 import type { TomcatExtensionApi } from '../../../extension';
 import { TEST_DEFAULT_CWD_ENV } from '../../../constants';
 import { spawnScriptedOpenAiStreamServer, sseDelta, sseDone, sseFinish, sseToolCall } from './scriptedModel';
@@ -15,6 +16,22 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   const end = Date.now() + 25_000;
   do { if (await check()) return; await new Promise(r => setTimeout(r, 70)); } while (Date.now() < end);
   throw new Error(`Timed out: ${label}`);
+}
+
+// Opt-in visual run on the disposable Extension Development Host profile.
+async function captureThemes(frame: SettingsFrameDriver, artifacts: string, view: string) {
+  if (process.env.TOMCAT_E2E_SCREENSHOT !== '1') return;
+  const config = vscode.workspace.getConfiguration('workbench');
+  const previous = config.inspect<string>('colorTheme')?.globalValue;
+  try {
+    for (const [name, suffix] of [['Default Dark Modern', 'dark'], ['Default Light Modern', 'light'], ['Default High Contrast', 'high-contrast']]) {
+      await config.update('colorTheme', name, vscode.ConfigurationTarget.Global);
+      await until(() => frame.evaluate<boolean>(`document.body.classList.contains(${JSON.stringify(`vscode-${suffix}`)})`), name);
+      await frame.capture(path.join(artifacts, `${view}-${suffix}.png`));
+    }
+  } finally {
+    await config.update('colorTheme', previous, vscode.ConfigurationTarget.Global);
+  }
 }
 
 /** Only the provider is scripted. Responses to simultaneous Explorer calls are routed by brief, not arrival order. */
@@ -97,12 +114,12 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
     await chat.hover('dock-child-title');
     const verifyRows = async () => assert.ok(await chat!.evaluate<boolean>(`[...document.querySelectorAll('[data-testid="card-child-title"], [data-testid="dock-child-title"]')].every(button => {
       const row = button.closest('li'), role = button.nextElementSibling;
-      if (!row || !role || getComputedStyle(row).listStyleType !== 'disc') return false;
+      if (!row || !role || !button.parentElement?.firstElementChild?.matches('.tc-task-status.codicon')) return false;
       const dock = row.closest('.tc-session-dock');
       if (dock && (getComputedStyle(button).fontSize !== '12px' || getComputedStyle(dock.querySelector('.tc-session-dock__title')).fontSize !== '12px')) return false;
       const gap = role.getBoundingClientRect().left - button.getBoundingClientRect().right;
       return gap >= 0 && gap <= 8;
-    })`), 'both lists indent and keep the role next to its description');
+    })`), 'both lists show a status icon and keep the role next to its description');
     await verifyRows();
     await until(()=>chat!.evaluate<boolean>(`[...document.querySelectorAll('[data-testid="dock-stop-subagent"]')].some(b=>b.textContent==='Stop' && getComputedStyle(b).opacity==='1')`),'visible hovered Stop');
     await chat.capture(path.join(artifacts,'subagents-running.png'));
@@ -111,6 +128,7 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
     await verifyRows();
     await chat.hover('dock-child-title');
     await chat.capture(path.join(artifacts,'subagents-running-narrow.png'));
+    await captureThemes(chat, artifacts, 'tasks');
     await chat.setViewport(1440,900);
     await chat.click('dock-stop-subagent',await index('dock-stop-subagent',other.id));
     await until(()=>rows().some(r=>r.id===other.id && r.state==='stopped'),'sibling selectively stopped');holds[1].release();
@@ -121,7 +139,9 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
     await chat.click('dock-child-title');
     await chat.waitForSnapshot(s=>s.text.includes(prefixes[2]),'running child replay');
     assert.equal(await chat.evaluate<boolean>(`!!document.querySelector('[data-testid="readonly-child-view"] [contenteditable=true]')`),false);
-    await chat.setViewport(390,844);await chat.waitForSnapshot(s=>s.viewport.width>=300 && s.viewport.width<=390,'narrow sidebar');await chat.capture(path.join(artifacts,'subagent-readonly.png'));await chat.setViewport(1440,900);
+    await chat.setViewport(390,844);await chat.waitForSnapshot(s=>s.viewport.width>=300 && s.viewport.width<=390,'narrow sidebar');await chat.capture(path.join(artifacts,'subagent-readonly.png'));
+    await captureThemes(chat, artifacts, 'child');
+    await chat.setViewport(1440,900);
     await chat.click('child-back');await chat.click('child-role-settings',await index('child-role-settings',child.id));
     const settings=await SettingsFrameDriver.connectFromEnvironment('#subagent-explorer');
     try {
@@ -133,6 +153,7 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
       await settings.click('settings-worker-option-gpt-5.4');
       await until(()=>settings.evaluate<boolean>(`document.querySelector('[data-testid="settings-worker-model-input"]')?.value.includes('gpt-5.4') === true`),'Worker model selected');
       await settings.capture(path.join(artifacts,'worker-model-setting.png'));
+      await captureThemes(settings, artifacts, 'settings');
     } finally {settings.close();}
     await host.executeCommand('workbench.action.closeActiveEditor');await host.focusWebview();
     holds[2].release();
@@ -147,6 +168,20 @@ export async function assertSubagentJourney(api: TomcatExtensionApi) {
     await chat.capture(path.join(artifacts,'subagents-ended.png'));
     await chat.click('card-child-title',await index('card-child-title',child.id));await chat.waitForSnapshot(s=>s.text.includes('Verified routing finding.'),'historical child transcript');
     await chat.capture(path.join(artifacts,'subagent-history.png'));
+    if (process.env.TOMCAT_E2E_SCREENSHOT === '1') {
+      // The real journey above is Chat, not an executing plan. Render a fixture
+      // deadline only after its assertions; do not change service state or timeouts.
+      await chat.click('child-back');
+      const snapshot = structuredClone(host.getWebviewState());
+      const view = snapshot.sessionViews[parent];
+      const requestId = 'visual-timer';
+      const question = {id: 'view', prompt: 'Which view should we check next?', options: [{id:'child', label:'Child conversation', recommended:true}, {id:'main', label:'Main conversation'}]};
+      const item = {type:'approval', id:'visual-question', live:true, resolved:false, sessionId:parent, request:{requestId, responseEvent:'visual-only', questions:[question]}};
+      const content = {...snapshot, sessionViews:{...snapshot.sessionViews, [parent]:{...view, timeline:[...view.timeline, item], questionDeadlines:{[requestId]:Date.now()+300000}}}};
+      await chat.evaluate(`window.postMessage(${JSON.stringify({channel:'state',messageId:'visual-timer',content})}, '*')`);
+      await until(() => chat!.evaluate<boolean>(`!!document.querySelector('.tc-approval-card__timer')`), 'visual timer rendered');
+      await captureThemes(chat, artifacts, 'timer-fixture');
+    }
     assert.deepEqual(host.getObservedWebviewErrors(),[]);
     await fs.writeFile(path.join(artifacts,'subagent-journey.json'),JSON.stringify({parent,children:children.map(c=>c.id),shellPid:pid,parentRequests:mainRequests.length,childCalls:calls},null,2));
   } catch(error){

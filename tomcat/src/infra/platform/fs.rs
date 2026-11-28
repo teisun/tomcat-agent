@@ -125,7 +125,8 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW)
+            // Do not block on a FIFO if a candidate changed type before open.
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
     }
     #[cfg(windows)]
@@ -148,56 +149,40 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
     }
 }
 
-/// Open one regular search candidate by canonical absolute path. Pin directory handles
-/// while descending on Unix: a changed ancestor cannot redirect the leaf open through a link.
-#[cfg(unix)]
-pub(crate) fn open_search_file(path: &Path) -> io::Result<File> {
-    use std::{
-        ffi::CString,
-        os::{
-            fd::{AsRawFd, FromRawFd},
-            unix::ffi::OsStrExt,
-        },
-        path::Component,
-    };
-    let mut parts = path.components();
-    if parts.next() != Some(Component::RootDir) {
-        return Err(io::Error::other("expected absolute search path"));
+/// Compare the opened object with the canonical path approved by the caller.
+/// This needs no directory-by-directory opens and never reads the file body.
+#[cfg(target_os = "macos")]
+pub(crate) fn handle_at_path(file: &File, path: &Path) -> io::Result<bool> {
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    let mut name = [0_u8; libc::MAXPATHLEN as usize];
+    // SAFETY: F_GETPATH writes at most MAXPATHLEN bytes; file owns a live fd.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, name.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
     }
-    let mut dir = File::open("/")?;
-    let mut parts = parts.peekable();
-    while let Some(part) = parts.next() {
-        let Component::Normal(name) = part else {
-            return Err(io::Error::other("invalid search path component"));
-        };
-        let name = CString::new(name.as_bytes())?;
-        let flags = libc::O_RDONLY
-            | libc::O_CLOEXEC
-            | libc::O_NOFOLLOW
-            | if parts.peek().is_some() {
-                libc::O_DIRECTORY
-            } else {
-                libc::O_NONBLOCK
-            };
-        // SAFETY: dir owns a live directory descriptor; name is a single NUL-terminated component.
-        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: openat returned a new, exclusively owned descriptor.
-        dir = unsafe { File::from_raw_fd(fd) };
-    }
-    Ok(dir)
+    Ok(std::ffi::CStr::from_bytes_until_nul(&name)
+        .is_ok_and(|s| s.to_bytes() == path.as_os_str().as_bytes()))
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn handle_at_path(file: &File, path: &Path) -> io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    Ok(std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))? == path)
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+pub(crate) fn handle_at_path(_: &File, _: &Path) -> io::Result<bool> {
+    Err(io::Error::other(
+        "cannot verify file handle on this platform",
+    ))
 }
 
 #[cfg(windows)]
-pub(crate) fn open_search_file(path: &Path) -> io::Result<File> {
+pub(crate) fn handle_at_path(file: &File, path: &Path) -> io::Result<bool> {
     use std::{
         ffi::OsString,
         os::windows::{ffi::OsStringExt, io::AsRawHandle},
     };
     use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
-    let file = open_no_follow(path)?;
     let mut name = vec![0u16; 32768];
     // SAFETY: file owns a live handle, and name is writable up to its passed length.
     let n = unsafe {
@@ -211,10 +196,7 @@ pub(crate) fn open_search_file(path: &Path) -> io::Result<File> {
     if n == 0 {
         return Err(io::Error::last_os_error());
     }
-    if n >= name.len() || dunce::simplified(Path::new(&OsString::from_wide(&name[..n]))) != path {
-        return Err(io::Error::other("search candidate changed"));
-    }
-    Ok(file)
+    Ok(n < name.len() && dunce::simplified(Path::new(&OsString::from_wide(&name[..n]))) == path)
 }
 
 /// 两个句柄是否指向同一个文件系统对象（Unix 比 dev + ino，Windows 比卷序列号 + 文件索引）。

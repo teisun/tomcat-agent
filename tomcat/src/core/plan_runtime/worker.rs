@@ -22,15 +22,12 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-const NAMES: &[&str] = &[
-    "Jerry",
-    "Nibbles",
-    "Spike",
-    "Tyke",
-    "Butch",
-    "Toodles",
-    "Quacker",
-    "Topsy",
+use crate::infra::i18n::{current_locale, Locale};
+
+const EN_NAMES: &[&str] = &[
+    "Jerry", "Nibbles", "Spike", "Tyke", "Butch", "Toodles", "Quacker", "Topsy",
+];
+const ZH_NAMES: &[&str] = &[
     "兴奋的大马猴",
     "熬夜的猫头鹰",
     "摸鱼的水獭",
@@ -67,42 +64,33 @@ impl Drop for NameLease {
         self.names.lock().remove(&self.id);
     }
 }
-fn valid_worker_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.trim() == name
-        && name.chars().count() <= 32
-        && !name.chars().any(char::is_control)
-}
 fn choose(
-    requested: Option<&str>,
+    saved: Option<&str>,
+    locale: Locale,
     active: &HashMap<String, (String, Inbox)>,
 ) -> Result<String, String> {
-    let name = if let Some(name) = requested {
-        if !valid_worker_name(name) {
-            return Err("Worker name must be one non-empty line of at most 32 characters".into());
-        }
-        name.to_owned()
-    } else {
-        let choices = NAMES
-            .iter()
-            .copied()
-            .filter(|n| !active.values().any(|(key, _)| key.eq_ignore_ascii_case(n)))
-            .collect::<Vec<_>>();
-        if choices.is_empty() {
-            return Err("no free Worker display name".into());
-        }
-        choices[(uuid::Uuid::new_v4().as_u128() % choices.len() as u128) as usize].into()
+    let free = |name: &&str| {
+        !active
+            .values()
+            .any(|(used, _)| used.eq_ignore_ascii_case(name))
     };
-    if let Some((id, _)) = active
-        .iter()
-        .find(|(_, (n, _))| n.to_lowercase() == name.to_lowercase())
-    {
-        return Err(format!(
-            "{name} is running ({id}); use resume_agent with this id to append work"
-        ));
+    if let Some(name) = saved.filter(free) {
+        return Ok(name.to_owned());
     }
-    Ok(name)
+    let groups = match locale {
+        Locale::ZhCn => [ZH_NAMES, EN_NAMES],
+        Locale::En => [EN_NAMES, ZH_NAMES],
+    };
+    for group in groups {
+        let choices: Vec<_> = group.iter().copied().filter(free).collect();
+        if !choices.is_empty() {
+            let index = uuid::Uuid::new_v4().as_u128() % choices.len() as u128;
+            return Ok(choices[index as usize].to_owned());
+        }
+    }
+    Err("no free Worker display name".into())
 }
+
 impl PlanRuntime {
     /// Side-effect-free admission for new Worker arguments. Check the entire batch before
     /// creating any checkout. Git, permissions, slots and name leases are checked at launch.
@@ -126,8 +114,6 @@ impl PlanRuntime {
         {
             return Err("run_in_background must be boolean".into());
         }
-        let active = self.workers.active.lock();
-        let mut names = std::collections::HashSet::new();
         for item in items {
             if item["type"] != "worker" {
                 return Err(
@@ -139,10 +125,8 @@ impl PlanRuntime {
                     "dispatch_agent creates new children; omit id or use resume_agent".into(),
                 );
             }
-            for field in ["repo", "name"] {
-                if !item[field].is_null() && !item[field].is_string() {
-                    return Err(format!("Worker {field} must be a string or null"));
-                }
+            if !item["repo"].is_null() && !item["repo"].is_string() {
+                return Err("Worker repo must be a string or null".into());
             }
             for field in ["description", "prompt"] {
                 if item[field].as_str().is_none_or(|s| s.trim().is_empty()) {
@@ -152,16 +136,6 @@ impl PlanRuntime {
             let d = item["description"].as_str().unwrap().trim();
             if d.chars().any(char::is_control) || d.chars().count() > 120 {
                 return Err("invalid Worker description".into());
-            }
-            if let Some(name) = item["name"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                choose(Some(name), &active)?;
-                if !names.insert(name.to_lowercase()) {
-                    return Err(format!("duplicate Worker name in batch: {name}"));
-                }
             }
         }
         Ok(())
@@ -220,7 +194,6 @@ impl Workers {
             };
             let resume_id = continuing.then(|| text("id")).transpose()?;
             let repo = optional("repo")?;
-            let requested = optional("name")?.map(str::to_owned);
             if let Some(id) = resume_id {
                 let active = self.active.lock();
                 if let Some((_, inbox)) = active.get(id) {
@@ -306,10 +279,8 @@ impl Workers {
                     let name = {
                         let mut a = names.lock();
                         let assignment = choose(
-                            saved
-                                .as_ref()
-                                .map(|s| s.name.as_str())
-                                .or(requested.as_deref()),
+                            saved.as_ref().map(|s| s.name.as_str()),
+                            current_locale(),
                             &a,
                         )?;
                         a.insert(id.clone(), (assignment.clone(), inbox.clone()));
@@ -560,5 +531,35 @@ impl Workers {
             rx.await
                 .map_err(|_| "Worker stopped before its ticket was ready".to_string())?
         })
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn prefers_locale_then_other_group_and_reuses_only_available_saved_names() {
+        for (locale, preferred, fallback) in [
+            (Locale::En, EN_NAMES, ZH_NAMES),
+            (Locale::ZhCn, ZH_NAMES, EN_NAMES),
+        ] {
+            let mut active = HashMap::new();
+            assert_eq!(
+                choose(Some("Historical"), locale, &active).unwrap(),
+                "Historical"
+            );
+            for i in 0..preferred.len() {
+                let name = choose(None, locale, &active).unwrap();
+                assert!(preferred.contains(&name.as_str()));
+                assert!(!active.values().any(|(n, _)| n == &name));
+                active.insert(i.to_string(), (name, Inbox::default()));
+            }
+            assert!(fallback.contains(
+                &choose(Some(preferred[0]), locale, &active)
+                    .unwrap()
+                    .as_str()
+            ));
+        }
     }
 }

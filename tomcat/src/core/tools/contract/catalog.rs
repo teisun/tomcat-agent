@@ -1222,7 +1222,6 @@ fn dispatch_parameters_for_mode(allow_worker: bool) -> Value {
         let p = &mut schema["properties"]["tasks"]["items"]["properties"];
         p["type"] = serde_json::json!({"type":"string","enum":["explorer","worker"],"description":"Investigate or implement."});
         p["repo"] = serde_json::json!({"type":["string","null"],"description":"Worker repo; default parent cwd."});
-        p["name"] = serde_json::json!({"type":["string","null"],"maxLength":32,"description":"Worker display name; default random."});
     }
     schema
 }

@@ -1,15 +1,49 @@
-import {useT} from '../i18n/LocaleProvider';
-import type {ChildTask} from '../../../src/shared/backgroundTasks';
-import type {WebviewSessionSnapshot} from '../types';
-import {TranscriptView} from './TranscriptView';
-import { roleLabel, stateLabel } from './BackgroundTasks';
-const noop=()=>{};
-export function ChildConversation({row,view,pending,back,older,openFile}:{row:ChildTask;view?:WebviewSessionSnapshot;pending:boolean;back():void;older():void;openFile(path:string):void}) {
- const t=useT();
- return <main className="tc-shell" data-testid="readonly-child-view">
-   <header className="tc-child-header"><button data-testid="child-back" type="button" autoFocus onClick={back}>← {t('child.parent')}{pending?' 🔴':''}</button><strong title={row.description}>{row.description}</strong><small>{roleLabel(row.type)} · {stateLabel(row.state)}</small></header>
-   <section className="tc-stream">{view?.hasMoreHistory && <button onClick={older}>{t('child.older')}</button>}
-     {view ? <TranscriptView readOnly busy={row.state==='running'} timeline={view.timeline.filter(i=>i.type!=='approval' && i.type!=='plan' && i.type!=='checkpoint')} canBuildPlan={false} onOpenFile={openFile} onOpenPlanFile={openFile} onAnswer={noop} onBuildPlan={noop} onApprovalDraftChange={noop} onSetBuildModel={noop} onSelectSpeed={noop} onSelectContextWindow={noop} onSelectThinkingLevel={noop}/> : <p role="status">{t('chat.loadingHistory')}</p>}
-   </section><footer>{t('child.readOnly')}</footer>
- </main>;
+import { useLayoutEffect, useRef } from 'react';
+import { useT } from '../i18n/LocaleProvider';
+import type { ChildTask } from '../../../src/shared/backgroundTasks';
+import type { WebviewSessionSnapshot } from '../types';
+import { useAutoScroll } from '../useAutoScroll';
+import { useHistoryPagination } from '../useHistoryPagination';
+import { TranscriptView } from './TranscriptView';
+import { roleLabel, stateLabel, TaskStatusIcon } from './BackgroundTasks';
+
+const noop = () => {};
+type Props = { row: ChildTask; view?: WebviewSessionSnapshot; pending: boolean; back(): void; older(): void; openFile(path: string): void };
+
+export function ChildConversation({row, view, pending, back, older, openFile}: Props) {
+  const t = useT();
+  const title = useRef<HTMLHeadingElement>(null);
+  const streamRef = useRef<HTMLElement>(null);
+  const transcriptRef = useRef<HTMLElement>(null);
+  const timeline = view?.timeline.filter(i => i.type !== 'approval' && i.type !== 'plan' && i.type !== 'checkpoint') ?? [];
+  const users = timeline.filter(i => i.type === 'message' && i.kind === 'user');
+  const oldestItemId = timeline[0]?.id ?? null;
+  useLayoutEffect(() => { title.current?.focus({preventScroll: true}); }, [row.id]);
+  const { bottomSpacerHeight } = useAutoScroll({
+    containerRef: streamRef, contentRef: transcriptRef, contentKey: `${row.id}:${timeline.length}`,
+    contentMounted: !!view, latestUserMessageId: users.at(-1)?.id ?? null,
+    oldestItemKey: oldestItemId, resetKey: row.id, userMessageCount: users.length,
+  });
+  useHistoryPagination({streamRef, sessionId: row.id, hasMore: view?.hasMoreHistory, loading: view?.historyLoading,
+    itemCount: timeline.length, oldestItemId, request: older});
+  return <main className="tc-shell" data-testid="readonly-child-view">
+    <header className="tc-child-header">
+      <div className="tc-child-header__bar">
+        <button type="button" className="tc-child-header__back" data-testid="child-back" onClick={back}>
+          <span aria-hidden="true" className="codicon codicon-arrow-left"/>{t('child.parent')}
+          {pending && <><span aria-hidden="true" className="tc-child-header__pending"/><span className="tc-visually-hidden">{t('child.parentPending')}</span></>}
+        </button>
+        <small><TaskStatusIcon state={row.state}/>{[row.name, roleLabel(row.type), stateLabel(row.state)].filter(Boolean).join(' · ')}</small>
+      </div>
+      <h2 ref={title} tabIndex={-1} title={row.description}>{row.description}</h2>
+    </header>
+    <div className="tc-stream-shell"><section className="tc-stream" ref={streamRef}>
+      <div className="tc-history-loader-slot">{(!view || view.historyLoading) && <span role="status" className="tc-history-loader">{t('chat.loadingHistory')}</span>}</div>
+      {view && <TranscriptView readOnly busy={row.state === 'running'} timeline={timeline} transcriptRef={transcriptRef}
+        bottomSpacerHeight={bottomSpacerHeight} canBuildPlan={false} onOpenFile={openFile} onOpenPlanFile={openFile}
+        onAnswer={noop} onBuildPlan={noop} onApprovalDraftChange={noop} onSetBuildModel={noop}
+        onSelectSpeed={noop} onSelectContextWindow={noop} onSelectThinkingLevel={noop}/>}
+    </section></div>
+    <footer className="tc-observer-notice"><span aria-hidden="true" className="codicon codicon-lock"/> {t('child.readOnly')}</footer>
+  </main>;
 }

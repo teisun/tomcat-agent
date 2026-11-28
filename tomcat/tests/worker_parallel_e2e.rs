@@ -70,8 +70,8 @@ impl Gates {
         self.1.notify_all();
     }
 }
-fn dispatch(keys: &[&str], planned: bool) -> ScriptedResponse {
-    let items:Vec<_>=keys.iter().map(|k|{let mut v=json!({"type":"worker","description":format!("deliver {k}"),"prompt":format!("WORKER_BRIEF_{k}")});if planned {v["name"]=json!(format!("Helper{k}"));}v}).collect();
+fn dispatch(keys: &[&str]) -> ScriptedResponse {
+    let items: Vec<_> = keys.iter().map(|k| json!({"type":"worker","description":format!("deliver {k}"),"prompt":format!("WORKER_BRIEF_{k}")})).collect();
     tool(
         &format!("dispatch-{}", keys.join("-")),
         "dispatch_agent",
@@ -178,10 +178,10 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
         return tool("workflow", "load_skill", json!({"name":"dispatch-workers"}));
     }
     if planned && !called("dispatch-A-B") {
-        return dispatch(&["A", "B"], true);
+        return dispatch(&["A", "B"]);
     }
     if !planned && !called("dispatch-A") {
-        return dispatch(&["A"], false);
+        return dispatch(&["A"]);
     }
     if !planned
         && messages
@@ -189,7 +189,7 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
             .any(|m| m["content"] == "Start a second Worker to deliver B.")
         && !called("dispatch-B")
     {
-        return dispatch(&["B"], false);
+        return dispatch(&["B"]);
     }
     answer("dispatched")
 }
@@ -215,7 +215,7 @@ fn drive(planned: bool) {
     let plan = fx.home_path.join(".tomcat/plans/parallel-trial.plan.md");
     if planned {
         fs::create_dir_all(plan.parent().unwrap()).unwrap();
-        fs::write(&plan,"---\nplan_id: parallel-trial\ngoal: Deliver A and B\nstate: planning\ncreated_at: '2026-11-01T00:00:00Z'\nschema_version: 1\ntodos:\n- {id: A, content: Deliver A, status: pending, worker: A}\n- {id: B, content: Deliver B, status: pending, worker: B}\n- {id: verify-all, content: Check both, status: pending, kind: acceptance}\n---\n## Plan\nUser explicitly requests two background Workers to deliver A and B. Integrate and verify their reports.\n").unwrap();
+        fs::write(&plan,"---\nplan_id: parallel-trial\ngoal: Deliver A and B\nstate: planning\ncreated_at: '2026-11-01T00:00:00Z'\nschema_version: 1\ntodos:\n- {id: A, content: Deliver A, status: pending}\n- {id: B, content: Deliver B, status: pending}\n- {id: verify-all, content: Check both, status: pending, kind: acceptance}\n---\n## Plan\nUser explicitly requests two background Workers to deliver A and B. Integrate and verify their reports.\n").unwrap();
     }
     let mut child = spawn_serve_child(&fx);
     child.send_value(

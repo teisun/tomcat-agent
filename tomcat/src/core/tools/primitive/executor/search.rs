@@ -231,6 +231,27 @@ impl SearchPolicy {
     }
 }
 
+// A source checkout may have changed since Git created the worker checkout. Its
+// lexical subtree alone is not proof of disjointness if an entry is an alias.
+// Inspect directory entries only (never follow links); uncertainty retains mapping.
+fn source_range_is_literal(range: &Path, started: Instant) -> bool {
+    match range.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(_) => return false,
+        Ok(meta) if meta.is_file() => return true,
+        Ok(meta) if !meta.is_dir() => return false,
+        _ => (),
+    }
+    WalkBuilder::new(range)
+        .standard_filters(false)
+        .follow_links(false)
+        .build()
+        .all(|entry| {
+            started.elapsed() < Duration::from_millis(100)
+                && entry.is_ok_and(|e| e.file_type().is_some_and(|t| t.is_dir() || t.is_file()))
+        })
+}
+
 fn search_files_query(
     args: &SearchFilesArgs,
     path: &Path,
@@ -273,7 +294,7 @@ fn fallback_warning(warnings: &mut Vec<String>) {
 }
 
 fn tier1_warning(warnings: &mut Vec<String>) {
-    warnings.push("implementation=tier1 rg/fd".to_string());
+    warnings.push("implementation=tier1 rg/fd".to_owned());
 }
 
 fn non_empty_optional_str(value: Option<&str>) -> Option<&str> {
@@ -536,6 +557,7 @@ fn search_files_fallback(
             let mut counts = Vec::new();
             let mut matches = Vec::new();
             let mut scanned = 0;
+            let mut unreadable = 0;
             if let Some(regex) = regex {
                 for (rel, abs) in candidates {
                     if fallback_deadline_hit(started, deadline) {
@@ -545,22 +567,34 @@ fn search_files_fallback(
                         continue;
                     }
                     let mut count = 0;
-                    visit_text_lines(&abs, started, deadline, &mut warnings, |line_no, line| {
-                        if !regex.is_match(line) {
-                            return true;
-                        }
-                        count += 1;
-                        if args.output_mode == SearchFilesOutputMode::Content {
-                            matches.push(SearchFileMatch {
-                                path: rel.clone(),
-                                line: line_no,
-                                text: line.trim_end_matches(['\r', '\n']).to_owned(),
-                                before: Vec::new(),
-                                after: Vec::new(),
-                            });
-                        }
-                        args.output_mode != SearchFilesOutputMode::FilesWithMatches
-                    })?;
+                    let previous_matches = matches.len();
+                    let visited = visit_text_lines(
+                        &abs,
+                        started,
+                        deadline,
+                        &mut warnings,
+                        |line_no, line| {
+                            if !regex.is_match(line) {
+                                return true;
+                            }
+                            count += 1;
+                            if args.output_mode == SearchFilesOutputMode::Content {
+                                matches.push(SearchFileMatch {
+                                    path: rel.clone(),
+                                    line: line_no,
+                                    text: line.trim_end_matches(['\r', '\n']).to_owned(),
+                                    before: Vec::new(),
+                                    after: Vec::new(),
+                                });
+                            }
+                            args.output_mode != SearchFilesOutputMode::FilesWithMatches
+                        },
+                    );
+                    if visited.is_err() {
+                        matches.truncate(previous_matches);
+                        unreadable += 1;
+                        continue;
+                    }
                     scanned += 1;
                     if count > 0 {
                         match args.output_mode {
@@ -572,6 +606,9 @@ fn search_files_fallback(
                         }
                     }
                 }
+            }
+            if unreadable > 0 {
+                warnings.push(format!("skipped {unreadable} unreadable files"));
             }
             let (mode, files, counts, matches, truncated, next_offset) = match args.output_mode {
                 SearchFilesOutputMode::FilesWithMatches => {
@@ -637,7 +674,10 @@ fn visit_text_lines(
     warnings: &mut Vec<String>,
     mut visitor: impl FnMut(u64, &str) -> bool,
 ) -> Result<(), AppError> {
-    let file = crate::infra::platform::open_search_file(path)?;
+    let file = crate::infra::platform::open_no_follow(path)?;
+    if !crate::infra::platform::handle_at_path(&file, path)? {
+        return Err(std::io::Error::other("search candidate changed before open").into());
+    }
     let meta = file.metadata()?;
     if !meta.is_file() {
         return Ok(());
@@ -699,15 +739,34 @@ pub(super) async fn search_files_impl(
     })?;
     let (root, search_arg) = search_root_and_arg(&path_buf);
     let limit = resolve_search_limit(&args)?;
-    let deny_rules = SearchPolicy {
-        rules: executor
-            .gate
-            .compiled_path_rules()
-            .into_iter()
-            .filter(|r| r.mode() == PathRuleMode::Deny)
-            .collect(),
-        mapping: executor.gate.search_source_mapping(),
-    };
+    let rules: Vec<_> = executor
+        .gate
+        .compiled_path_rules()
+        .into_iter()
+        .filter(|r| r.mode() == PathRuleMode::Deny)
+        .collect();
+    let mapping = executor
+        .gate
+        .search_source_mapping()
+        .filter(|(tree, source)| {
+            if rules.is_empty() {
+                return false;
+            }
+            let range = if let Ok(relative) = path_buf.strip_prefix(tree) {
+                source.join(relative)
+            } else if tree.starts_with(&path_buf) {
+                source.clone()
+            } else {
+                return false;
+            };
+            let canonical =
+                crate::core::permission::gate::canonicalize_with_existing_ancestor(&range);
+            rules
+                .iter()
+                .any(|rule| rule.may_intersect(&range) || rule.may_intersect(&canonical))
+                || !source_range_is_literal(&range, started)
+        });
+    let deny_rules = SearchPolicy { rules, mapping };
     let mut warnings = Vec::new();
 
     let environment = executor.child_environment();

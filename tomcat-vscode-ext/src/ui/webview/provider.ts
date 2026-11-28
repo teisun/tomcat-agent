@@ -2484,8 +2484,13 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         if (!older) {this.leaveChildView();this.childView={parent:sessionId,child:childId};}
         const view=this.childView;
         const cursor=older ? this.stateStore.getOldestHistoryCursor(childId) : null;
-        if (older && !cursor) return;
+        if (older && (!cursor || this.peekState().sessionViews[childId]?.historyLoading)) return;
         try {
+          if (older) {
+            this.stateStore.setHistoryLoading(childId, true);
+            await this.broadcastSession(childId, {force:true});
+            if (this.childView !== view) return;
+          }
           const reply=await this.deps.messenger.request({type:'view_child',sessionId,childId,cursor});
           if (this.childView!==view || this.peekState().activeSessionId!==sessionId) return;
           const p=reply.payload;
@@ -2493,6 +2498,10 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           const page={sessionId:childId,messages:p.messages,hasMore:p.hasMore===true,nextCursor:typeof p.nextCursor==='string'?p.nextCursor:null};
           if (older) this.stateStore.prependOlderHistory(childId,page); else this.stateStore.hydrateHistory(childId,page);
         } catch(error) { if (this.childView!==view) return; this.stateStore.appendMessage(childId,'notice',t('child.unavailable',{detail:String(error)})); }
+        finally {
+          // Leaving removes this view's state. A stale reply must not reset a reopened view.
+          if (older && this.childView === view) this.stateStore.setHistoryLoading(childId, false);
+        }
         await this.broadcastSession(childId,{force:true});return;
       }
       case 'stopBackground': {

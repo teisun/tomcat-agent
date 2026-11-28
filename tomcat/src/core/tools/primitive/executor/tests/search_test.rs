@@ -60,6 +60,44 @@ fn fallback_listing_honors_an_expired_budget_and_includes_large_files() {
     assert_eq!(run(Instant::now()).files.unwrap(), ["large.bin"]);
 }
 
+#[cfg(unix)]
+#[test]
+fn fallback_returns_readable_matches_with_one_unreadable_warning() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::infra::platform::canonicalize(dir.path()).unwrap();
+    for name in ["good", "bad-a", "bad-b"] {
+        std::fs::write(root.join(name), "needle").unwrap();
+    }
+    for name in ["bad-a", "bad-b"] {
+        std::fs::set_permissions(root.join(name), std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    if std::fs::File::open(root.join("bad-a")).is_ok() {
+        return;
+    } // elevated test user
+    let args = serde_json::from_value(serde_json::json!({"pattern":"needle"})).unwrap();
+    let out = search_files_fallback(
+        args,
+        root.clone(),
+        root,
+        None,
+        SearchPolicy {
+            rules: vec![],
+            mapping: None,
+        },
+        Instant::now(),
+    )
+    .unwrap();
+    assert_eq!(out.files.unwrap(), ["good"]);
+    assert_eq!(
+        out.warnings
+            .iter()
+            .filter(|w| w.contains("unreadable files"))
+            .collect::<Vec<_>>(),
+        ["skipped 2 unreadable files"]
+    );
+}
+
 fn hit(path: &str, line: u64, col: u64, text: &str) -> String {
     format!("{path}\u{1f}{line}\u{1f}{col}\u{1f}{text}")
 }

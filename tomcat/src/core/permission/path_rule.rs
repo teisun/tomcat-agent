@@ -72,6 +72,29 @@ impl PathRule {
     pub fn matches(&self, target: &Path) -> bool {
         CompiledPathRule::new(self.clone()).matches(target)
     }
+
+    /// Use the same literal prefix and glob dialect as the runtime matcher.
+    pub fn validate(&self) -> Result<(), AppError> {
+        self.parse_pattern().map(|_| ()).map_err(|e| {
+            AppError::Config(format!(
+                "invalid primitive.path_rules pattern {:?}: {e}",
+                self.path
+            ))
+        })
+    }
+
+    fn parse_pattern(&self) -> Result<(PathBuf, Option<globset::Glob>), globset::Error> {
+        let pattern = CompiledPathRule::expand_tilde(self);
+        let (anchor, suffix) = CompiledPathRule::split_pattern(&pattern, self.has_glob());
+        let glob = suffix
+            .map(|pat| {
+                globset::GlobBuilder::new(&to_slash(pat))
+                    .case_insensitive(PATH_COMPARE_IGNORES_CASE)
+                    .build()
+            })
+            .transpose()?;
+        Ok((PathBuf::from(anchor), glob))
+    }
 }
 
 /// The matcher has no authorization state. Resolve the rule's literal prefix once per
@@ -87,6 +110,20 @@ pub struct CompiledPathRule {
 
 impl CompiledPathRule {
     pub fn new(raw: PathRule) -> Self {
+        let parsed = raw.parse_pattern();
+        let invalid = parsed.is_err();
+        let (anchor, glob) = parsed.unwrap_or_default();
+        let canonical_anchor = super::gate::canonicalize_with_existing_ancestor(&anchor);
+        Self {
+            raw,
+            anchor,
+            canonical_anchor,
+            matcher: glob.map(|g| Arc::new(g.compile_matcher())),
+            invalid,
+        }
+    }
+
+    fn expand_tilde(raw: &PathRule) -> String {
         let mut pattern = raw.path.clone();
         if let Some(rest) = pattern.strip_prefix('~') {
             if rest.is_empty() || rest.starts_with(std::path::is_separator) || !raw.has_glob() {
@@ -98,39 +135,24 @@ impl CompiledPathRule {
                 }
             }
         }
-        // Once in glob mode, character classes, alternations and escapes can precede
-        // the first star. Never mistake that portion of the glob for a literal directory.
-        let first_meta = raw
-            .has_glob()
+        pattern
+    }
+
+    fn split_pattern(pattern: &str, has_glob: bool) -> (&str, Option<&str>) {
+        let first_meta = has_glob
             .then(|| {
                 pattern.find(|c| {
                     matches!(c, '*' | '?' | '[' | '{') || (c == '\\' && !std::path::is_separator(c))
                 })
             })
             .flatten();
-        let (anchor, suffix) = if let Some(first) = first_meta {
+        if let Some(first) = first_meta {
             let split = pattern[..first]
                 .rfind(std::path::is_separator)
                 .map_or(0, |i| i + 1);
             (&pattern[..split], Some(&pattern[split..]))
         } else {
-            (pattern.as_str(), None)
-        };
-        let anchor = PathBuf::from(anchor);
-        let matcher = suffix.map(|pat| {
-            globset::GlobBuilder::new(&to_slash(pat))
-                .case_insensitive(PATH_COMPARE_IGNORES_CASE)
-                .build()
-                .map(|g| Arc::new(g.compile_matcher()))
-        });
-        let invalid = matcher.as_ref().is_some_and(Result::is_err);
-        let canonical_anchor = super::gate::canonicalize_with_existing_ancestor(&anchor);
-        Self {
-            raw,
-            anchor,
-            canonical_anchor,
-            matcher: matcher.and_then(Result::ok),
-            invalid,
+            (pattern, None)
         }
     }
 

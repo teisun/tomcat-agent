@@ -122,6 +122,7 @@ async fn handle_array_append(
         }
         "primitive.path_rules" => {
             let rule: PathRule = parse_json_element(value, "PathRule")?;
+            rule.validate()?;
             let rule_for_runtime = rule.clone();
             let decision = ctx
                 .confirmation

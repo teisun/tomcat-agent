@@ -136,6 +136,82 @@ async fn worker_primitive_scope_does_not_grant_parent_writes_or_external_shell_c
 
 #[cfg(unix)]
 #[tokio::test]
+async fn mapped_search_selects_helper_only_for_disjoint_scopes() {
+    use crate::core::{
+        permission::{PathRule, PathRuleMode},
+        plan_runtime::worker_scope::WorkerGate,
+    };
+    use crate::infra::platform::EnvironmentSnapshot;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let base = crate::infra::platform::canonicalize(dir.path()).unwrap();
+    let parent_dir = base.join("checkouts");
+    let tree = parent_dir.join("tree");
+    let source = base.join("source");
+    let bin = base.join("bin");
+    for path in [&tree, &source, &bin] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    std::fs::write(tree.join("allowed.txt"), "needle").unwrap();
+    std::fs::write(tree.join("restricted.txt"), "needle").unwrap();
+    let rg = bin.join("rg");
+    std::fs::write(&rg, "#!/bin/sh\nprintf 'allowed.txt\\n'\n").unwrap();
+    std::fs::set_permissions(&rg, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let parent = permission_gate(&base);
+    let gate = Arc::new(WorkerGate {
+        parent: parent.clone(),
+        root: tree.clone(),
+        source: source.clone(),
+        local_grants: Default::default(),
+    });
+    let env = EnvironmentSnapshot::from_values(
+        [("PATH".to_owned(), bin.to_string_lossy().into_owned())]
+            .into_iter()
+            .collect(),
+    )
+    .unwrap();
+    let ex = DefaultPrimitiveExecutor::new(
+        AppConfig::default().primitive,
+        Arc::new(AllowAllConfirmation),
+        Arc::new(TracingAuditRecorder),
+        gate,
+    )
+    .with_session_cwd(tree.clone());
+    let shell = Arc::new(crate::core::tools::primitive::BashTaskRegistry::new(
+        base.join("logs"),
+    ));
+    shell.set_environment(Some(Arc::new(env)));
+    let ex = ex.with_bash_task_registry(shell);
+    let search = |path: &Path| {
+        ex.search_files(
+            serde_json::from_value(json!({"pattern":"needle", "path":path})).unwrap(),
+            "worker",
+        )
+    };
+    assert!(search(&tree)
+        .await
+        .unwrap()
+        .warnings
+        .iter()
+        .any(|w| w.contains("implementation=tier1")));
+    parent.grant_path_rule(PathRule::new(
+        source.join("restricted.txt").to_string_lossy(),
+        PathRuleMode::Deny,
+    ));
+    for path in [&tree, &parent_dir] {
+        let result = search(path).await.unwrap();
+        assert!(result
+            .warnings
+            .iter()
+            .any(|w| w.contains("implementation=tier2")));
+        let files = result.files.unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].ends_with("allowed.txt"));
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn worker_bash_inherits_external_decisions_without_promoting_read_consent() {
     use crate::core::permission::{PathRule, PathRuleMode, PermissionDecision, PermissionGate};
     use crate::core::plan_runtime::worker_scope::WorkerGate;
@@ -305,8 +381,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     let (other, unused) = RecordingProvider::success("deepseek", "unused");
     let fx = build_fixture(main.clone(), other, requests.clone(), unused, false);
     let (rt, repo, base, path, followups) = bind_worker_fixture(&fx);
-    let mut task =
-        json!({"type":"worker","name":"invalid","description":"implement","prompt":"first brief"});
+    let mut task = json!({"type":"worker","description":"implement","prompt":"first brief"});
     exercise_worker_history(
         rt, repo, base, path, followups, main, requests, last, &fx, &mut task,
     )
@@ -367,7 +442,7 @@ async fn worker_system_context_survives_real_compaction() {
     let mut fx = build_fixture(main, summary, requests.clone(), summaries.clone(), false);
     Arc::get_mut(&mut fx.resolver).unwrap().main_input_budget = Some(8000);
     let (rt, _, _, _, followups) = bind_worker_fixture(&fx);
-    let ticket = rt.workers.dispatch(rt, &json!({"type":"worker","name":"Jerry","description":"compact","prompt":"Review the module. ".repeat(24_000)}), "compact").await.unwrap();
+    let ticket = rt.workers.dispatch(rt, &json!({"type":"worker","description":"compact","prompt":"Review the module. ".repeat(24_000)}), "compact").await.unwrap();
     let result = report(rt, &followups).await;
     assert_eq!(result["status"], "completed", "{result}");
     assert!(!summaries.lock().is_empty());
@@ -396,7 +471,6 @@ async fn exercise_worker_history(
     fx: &BindingFixture,
     task: &mut Value,
 ) {
-    task["name"] = json!("Independent");
     task["repo"] = Value::Null;
     task["id"] = json!("turn-history");
     assert!(rt
@@ -418,9 +492,7 @@ async fn exercise_worker_history(
     assert!(admission(vec![task.clone(), stale])
         .unwrap_err()
         .contains("resume_agent"));
-    assert!(admission(vec![task.clone(), task.clone()])
-        .unwrap_err()
-        .contains("duplicate"));
+    assert!(admission(vec![task.clone(), task.clone()]).is_ok());
     assert!(git(repo, &["branch", "--list", "tomcat/worker-*"]).is_empty());
     // A repository-provided script is not part of Worker startup.
     let legacy = repo.join(".agents/worker.env");
@@ -428,7 +500,7 @@ async fn exercise_worker_history(
     std::fs::write(legacy, "exit 17\n").unwrap();
     let first = rt.workers.dispatch(rt, task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
-    assert_eq!(first["name"], "Independent");
+    let assigned = first["name"].as_str().filter(|s| !s.is_empty()).unwrap();
     assert!(first.get("planTodos").is_none());
     let id = &first["id"];
     let unknown = rt
@@ -437,7 +509,7 @@ async fn exercise_worker_history(
         .await
         .unwrap_err();
     assert!(
-        unknown.contains("Independent")
+        unknown.contains(assigned)
             && unknown.contains(id.as_str().unwrap())
             && unknown.contains("dispatch_agent")
     );
@@ -507,6 +579,7 @@ async fn exercise_worker_history(
     for k in [
         "id",
         "branch",
+        "name",
         "baseCommit",
         "repo",
         "todosPath",

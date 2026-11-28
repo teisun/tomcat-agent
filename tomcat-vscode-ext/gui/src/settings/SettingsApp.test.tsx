@@ -147,7 +147,8 @@ function sent<T extends SettingsIntent["type"]>(postMessage: ReturnType<typeof v
 it.each(['explorer','worker'] as const)('focuses %s, searches connected models, resets to inheritance and respects the reviewer environment lock',async(role)=>{
   const {postMessage}=mount();
   const state=readyState({route:'subagents',focusRole:{role,revision:1},subagentModels:{[role]:'',plan_reviewer:'gpt-5.4'},planReviewerModelLocked:true,models:[builtinModel({keyPresent:true})]});state.capabilities.updateSubagentSettings=true;
-  await emitState(state);expect(document.activeElement?.id).toBe(`subagent-${role}`);
+  await emitState({...state, warnings:['Model list is stale']});expect(document.activeElement?.id).toBe(`subagent-${role}`);
+  expect(screen.getByText('Model list is stale').classList.contains('tc-banner--warning')).toBe(true);
   expect(input('settings-plan_reviewer-model-input').disabled).toBe(true);
   fireEvent.change(input(`settings-${role}-model-input`),{target:{value:'5.4'}});fireEvent.click(screen.getByRole('option',{name:/gpt-5.4/}));
   await emitState({...state,subagentModels:{...state.subagentModels,[role]:'gpt-5.4'}});

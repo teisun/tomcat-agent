@@ -1336,14 +1336,6 @@ Parameters:
               "null"
             ],
             "description": "Worker repo; default parent cwd."
-          },
-          "name": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 32,
-            "description": "Worker display name; default random."
           }
         },
         "required": [
