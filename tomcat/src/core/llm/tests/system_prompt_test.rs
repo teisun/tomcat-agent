@@ -75,6 +75,12 @@ fn planning_surface_omits_package_install_but_chat_surface_keeps_it() {
             .unwrap();
         let props = &def["function"]["parameters"]["properties"]["tasks"]["items"]["properties"];
         assert_eq!(props["type"]["enum"], serde_json::json!(expected));
+        if expected.contains(&"worker") {
+            assert!(def["function"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("explicit Worker requests only"));
+        }
         assert!(props.get("id").is_none());
         for key in ["repo", "name"] {
             assert_eq!(props.get(key).is_some(), expected.len() == 2, "{key}");

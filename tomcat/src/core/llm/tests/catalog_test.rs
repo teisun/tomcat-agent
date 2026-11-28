@@ -120,7 +120,7 @@ fn resolve_known_model() {
 fn builtin_models_toml_parses() {
     let parsed =
         toml::from_str::<UserModelsFile>(builtin_seed_toml_text()).expect("parse embedded seed");
-    assert_eq!(parsed.models.len(), 13);
+    assert_eq!(parsed.models.len(), 15);
 }
 
 #[test]
@@ -148,6 +148,8 @@ fn builtin_seed_entries_match_expected_presets_and_embedded_toml() {
             "claude-opus-5",
             "claude-sonnet-5",
             "anthropic/claude-opus-5-5",
+            "google/gemini-4-carbon",
+            "google/gemini-4-neon",
         ]
     );
     let find = |id: &str| {
@@ -171,6 +173,18 @@ fn builtin_seed_entries_match_expected_presets_and_embedded_toml() {
         assert_eq!(gpt.supported_reasoning_levels, all_levels, "{id}");
         assert_eq!(gpt.supported_speeds, vec![Speed::Fast], "{id}");
         assert!(gpt.capabilities.vision && gpt.capabilities.files, "{id}");
+    }
+
+    for (id, levels) in [
+        ("google/gemini-4-carbon", &all_levels[..3]),
+        ("google/gemini-4-neon", &all_levels[..4]),
+    ] {
+        let model = find(id);
+        assert_eq!(model.request_model_name(), id.trim_start_matches("google/"));
+        assert_eq!(model.api, "google-gemini");
+        assert_eq!(model.supported_reasoning_levels, levels);
+        assert_eq!(model.context_window_options, [400_000, 1_048_576]);
+        assert_eq!(model.max_output_tokens, Some(65_536));
     }
 
     let gpt = find("gpt-5.6");

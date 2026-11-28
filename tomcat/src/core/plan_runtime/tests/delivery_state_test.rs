@@ -37,7 +37,6 @@ async fn acceptance_in_progress_requests_verify() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::InProgress,
-        worker: None,
         evidence: Vec::new(),
         kind: TodoKind::Acceptance,
     }];
@@ -60,7 +59,6 @@ fn park_preserves_in_progress_acceptance_todo() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::InProgress,
-        worker: None,
         evidence: Vec::new(),
         kind: TodoKind::Acceptance,
     }];

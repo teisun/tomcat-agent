@@ -716,38 +716,6 @@
       {
         "type": "object",
         "required": [
-          "buildMode",
-          "planId",
-          "sessionId",
-          "type"
-        ],
-        "properties": {
-          "buildMode": {
-            "$ref": "#/definitions/BuildMode"
-          },
-          "id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "planId": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "set_plan_build_mode"
-            ]
-          }
-        }
-      },
-      {
-        "type": "object",
-        "required": [
           "action",
           "type"
         ],
@@ -2108,13 +2076,6 @@
         "enum": [
           "subagent",
           "shell"
-        ]
-      },
-      "BuildMode": {
-        "type": "string",
-        "enum": [
-          "parallel",
-          "sequential"
         ]
       },
       "CacheThumbnailInput": {
@@ -5668,12 +5629,6 @@
           },
           "status": {
             "type": "string"
-          },
-          "worker": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         }
       },

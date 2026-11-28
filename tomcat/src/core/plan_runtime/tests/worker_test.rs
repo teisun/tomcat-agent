@@ -230,20 +230,50 @@ async fn worker_bash_inherits_external_decisions_without_promoting_read_consent(
 }
 
 fn assert_worker_system_ticket(req: &ChatRequest, ticket: &Value) {
-    let context = req
+    let (prefix, context) = req
         .messages
         .iter()
         .filter(|m| m.role == crate::core::llm::ChatMessageRole::System)
         .filter_map(|m| m.text_content())
         .find_map(|s| s.split_once("Runtime task context: "))
-        .expect("Worker context must be in the system message")
-        .1;
+        .expect("Worker context must be in the system message");
+    assert!(prefix.starts_with("You are a background coding Worker."));
+    for expected in [
+        "Available tools:",
+        "## Parallel tool calls",
+        "## Background bash tasks",
+        "WORKTREE-RULE",
+        "<available_skills>",
+        "project-check",
+    ] {
+        assert!(prefix.contains(expected), "missing {expected}");
+    }
+    for forbidden in [
+        "You are an expert coding assistant",
+        "load_skill(verify)",
+        "## Output conventions",
+        "<background-task-finished",
+        "PARENT-ONLY-RULE",
+        "- dispatch_agent:",
+        "- config_get:",
+    ] {
+        assert!(!prefix.contains(forbidden), "leaked {forbidden}");
+    }
+    for tool in req.tools.as_ref().unwrap() {
+        assert!(prefix.contains(&format!(
+            "- {}:",
+            tool["function"]["name"].as_str().unwrap()
+        )));
+    }
     let saved = serde_json::Deserializer::from_str(context)
         .into_iter::<Value>()
         .next()
         .unwrap()
         .unwrap();
-    for key in ["planPath", "planTodos", "todosPath"] {
+    for key in ["planPath", "planTodos"] {
+        assert!(saved.get(key).is_none() && ticket.get(key).is_none());
+    }
+    for key in ["repo", "branch", "todosPath"] {
         assert!(!ticket[key].is_null());
         assert_eq!(saved[key], ticket[key], "{key}");
     }
@@ -268,7 +298,7 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         tool(
             "ledger-one",
             "todos",
-            json!({"ops":[{"kind":"set_status","id":"t1","status":"completed","evidence":["created result.txt"]}]}),
+            json!({"ops":[{"kind":"upsert","id":"own","content":"Create result"},{"kind":"set_status","id":"own","status":"completed","evidence":["created result.txt"]}]}),
         ),
         RecordingStreamPlan::Gated(barrier),
     ];
@@ -292,12 +322,19 @@ fn bind_worker_fixture(
     git(repo, &["init", "-q"]);
     git(repo, &["config", "user.name", "Test"]);
     git(repo, &["config", "user.email", "test@example.invalid"]);
+    std::fs::write(repo.join("AGENTS.md"), "WORKTREE-RULE").unwrap();
+    let skill = repo.join(".agents/skills/project-check");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: project-check\ndescription: Check this project\n---\nlocal skill body\n",
+    )
+    .unwrap();
+    git(repo, &["add", "AGENTS.md", ".agents/skills"]);
     git(repo, &["commit", "--allow-empty", "-qm", "base"]);
     let base = git(repo, &["rev-parse", "HEAD"]);
+    std::fs::write(repo.join("AGENTS.md"), "PARENT-ONLY-RULE").unwrap();
     let path = rt.active_plan_path().unwrap();
-    let mut plan = read_plan(&path).unwrap();
-    plan.frontmatter.todos[0].worker = Some("Jerry".into());
-    write_plan(&path, &plan, 1000).unwrap();
     rt.build_plan("binding_plan", None, false).unwrap();
     let mut deps = reviewer_deps(fx, None);
     deps.primitive = Arc::new(
@@ -359,13 +396,7 @@ async fn exercise_worker_history(
     fx: &BindingFixture,
     task: &mut Value,
 ) {
-    assert!(rt
-        .workers
-        .dispatch(rt, task, "wrong")
-        .await
-        .unwrap_err()
-        .contains("Jerry"));
-    task["name"] = json!("jerry");
+    task["name"] = json!("Independent");
     task["repo"] = Value::Null;
     task["id"] = json!("turn-history");
     assert!(rt
@@ -397,8 +428,8 @@ async fn exercise_worker_history(
     std::fs::write(legacy, "exit 17\n").unwrap();
     let first = rt.workers.dispatch(rt, task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
-    assert_eq!(first["name"], "Jerry");
-    assert_eq!(first["planTodos"], json!(["t1"]));
+    assert_eq!(first["name"], "Independent");
+    assert!(first.get("planTodos").is_none());
     let id = &first["id"];
     let unknown = rt
         .workers
@@ -406,7 +437,7 @@ async fn exercise_worker_history(
         .await
         .unwrap_err();
     assert!(
-        unknown.contains("Jerry")
+        unknown.contains("Independent")
             && unknown.contains(id.as_str().unwrap())
             && unknown.contains("dispatch_agent")
     );
@@ -442,9 +473,11 @@ async fn exercise_worker_history(
     assert_eq!(done["status"], "completed", "{done}");
     let facts = &done["report"];
     assert_eq!(facts["commitCount"], 1, "{facts}");
-    assert_eq!(
-        facts["planTodos"][0]["evidence"],
-        json!(["created result.txt"])
+    assert!(facts.get("planTodos").is_none());
+    assert!(
+        std::fs::read_to_string(first["todosPath"].as_str().unwrap())
+            .unwrap()
+            .contains("created result.txt")
     );
     assert!(followups.lock().is_empty());
     assert!(!worktree.exists());
@@ -483,7 +516,7 @@ async fn exercise_worker_history(
     }
     let done = report(rt, &followups).await;
     assert_eq!(done["report"]["commitCount"], 2, "{done}");
-    assert_eq!(done["report"]["planTodos"], facts["planTodos"]);
+    assert!(done["report"].get("planTodos").is_none());
     assert_eq!(
         git(
             repo,
@@ -504,13 +537,7 @@ async fn exercise_worker_history(
     let crate::core::plan_runtime::NextAction::ContinueWork { remaining_work } = next else {
         panic!("missing unfinished todo")
     };
-    let hint = remaining_work.join(" ");
-    assert!(
-        hint.contains(id.as_str().unwrap())
-            && hint.contains("subagent_output")
-            && hint.contains("merged"),
-        "{hint}"
-    );
+    assert_eq!(remaining_work, ["- t1 (pending)"]);
     rt.cleanup_finished_worker_branches();
     assert!(git(repo, &["branch", "--list", branch]).is_empty());
     let (_hold, gate) = tokio::sync::oneshot::channel();

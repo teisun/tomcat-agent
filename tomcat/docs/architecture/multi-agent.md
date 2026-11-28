@@ -82,7 +82,7 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 | `tasks` | 必填非空数组 | Explorer 整批准入；Worker 逐项返回票据或带索引的错误。注册表限制每父 8、总数 16，并检查深度。 |
 | `tasks[].type` | 必填字符串 | `explorer` 或 `worker`，两者不能混批。PLAN 模式仅允许 Explorer。 |
 | `tasks[].description`、`prompt` | 必填非空字符串 | 标题单行、最多 120 字符；完整指令单独交给 child。 |
-| `tasks[].repo`、`name` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；存在计划分工时，名字匹配该组未完成的 todo，不填则派临时 Worker。 |
+| `tasks[].repo`、`name` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；名字只用于显示，不填则随机选择。 |
 | `run_in_background` | 可选布尔，省略为 false | 不接受 null。Explorer 的 false/true 分别返回报告/票据；Worker 总是后台。 |
 
 ```jsonc
@@ -110,14 +110,14 @@ subagent_stop({id})   → stop_child(parent,id)；与 stop_background(kind=subag
 ### 4.1 Worker 的派工、合并与续接
 
 ```text
-具名计划 Build / 明确的会话请求 → 一项派工对应一个仓库和分支
+用户明确要求启动 Worker → 一项派工对应一个仓库和分支
   → 从已提交 HEAD 建 worktree → Worker 自测、提交 → 清理 worktree（不强删）
   → 共享 follow_up_queue → 父 Agent 核对目标、逐份合并 → 用合并证据结算 → 统一 verify
 ```
 
-`worker.rs` 解析计划分工、派发票据并装配 `ChildSession`。`worker_workspace.rs` 在 `~/.tomcat/worktrees` 下建 linked worktree，用文件锁在同一 HOME 内跨仓分配整数槽号 `1`–`16`（不补零）；退出释放槽位，不删除未合并的分支。Worker shell 继承父环境；联调由主 Agent 在合并后执行。`worker_scope.rs` 拒绝文件原语的外部写入及外部 shell cwd；审批走父会话并带来源。这不是隔离任意 shell 子进程的操作系统沙箱。
+`worker.rs` 按独立任务单派发票据并装配 `ChildSession`；执行指导只列实际可用工具，项目规则和项目技能取自当前工作树，不复制父聊天。`worker_workspace.rs` 在 `~/.tomcat/worktrees` 下建 linked worktree，用文件锁在同一 HOME 内跨仓分配整数槽号 `1`–`16`（不补零）；退出释放槽位，不删除未合并的分支。Worker shell 继承父环境；联调由主 Agent 在合并后执行。`worker_scope.rs` 拒绝文件原语的外部写入及外部 shell cwd；审批走父会话并带来源。这不是隔离任意 shell 子进程的操作系统沙箱。
 
-`child_reports.rs` 将 Worker 和 Explorer 的报告送入同一条 follow_up_queue。主 Agent 忙时在工具轮之间接收，可同时收到多份；不打断阻塞工具或正在处理的合并。空闲时报告会唤醒父会话。合并只按已收到并检查过的报告逐份进行。父回合结束时运行时非强制清理已合入目标仓库 HEAD 的 Worker 分支；未合并或 Git 拒删的不动。报告含 Git 基线/头提交、清理结果、工作本路径以及具名计划 todo 的证据；并不自动勾主计划。父 Agent 核对分支、基线和目标工作区，按到达顺序合并。`subagent_list` 会按当前 HEAD 查 `merge`（`unmerged/merged/gone`）；仓库路径等运行事实不投影到 Dock。
+`child_reports.rs` 将 Worker 和 Explorer 的报告送入同一条 follow_up_queue。主 Agent 忙时在工具轮之间接收，可同时收到多份；不打断阻塞工具或正在处理的合并。空闲时报告会唤醒父会话。合并只按已收到并检查过的报告逐份进行。父回合结束时运行时非强制清理已合入目标仓库 HEAD 的 Worker 分支；未合并或 Git 拒删的不动。报告含 Git 基线/头提交、清理结果、工作本路径以及 Worker 自己的验证证据；并不自动勾主计划。父 Agent 核对分支、基线和目标工作区，按到达顺序合并。`subagent_list` 会按当前 HEAD 查 `merge`（`unmerged/merged/gone`）；仓库路径等运行事实不投影到 Dock。
 
 `worker_resume.rs` 先验证记录属于本父会话和 Worker，再恢复历史与原仓库身份。干净的 worktree 已移除时，从原分支重建；若原分支也已删除，只有上次记录的头提交已在仓库当前 HEAD 内才从该 HEAD 重建同名分支，并把它记为新基线；保留的目录必须仍属于同一仓库、同一分支，否则拒绝。不自动丢弃脏改动。详见[用户指南](../user-guide.zh.md)及[实战验收记录](../agents/worker-field-trials.md)。
 

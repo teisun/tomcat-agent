@@ -6966,7 +6966,6 @@ async fn serve_set_plan_mode_exit_returns_plan_mode_to_chat_without_changing_pla
     let plan_path = temp.path().join("exit-pending.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: "plan-exit".into(),
             goal: "leave plan mode safely".into(),
             state: PlanFileState::Pending,
@@ -6978,7 +6977,6 @@ async fn serve_set_plan_mode_exit_returns_plan_mode_to_chat_without_changing_pla
                 id: "todo-1".into(),
                 content: "ship it".into(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }],
@@ -7063,7 +7061,6 @@ async fn serve_build_persists_kickoff_message_before_responding() {
     let plan_path = temp.path().join("build-persist.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: "build-persist".into(),
             goal: "persist the build kickoff".into(),
             state: PlanFileState::Planning,
@@ -7075,7 +7072,6 @@ async fn serve_build_persists_kickoff_message_before_responding() {
                 id: "todo-1".into(),
                 content: "run the build".into(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }],
@@ -7157,7 +7153,6 @@ async fn serve_get_state_contains_plan_and_session_todos() {
                 id: "st-1".to_string(),
                 content: "wire session todos".to_string(),
                 status: TodoStatus::InProgress,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             });
@@ -7246,7 +7241,6 @@ async fn serve_get_state_ignores_persisted_context_ratio() {
     let plan_path = temp.path().join("active.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: "plan-1".into(),
             goal: "Restore active plan".into(),
             state: PlanFileState::Planning,
@@ -7258,7 +7252,6 @@ async fn serve_get_state_ignores_persisted_context_ratio() {
                 id: "todo-1".into(),
                 content: "restore".into(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }],

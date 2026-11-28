@@ -71,6 +71,28 @@ fn make_executor(
     )
 }
 
+#[tokio::test]
+#[serial(env_lock)]
+async fn missing_path_does_not_scan_siblings() {
+    let tmp = TempDir::new().unwrap();
+    let root = tomcat::infra::canonicalize(tmp.path()).unwrap();
+    std::fs::write(root.join("sibling.txt"), "sample").unwrap();
+    let executor = make_executor(&root, vec![]);
+    let _path = PathGuard::set(&root);
+    for target in ["files", "content"] {
+        let args = serde_json::from_value(
+            json!({"target":target,"pattern":"sample","path":root.join("missing")}),
+        )
+        .unwrap();
+        assert!(executor
+            .search_files(args, "test")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("missing"));
+    }
+}
+
 #[test]
 fn test_search_files_args_deserializes_empty_optional_fields_as_none() {
     let args: SearchFilesArgs = serde_json::from_value(json!({
@@ -217,6 +239,9 @@ async fn test_search_files_target_files_uses_fd_glob() -> Result<(), Box<dyn std
     std::fs::create_dir_all(root.join("src"))?;
     std::fs::create_dir_all(root.join("secret"))?;
     std::fs::create_dir_all(&bin)?;
+    for file in ["src/lib.rs", "src/main.rs", "secret/token.rs"] {
+        std::fs::write(root.join(file), "sample")?;
+    }
     write_fake_executable(
         &bin,
         "fd",

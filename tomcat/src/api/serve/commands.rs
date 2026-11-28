@@ -1345,39 +1345,6 @@ pub(crate) async fn handle_command(
                 None,
             )))?;
         }
-        ServeCommand::SetPlanBuildMode {
-            id,
-            session_id,
-            plan_id,
-            build_mode,
-        } => {
-            let Some(slot) = resolve_slot_or_error(&state, id.clone(), Some(session_id)).await?
-            else {
-                return Ok(());
-            };
-            if slot.is_busy() {
-                send_error(&state, id, Some(slot.session_id.clone()), "busy")?;
-                return Ok(());
-            }
-            match slot
-                .ctx
-                .session_runtime
-                .plan_runtime
-                .set_build_mode(&plan_id, build_mode)
-            {
-                Ok(()) => state.writer.send(OutFrame::Response(ResponseFrame::ok(
-                    id,
-                    Some(slot.session_id.clone()),
-                    Some(serde_json::json!({"buildMode":build_mode})),
-                )))?,
-                Err(e) => send_error(
-                    &state,
-                    id,
-                    Some(slot.session_id.clone()),
-                    normalize_plan_runtime_error_code(&e),
-                )?,
-            }
-        }
         ServeCommand::SetPlanMode {
             id,
             session_id,

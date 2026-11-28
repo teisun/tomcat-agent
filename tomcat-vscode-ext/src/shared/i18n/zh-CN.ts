@@ -83,7 +83,6 @@ export const zhCN = {
   "answer.summary": "{answered} · {skipped}",
   "answer.aria": "问题结果：{outcome}",
   "plan.build": "执行计划",
-  "plan.buildParallel": "并行执行计划",
   "plan.buildModel": "执行模型",
   "plan.open": "打开计划文件",
   "plan.preview": "计划预览",

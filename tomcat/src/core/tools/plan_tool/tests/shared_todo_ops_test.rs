@@ -76,7 +76,6 @@ fn shared_todo_ops_replace_requires_upsert_only() {
         content: "old".into(),
         status: TodoStatus::Pending,
         evidence: Vec::new(),
-        worker: None,
         kind: Default::default(),
     }];
     let err = shared_todo_ops::apply_shared_todo_ops(
@@ -101,7 +100,6 @@ fn shared_todo_ops_upsert_can_insert_and_update() {
             id: "t1".into(),
             content: Some("first".into()),
             status: Some(TodoStatus::Pending),
-            worker: None,
             todo_kind: None,
         }],
         false,
@@ -113,7 +111,6 @@ fn shared_todo_ops_upsert_can_insert_and_update() {
             id: "t1".into(),
             content: Some("updated".into()),
             status: Some(TodoStatus::Completed),
-            worker: None,
             todo_kind: None,
         }],
         false,
@@ -133,7 +130,6 @@ fn set_status_completed_persists_evidence() {
             id: "t1".into(),
             content: Some("implement the change".into()),
             status: None,
-            worker: None,
             todo_kind: None,
         }],
         false,
@@ -162,7 +158,6 @@ fn status_evidence_is_completion_only_and_does_not_replace_prior_evidence() {
         content: "implement the change".into(),
         status: TodoStatus::Pending,
         evidence: vec!["file:src/lib.rs".into()],
-        worker: None,
         kind: Default::default(),
     }];
 

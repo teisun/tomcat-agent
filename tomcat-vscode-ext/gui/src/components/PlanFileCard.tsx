@@ -1,7 +1,5 @@
 import { memo } from "react";
 import { PlanBuildButton } from "./PlanBuildButton";
-import type { PlanBuildMode } from "../../../src/shared/planPreviewProtocol";
-import { isParallelPlan } from "../../../src/shared/todos";
 import { useLocale, useT } from "../i18n/LocaleProvider";
 import { pluralKey, t as defaultT, type Translator } from "../../../src/shared/i18n";
 
@@ -79,7 +77,7 @@ function createPlanTodosFromArgs(
       entry.status === "pending"
         ? entry.status
         : "pending";
-    return [{ content, id, status, ...(asString(entry.worker) ? {worker: asString(entry.worker)} : {}) } satisfies WebviewTodo];
+    return [{ content, id, status } satisfies WebviewTodo];
   });
   return parsed.length > 0 ? parsed : undefined;
 }
@@ -112,7 +110,6 @@ export function createPlanFileCardFromTool(
       : undefined;
   return {
     id: item.id,
-    buildMode: item.planActivity?.buildMode,
     overview: item.planActivity?.overview ?? undefined,
     path,
     planId: item.planId ?? null,
@@ -145,7 +142,6 @@ function PlanFileCardComponent({
   modelPicker,
   onBuild,
   onOpenPlanFile,
-  onSetMode,
   planTodos = [],
 }: {
   canBuild: boolean;
@@ -153,7 +149,6 @@ function PlanFileCardComponent({
   item: WebviewPlanFileCard;
   modelPicker?: PlanFileCardModelPicker;
   onBuild(planId: string | null, path: string): void;
-  onSetMode?(path: string, mode: PlanBuildMode): void;
   onOpenPlanFile(path: string): void;
   planTodos?: WebviewTodo[];
 }) {
@@ -207,7 +202,6 @@ function PlanFileCardComponent({
       <div className="tc-plan-card__todos-count" data-testid="plan-todos-count">
         {t(pluralKey(locale, "todo.count.other", count), { count })}
       </div>
-      {isParallelPlan(item.todos) && <ul className="tc-plan-card__workers">{item.todos?.filter(todo => todo.worker).map(todo => <li key={todo.id}>{todo.content} <small>[{todo.worker}]</small></li>)}</ul>}
       <div className="tc-plan-card__footer">
         {creating ? (
           <button
@@ -246,7 +240,7 @@ function PlanFileCardComponent({
             testId="plan-card-build-model"
           />
         ) : null}
-        <PlanBuildButton state={item.state} parallel={isParallelPlan(item.todos)} buildMode={item.buildMode} disabled={!buildAllowed || creating} testId="build-plan" onBuild={() => onBuild(item.planId ?? null, item.path)} onSetMode={onSetMode && (mode => onSetMode(item.path, mode))} />
+        <PlanBuildButton state={item.state} disabled={!buildAllowed || creating} testId="build-plan" onBuild={() => onBuild(item.planId ?? null, item.path)} />
       </div>
     </section>
   );
@@ -262,7 +256,6 @@ function arePlanFileCardPropsEqual(
     previous.item === next.item &&
     previous.modelPicker === next.modelPicker &&
     previous.onBuild === next.onBuild &&
-    previous.onSetMode === next.onSetMode &&
     previous.onOpenPlanFile === next.onOpenPlanFile &&
     previous.planTodos === next.planTodos
   );

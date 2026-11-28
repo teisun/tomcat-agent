@@ -57,14 +57,12 @@ async fn delivery_e2e_completes_via_llm_authored_acceptance_todo() {
             draft: "Implement the delivery flow and accept it in plain language.".into(),
             todos: vec![
                 create_plan::TodoArg {
-                    worker: None,
                     id: "implement".into(),
                     content: "implement the requested change".into(),
                     status: TodoStatus::Pending,
                     kind: TodoKind::Work,
                 },
                 create_plan::TodoArg {
-                    worker: None,
                     id: "acceptance".into(),
                     content: "验收：复核改动并验证受影响行为".into(),
                     status: TodoStatus::Pending,

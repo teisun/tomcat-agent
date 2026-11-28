@@ -9,11 +9,11 @@
 
 use super::helpers::{grant_trigger_str, grant_type_str, permission_scope_str};
 use super::DefaultPrimitiveExecutor;
-use crate::core::permission::{PathRule, PathRuleMode};
+use crate::core::permission::{CompiledPathRule, PathRuleMode};
 use crate::core::tools::primitive::{
-    PrimitiveOperation, SearchFileCount, SearchFileMatch, SearchFilesArgs, SearchFilesOutput,
-    SearchFilesOutputMode, SearchFilesQuery, SearchFilesResultMode, SearchFilesStats,
-    SearchFilesTarget,
+    PrimitiveExecutor, PrimitiveOperation, SearchFileCount, SearchFileMatch, SearchFilesArgs,
+    SearchFilesOutput, SearchFilesOutputMode, SearchFilesQuery, SearchFilesResultMode,
+    SearchFilesStats, SearchFilesTarget,
 };
 use crate::infra::audit::{AuditPrimitiveOp, PrimitiveAuditEntry};
 use crate::infra::error::AppError;
@@ -192,67 +192,43 @@ fn absolute_result_path(root: &Path, path: &str) -> PathBuf {
     }
 }
 
-fn filter_denied_files(
-    root: &Path,
-    files: Vec<String>,
-    deny_rules: &[PathRule],
-) -> (Vec<String>, usize) {
-    let mut skipped = 0;
-    let kept = files
-        .into_iter()
-        .filter(|path| {
-            let denied = deny_rules
-                .iter()
-                .any(|rule| rule.matches(&absolute_result_path(root, path)));
-            if denied {
-                skipped += 1;
-            }
-            !denied
-        })
-        .collect();
-    (kept, skipped)
+#[derive(Clone)]
+struct SearchPolicy {
+    rules: Vec<CompiledPathRule>,
+    mapping: Option<(PathBuf, PathBuf)>,
 }
 
-fn filter_denied_matches(
-    root: &Path,
-    matches: Vec<SearchFileMatch>,
-    deny_rules: &[PathRule],
-) -> (Vec<SearchFileMatch>, usize) {
-    let mut skipped = 0;
-    let kept = matches
-        .into_iter()
-        .filter(|item| {
-            let denied = deny_rules
-                .iter()
-                .any(|rule| rule.matches(&absolute_result_path(root, &item.path)));
-            if denied {
-                skipped += 1;
-            }
-            !denied
-        })
-        .collect();
-    (kept, skipped)
-}
+impl SearchPolicy {
+    fn denied_canonical(&self, path: &Path) -> bool {
+        let denied = |p: &Path| self.rules.iter().any(|r| r.matches_canonical(p));
+        denied(path)
+            || self.mapping.as_ref().is_some_and(|(tree, source)| {
+                path.strip_prefix(tree).is_ok_and(|rel| {
+                    denied(
+                        &crate::core::permission::gate::canonicalize_with_existing_ancestor(
+                            &source.join(rel),
+                        ),
+                    )
+                })
+            })
+    }
 
-fn filter_denied_counts(
-    root: &Path,
-    counts: Vec<SearchFileCount>,
-    deny_rules: &[PathRule],
-) -> (Vec<SearchFileCount>, usize) {
-    let mut skipped = 0;
-    let kept = counts
-        .into_iter()
-        .filter(|item| {
-            let denied = deny_rules
-                .iter()
-                .any(|rule| rule.matches(&absolute_result_path(root, &item.path)));
-            if denied {
-                skipped += 1;
-            }
-            !denied
-        })
-        .collect();
-    (kept, skipped)
+    fn filter<T>(
+        &self,
+        root: &Path,
+        mut items: Vec<T>,
+        name: impl Fn(&T) -> &str,
+    ) -> (Vec<T>, usize) {
+        let before = items.len();
+        items.retain(|item| {
+            let abs = crate::core::permission::gate::canonicalize_with_existing_ancestor(
+                &absolute_result_path(root, name(item)),
+            );
+            abs.starts_with(root) && !self.denied_canonical(&abs)
+        });
+        let skipped = before - items.len();
+        (items, skipped)
+    }
 }
 
 fn search_files_query(
@@ -394,28 +370,18 @@ fn fallback_timeout_warning(warnings: &mut Vec<String>, deadline: Duration) {
     ));
 }
 
-/// 嗅探文件前若干字节，命中 NUL 即视为二进制文件，配合大文件阈值过滤掉媒体/可执行文件。
-fn is_binary_file(path: &Path) -> bool {
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
-    };
-    let mut buf = [0u8; SEARCH_FALLBACK_BINARY_SNIFF_BYTES];
-    match file.read(&mut buf) {
-        Ok(n) => buf[..n].contains(&0),
-        Err(_) => false,
-    }
-}
-
 /// 用 `ignore::WalkBuilder` 列举授权根下的候选文件。
 ///
 /// - 默认遵守 `.gitignore`/`.ignore`/`.git/info/exclude`。
 /// - `filter_entry` 阶段对 deny 路径剪枝：拒绝目录直接不递归，避免越权 IO。
-/// - 大文件 / 二进制文件直接跳过并写 warning（T9）。
+/// - Filter names before touching file contents. Listing does not depend on file size.
 fn collect_fallback_files(
     root: &Path,
     path: &Path,
     args: &SearchFilesArgs,
-    deny_rules: &[PathRule],
+    policy: &SearchPolicy,
+    started: Instant,
+    deadline: Duration,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<(String, PathBuf)>, AppError> {
     let globset = match args.target {
@@ -424,18 +390,24 @@ fn collect_fallback_files(
             .map(build_globset)
             .transpose()?,
     };
-    let start = if path.is_file() { path } else { root };
-
-    let mut builder = WalkBuilder::new(start);
+    if fallback_deadline_hit(started, deadline) {
+        return Ok(Vec::new());
+    }
+    let mut builder = WalkBuilder::new(path);
     builder
         .standard_filters(true)
         .hidden(!args.include_hidden)
         .follow_links(false);
-    let deny_clone = deny_rules.to_vec();
+    let policy = policy.clone();
     let pruned = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let pruned_for_filter = Arc::clone(&pruned);
     builder.filter_entry(move |entry: &IgnoreEntry| {
-        if deny_clone.iter().any(|rule| rule.matches(entry.path())) {
+        if fallback_deadline_hit(started, deadline) {
+            // Yield the entry so the outer loop breaks instead of silently rejecting
+            // all remaining siblings inside the iterator.
+            return true;
+        }
+        if policy.denied_canonical(entry.path()) {
             pruned_for_filter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return false;
         }
@@ -443,9 +415,10 @@ fn collect_fallback_files(
     });
 
     let mut files = Vec::new();
-    let mut skipped_large = 0usize;
-    let mut skipped_binary = 0usize;
     for result in builder.build() {
+        if fallback_deadline_hit(started, deadline) {
+            break;
+        }
         let entry = match result {
             Ok(entry) => entry,
             Err(_) => continue,
@@ -463,16 +436,6 @@ fn collect_fallback_files(
         if !matches_file_type(&abs, extension_filter, warnings) {
             continue;
         }
-        if let Ok(meta) = std::fs::metadata(&abs) {
-            if meta.len() > SEARCH_FALLBACK_MAX_FILE_BYTES {
-                skipped_large += 1;
-                continue;
-            }
-        }
-        if args.target == SearchFilesTarget::Content && is_binary_file(&abs) {
-            skipped_binary += 1;
-            continue;
-        }
         let rel = abs.strip_prefix(root).unwrap_or(&abs).to_path_buf();
         let rel_str = normalize_rel_path(&rel);
         if globset
@@ -482,18 +445,6 @@ fn collect_fallback_files(
             continue;
         }
         files.push((rel_str, abs));
-    }
-    if skipped_large > 0 {
-        warnings.push(format!(
-            "tier2 skipped {} files larger than {} bytes",
-            skipped_large, SEARCH_FALLBACK_MAX_FILE_BYTES
-        ));
-    }
-    if skipped_binary > 0 {
-        warnings.push(format!(
-            "tier2 skipped {} binary files (NUL byte detected in first {} bytes)",
-            skipped_binary, SEARCH_FALLBACK_BINARY_SNIFF_BYTES
-        ));
     }
     let pruned_count = pruned.load(std::sync::atomic::Ordering::Relaxed);
     if pruned_count > 0 {
@@ -517,13 +468,21 @@ fn search_files_fallback(
     root: PathBuf,
     path: PathBuf,
     limit: Option<usize>,
-    deny_rules: Vec<PathRule>,
+    policy: SearchPolicy,
     started: Instant,
 ) -> Result<SearchFilesOutput, AppError> {
     let mut warnings = Vec::new();
     fallback_warning(&mut warnings);
     let deadline = fallback_deadline();
-    let candidates = collect_fallback_files(&root, &path, &args, &deny_rules, &mut warnings)?;
+    let candidates = collect_fallback_files(
+        &root,
+        &path,
+        &args,
+        &policy,
+        started,
+        deadline,
+        &mut warnings,
+    )?;
 
     match args.target {
         SearchFilesTarget::Files => {
@@ -532,10 +491,6 @@ fn search_files_fallback(
                 .map(|(rel, _)| rel)
                 .collect::<Vec<_>>();
             let scanned = files.len();
-            let (files, skipped) = filter_denied_files(&root, files, &deny_rules);
-            if skipped > 0 {
-                warnings.push(format!("skipped {} paths due to read deny", skipped));
-            }
             let (files, mut truncated, next_offset) = paginate(files, args.offset, limit);
             if fallback_deadline_hit(started, deadline) {
                 truncated = true;
@@ -577,184 +532,144 @@ fn search_files_fallback(
                     "tier2 does not currently include before/after context lines".to_string(),
                 );
             }
-            let scanned = candidates.len();
-            let mut deadline_tripped = false;
-            match args.output_mode {
-                SearchFilesOutputMode::FilesWithMatches => {
-                    let mut files = Vec::new();
-                    if let Some(regex) = regex.as_ref() {
-                        for (rel, abs) in candidates {
-                            if file_has_match(&abs, regex, &mut warnings)? {
-                                files.push(rel);
+            let mut files = Vec::new();
+            let mut counts = Vec::new();
+            let mut matches = Vec::new();
+            let mut scanned = 0;
+            if let Some(regex) = regex {
+                for (rel, abs) in candidates {
+                    if fallback_deadline_hit(started, deadline) {
+                        break;
+                    }
+                    if policy.denied_canonical(&abs) {
+                        continue;
+                    }
+                    let mut count = 0;
+                    visit_text_lines(&abs, started, deadline, &mut warnings, |line_no, line| {
+                        if !regex.is_match(line) {
+                            return true;
+                        }
+                        count += 1;
+                        if args.output_mode == SearchFilesOutputMode::Content {
+                            matches.push(SearchFileMatch {
+                                path: rel.clone(),
+                                line: line_no,
+                                text: line.trim_end_matches(['\r', '\n']).to_owned(),
+                                before: Vec::new(),
+                                after: Vec::new(),
+                            });
+                        }
+                        args.output_mode != SearchFilesOutputMode::FilesWithMatches
+                    })?;
+                    scanned += 1;
+                    if count > 0 {
+                        match args.output_mode {
+                            SearchFilesOutputMode::FilesWithMatches => files.push(rel),
+                            SearchFilesOutputMode::Count => {
+                                counts.push(SearchFileCount { path: rel, count })
                             }
-                            if fallback_deadline_hit(started, deadline) {
-                                deadline_tripped = true;
-                                break;
-                            }
+                            SearchFilesOutputMode::Content => (),
                         }
                     }
-                    let (files, mut truncated, next_offset) = paginate(files, args.offset, limit);
-                    if deadline_tripped {
-                        truncated = true;
-                        fallback_timeout_warning(&mut warnings, deadline);
-                    }
-                    Ok(SearchFilesOutput {
-                        mode: SearchFilesResultMode::ContentFiles,
-                        query: search_files_query(&args, &path, limit, Some(args.output_mode)),
-                        files: Some(files),
-                        matches: None,
-                        counts: None,
-                        stats: SearchFilesStats {
-                            scanned_files: scanned,
-                            elapsed_ms: started.elapsed().as_millis(),
-                        },
-                        truncated,
-                        next_offset,
-                        warnings,
-                    })
-                }
-                SearchFilesOutputMode::Count => {
-                    let mut counts = Vec::new();
-                    if let Some(regex) = regex.as_ref() {
-                        for (rel, abs) in candidates {
-                            let count = file_match_count(&abs, regex, &mut warnings)?;
-                            if count > 0 {
-                                counts.push(SearchFileCount { path: rel, count });
-                            }
-                            if fallback_deadline_hit(started, deadline) {
-                                deadline_tripped = true;
-                                break;
-                            }
-                        }
-                    }
-                    let (counts, mut truncated, next_offset) = paginate(counts, args.offset, limit);
-                    if deadline_tripped {
-                        truncated = true;
-                        fallback_timeout_warning(&mut warnings, deadline);
-                    }
-                    Ok(SearchFilesOutput {
-                        mode: SearchFilesResultMode::ContentCount,
-                        query: search_files_query(&args, &path, limit, Some(args.output_mode)),
-                        files: None,
-                        matches: None,
-                        counts: Some(counts),
-                        stats: SearchFilesStats {
-                            scanned_files: scanned,
-                            elapsed_ms: started.elapsed().as_millis(),
-                        },
-                        truncated,
-                        next_offset,
-                        warnings,
-                    })
-                }
-                SearchFilesOutputMode::Content => {
-                    let mut matches = Vec::new();
-                    if let Some(regex) = regex.as_ref() {
-                        for (rel, abs) in candidates {
-                            collect_file_matches(&rel, &abs, regex, &mut matches, &mut warnings)?;
-                            if fallback_deadline_hit(started, deadline) {
-                                deadline_tripped = true;
-                                break;
-                            }
-                        }
-                    }
-                    let (matches, mut truncated, next_offset) =
-                        paginate(matches, args.offset, limit);
-                    if deadline_tripped {
-                        truncated = true;
-                        fallback_timeout_warning(&mut warnings, deadline);
-                    }
-                    Ok(SearchFilesOutput {
-                        mode: SearchFilesResultMode::ContentLines,
-                        query: search_files_query(&args, &path, limit, Some(args.output_mode)),
-                        files: None,
-                        matches: Some(matches),
-                        counts: None,
-                        stats: SearchFilesStats {
-                            scanned_files: scanned,
-                            elapsed_ms: started.elapsed().as_millis(),
-                        },
-                        truncated,
-                        next_offset,
-                        warnings,
-                    })
                 }
             }
+            let (mode, files, counts, matches, truncated, next_offset) = match args.output_mode {
+                SearchFilesOutputMode::FilesWithMatches => {
+                    let (page, t, n) = paginate(files, args.offset, limit);
+                    (
+                        SearchFilesResultMode::ContentFiles,
+                        Some(page),
+                        None,
+                        None,
+                        t,
+                        n,
+                    )
+                }
+                SearchFilesOutputMode::Count => {
+                    let (page, t, n) = paginate(counts, args.offset, limit);
+                    (
+                        SearchFilesResultMode::ContentCount,
+                        None,
+                        Some(page),
+                        None,
+                        t,
+                        n,
+                    )
+                }
+                SearchFilesOutputMode::Content => {
+                    let (page, t, n) = paginate(matches, args.offset, limit);
+                    (
+                        SearchFilesResultMode::ContentLines,
+                        None,
+                        None,
+                        Some(page),
+                        t,
+                        n,
+                    )
+                }
+            };
+            let timed_out = fallback_deadline_hit(started, deadline);
+            if timed_out {
+                fallback_timeout_warning(&mut warnings, deadline);
+            }
+            Ok(SearchFilesOutput {
+                mode,
+                query: search_files_query(&args, &path, limit, Some(args.output_mode)),
+                files,
+                counts,
+                matches,
+                truncated: truncated || timed_out,
+                next_offset,
+                warnings,
+                stats: SearchFilesStats {
+                    scanned_files: scanned,
+                    elapsed_ms: started.elapsed().as_millis(),
+                },
+            })
         }
     }
 }
 
-fn file_has_match(
+fn visit_text_lines(
     path: &Path,
-    regex: &regex::Regex,
+    started: Instant,
+    deadline: Duration,
     warnings: &mut Vec<String>,
-) -> Result<bool, AppError> {
-    Ok(file_match_count(path, regex, warnings)? > 0)
-}
-
-fn file_match_count(
-    path: &Path,
-    regex: &regex::Regex,
-    warnings: &mut Vec<String>,
-) -> Result<u64, AppError> {
-    let mut count = 0;
-    visit_text_lines(path, warnings, |_, line| {
-        if regex.is_match(line) {
-            count += 1;
-        }
-    })?;
-    Ok(count)
-}
-
-fn collect_file_matches(
-    rel: &str,
-    path: &Path,
-    regex: &regex::Regex,
-    matches: &mut Vec<SearchFileMatch>,
-    warnings: &mut Vec<String>,
+    mut visitor: impl FnMut(u64, &str) -> bool,
 ) -> Result<(), AppError> {
-    visit_text_lines(path, warnings, |line_no, line| {
-        if regex.is_match(line) {
-            matches.push(SearchFileMatch {
-                path: rel.to_string(),
-                line: line_no,
-                text: line.trim_end_matches(['\r', '\n']).to_string(),
-                before: Vec::new(),
-                after: Vec::new(),
-            });
-        }
-    })
-}
-
-fn visit_text_lines<F>(
-    path: &Path,
-    warnings: &mut Vec<String>,
-    mut visitor: F,
-) -> Result<(), AppError>
-where
-    F: FnMut(u64, &str),
-{
-    let meta = std::fs::metadata(path).map_err(AppError::Io)?;
-    if meta.len() > SEARCH_FALLBACK_MAX_FILE_BYTES {
-        warnings.push(format!(
-            "tier2 skipped large file over {} bytes: {}",
-            SEARCH_FALLBACK_MAX_FILE_BYTES,
-            path.display()
-        ));
+    let file = crate::infra::platform::open_search_file(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() {
         return Ok(());
     }
-    let file = std::fs::File::open(path).map_err(AppError::Io)?;
-    let mut reader = std::io::BufReader::new(file);
+    if meta.len() > SEARCH_FALLBACK_MAX_FILE_BYTES {
+        if !warnings.iter().any(|w| w.contains("files larger than")) {
+            warnings.push(format!(
+                "tier2 skipped files larger than {} bytes",
+                SEARCH_FALLBACK_MAX_FILE_BYTES
+            ));
+        }
+        return Ok(());
+    }
+    let mut reader = std::io::BufReader::with_capacity(
+        SEARCH_FALLBACK_BINARY_SNIFF_BYTES,
+        file.take(SEARCH_FALLBACK_MAX_FILE_BYTES),
+    );
+    if reader.fill_buf()?.contains(&0) {
+        if !warnings.iter().any(|w| w.contains("binary files")) {
+            warnings.push("tier2 skipped binary files (NUL byte detected)".into());
+        }
+        return Ok(());
+    }
     let mut buf = Vec::new();
-    let mut line_no = 1u64;
-    loop {
+    let mut line_no = 1;
+    while !fallback_deadline_hit(started, deadline) {
         buf.clear();
-        let n = reader.read_until(b'\n', &mut buf).map_err(AppError::Io)?;
-        if n == 0 {
+        if reader.read_until(b'\n', &mut buf)? == 0
+            || !visitor(line_no, &String::from_utf8_lossy(&buf))
+        {
             break;
         }
-        let line = String::from_utf8_lossy(&buf);
-        visitor(line_no, &line);
         line_no += 1;
     }
     Ok(())
@@ -779,30 +694,58 @@ pub(super) async fn search_files_impl(
     let (path_buf, scope, grant) = executor
         .gate_check_path(PrimitiveOperation::Read, &requested_path, plugin_id)
         .await?;
+    std::fs::metadata(&path_buf).map_err(|e| {
+        AppError::Primitive(format!("search_files path {}: {e}", path_buf.display()))
+    })?;
     let (root, search_arg) = search_root_and_arg(&path_buf);
     let limit = resolve_search_limit(&args)?;
-    let deny_rules: Vec<PathRule> = executor
-        .gate
-        .effective_path_rules()
-        .into_iter()
-        .filter(|rule| rule.mode == PathRuleMode::Deny)
-        .collect();
+    let deny_rules = SearchPolicy {
+        rules: executor
+            .gate
+            .compiled_path_rules()
+            .into_iter()
+            .filter(|r| r.mode() == PathRuleMode::Deny)
+            .collect(),
+        mapping: executor.gate.search_source_mapping(),
+    };
     let mut warnings = Vec::new();
 
+    let environment = executor.child_environment();
+    let search_command = |names: &[&str]| {
+        // Do not give an external search process a tree that may contain denied files.
+        // A Worker also needs per-entry source-checkout mapping.
+        if deny_rules.mapping.is_some()
+            || deny_rules.rules.iter().any(|r| r.may_intersect(&path_buf))
+            || (args.target == SearchFilesTarget::Files && !path_buf.is_dir())
+        {
+            return None;
+        }
+        let program = match &environment {
+            Some(snapshot) => snapshot.find_executable(names, &root),
+            None => find_executable(names),
+        }?;
+        let mut command = Command::new(program);
+        if let Some(snapshot) = &environment {
+            snapshot.apply(command.as_std_mut());
+        }
+        Some(command)
+    };
     let output = match args.target {
         SearchFilesTarget::Files => {
-            if let Some(fd) = find_executable(&["fd", "fdfind"]) {
+            if let Some(mut cmd) = search_command(&["fd", "fdfind"]) {
                 tier1_warning(&mut warnings);
-                let mut cmd = Command::new(fd);
                 cmd.arg("--color=never")
                     .arg("--type")
                     .arg("f")
-                    .arg("--glob")
-                    .arg(&args.pattern);
+                    .arg("--glob");
                 if args.include_hidden {
                     cmd.arg("--hidden");
                 }
-                cmd.arg(&search_arg).current_dir(&root).kill_on_drop(true);
+                cmd.arg("--")
+                    .arg(&args.pattern)
+                    .arg(&search_arg)
+                    .current_dir(&root)
+                    .kill_on_drop(true);
                 let output = executor
                     .run_search_command(cmd, SEARCH_FILES_TIMEOUT_SECS)
                     .await?;
@@ -816,7 +759,7 @@ pub(super) async fn search_files_impl(
                     .filter(|line| !line.trim().is_empty())
                     .map(str::to_string)
                     .collect::<Vec<_>>();
-                let (files, skipped) = filter_denied_files(&root, files, &deny_rules);
+                let (files, skipped) = deny_rules.filter(&root, files, String::as_str);
                 if skipped > 0 {
                     warnings.push(format!("skipped {} paths due to read deny", skipped));
                 }
@@ -849,10 +792,9 @@ pub(super) async fn search_files_impl(
             }
         }
         SearchFilesTarget::Content => {
-            if let Some(rg) = find_executable(&["rg", "ripgrep"]) {
+            if let Some(mut cmd) = search_command(&["rg", "ripgrep"]) {
                 tier1_warning(&mut warnings);
-                let mut cmd = Command::new(rg);
-                cmd.arg("--color=never");
+                cmd.arg("--no-config").arg("--color=never");
                 match args.output_mode {
                     SearchFilesOutputMode::FilesWithMatches => {
                         cmd.arg("--files-with-matches");
@@ -888,7 +830,8 @@ pub(super) async fn search_files_impl(
                 if let Some(file_type) = non_empty_optional_str(args.file_type.as_deref()) {
                     cmd.arg("--type").arg(file_type);
                 }
-                cmd.arg(&args.pattern)
+                cmd.arg("--")
+                    .arg(&args.pattern)
                     .arg(&search_arg)
                     .current_dir(&root)
                     .kill_on_drop(true);
@@ -909,7 +852,7 @@ pub(super) async fn search_files_impl(
                             .filter(|line| !line.trim().is_empty())
                             .map(str::to_string)
                             .collect::<Vec<_>>();
-                        let (files, skipped) = filter_denied_files(&root, files, &deny_rules);
+                        let (files, skipped) = deny_rules.filter(&root, files, String::as_str);
                         if skipped > 0 {
                             warnings.push(format!("skipped {} paths due to read deny", skipped));
                         }
@@ -940,7 +883,7 @@ pub(super) async fn search_files_impl(
                             .lines()
                             .filter_map(parse_rg_count_line)
                             .collect::<Vec<_>>();
-                        let (counts, skipped) = filter_denied_counts(&root, counts, &deny_rules);
+                        let (counts, skipped) = deny_rules.filter(&root, counts, |item| &item.path);
                         if skipped > 0 {
                             warnings.push(format!("skipped {} paths due to read deny", skipped));
                         }
@@ -968,7 +911,8 @@ pub(super) async fn search_files_impl(
                     }
                     SearchFilesOutputMode::Content => {
                         let matches = parse_rg_content_output(&stdout);
-                        let (matches, skipped) = filter_denied_matches(&root, matches, &deny_rules);
+                        let (matches, skipped) =
+                            deny_rules.filter(&root, matches, |item| &item.path);
                         if skipped > 0 {
                             warnings.push(format!("skipped {} paths due to read deny", skipped));
                         }

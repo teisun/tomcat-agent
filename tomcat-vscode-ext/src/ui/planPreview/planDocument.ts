@@ -1,6 +1,5 @@
 import type {
   PlanFileState,
-  PlanBuildMode,
   PlanTodo,
   PlanTodoStatus,
 } from "../../shared/planPreviewProtocol";
@@ -32,7 +31,6 @@ export function truncatePlanTitle(value: string): string {
 }
 
 export interface ParsedPlanDocument {
-  buildMode?: PlanBuildMode;
   /**
    * 1-based source line in the original file for each line of `bodyMarkdown`
    * (`bodyLineMap[i]` ↔ `bodyMarkdown.split("\n")[i]`). Lets the preview map a
@@ -124,8 +122,6 @@ function assignTodoField(todo: Partial<PlanTodo>, key: string, rawValue: string)
     todo.id = value;
   } else if (key === "content") {
     todo.content = value;
-  } else if (key === "worker" && value.trim()) {
-    todo.worker = value;
   } else if (key === "status") {
     todo.status = normalizeTodoStatus(value);
   }
@@ -236,7 +232,6 @@ export function parsePlanDocument(text: string): ParsedPlanDocument {
   const body = lines.slice(fmEnd + 1).join("\n");
 
   let title: string | null = null;
-  let buildMode: PlanBuildMode | undefined;
   let goalValue: string | null = null;
   let overview: string | null = null;
   let planId: string | null = null;
@@ -257,7 +252,6 @@ export function parsePlanDocument(text: string): ParsedPlanDocument {
             content: current.content ?? "",
             id: current.id,
             status: current.status ?? "pending",
-            ...(current.worker ? { worker: current.worker } : {}),
           });
         }
         current = null;
@@ -314,8 +308,6 @@ export function parsePlanDocument(text: string): ParsedPlanDocument {
           overview = value;
         } else if (top.key === "plan_id" || top.key === "planId") {
           planId = value;
-        } else if (top.key === "build_mode" && (value === "parallel" || value === "sequential")) {
-          buildMode = value;
         } else if (top.key === "state") {
           state = normalizePlanState(value);
         }
@@ -330,7 +322,6 @@ export function parsePlanDocument(text: string): ParsedPlanDocument {
 
   const bodyMarkdown = stripTodosBoard(body).replace(/^\n+/, "").replace(/[ \t\n]+$/, "");
   return {
-    ...(buildMode && { buildMode }),
     bodyLineMap: mapBodyLinesToRaw(lines, bodyMarkdown, fmEnd + 2),
     bodyMarkdown,
     overview,

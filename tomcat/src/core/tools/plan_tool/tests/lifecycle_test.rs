@@ -298,7 +298,6 @@ fn concurrent_write_plan_serialized_by_lock() {
     let path = plan_path_for_id("hot_plan").unwrap();
     let base = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: "hot_plan".into(),
             goal: "concurrent".into(),
             state: PlanFileState::Planning,
@@ -329,7 +328,6 @@ fn concurrent_write_plan_serialized_by_lock() {
                 id: format!("t{i}-a"),
                 content: format!("a-{i}"),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }];
@@ -343,7 +341,6 @@ fn concurrent_write_plan_serialized_by_lock() {
                 id: format!("t{i}-b"),
                 content: format!("b-{i}"),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }];
@@ -672,7 +669,6 @@ fn control_snapshot_chooses_plan_todos_then_scratchpad_then_none() {
                 id: "scratch".into(),
                 content: "keep investigating".into(),
                 status: TodoStatus::InProgress,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             });

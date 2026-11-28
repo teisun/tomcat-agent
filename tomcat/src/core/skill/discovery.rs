@@ -100,6 +100,76 @@ pub fn discover_with_connection(
     skill_set
 }
 
+/// Only worktree-local project cards and explicitly readable shared cards enter a Worker.
+/// Never use the controller overlay or the parent project's paths as project inputs.
+pub(crate) fn discover_worker(
+    cwd: &Path,
+    resource_dir: &str,
+    shared: &SkillSet,
+    cfg: &crate::infra::config::SkillsConfig,
+    gate: &dyn crate::core::permission::PermissionGate,
+) -> SkillSet {
+    use crate::core::{permission::PermissionDecision, tools::primitive::PrimitiveOperation};
+    let mut set = SkillSet::default();
+    if !cfg.enabled {
+        return set;
+    }
+    let allowed = |file: &Path| {
+        matches!(
+            gate.check(PrimitiveOperation::Read, &file.to_string_lossy()),
+            Ok(PermissionDecision::Allow { .. })
+        )
+    };
+    let root = cwd.join(resource_dir).join("skills");
+    let local = |path: &Path| {
+        crate::infra::platform::canonicalize(path).ok().as_deref() == Some(path)
+            && path.starts_with(cwd)
+            && allowed(path)
+    };
+    if local(&root) {
+        let disabled = cfg.disabled.iter().map(|s| s.trim().to_owned()).collect();
+        let mut candidates = std::fs::read_dir(&root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect::<Vec<_>>();
+        candidates.sort();
+        for base in candidates
+            .into_iter()
+            .filter(|p| {
+                !p.file_name()
+                    .is_some_and(|s| s.to_string_lossy().starts_with('.'))
+            })
+            .filter(|p| local(&p.join("SKILL.md")))
+            .take(cfg.max_skills)
+        {
+            inspect_skill_file(
+                &base.join("SKILL.md"),
+                &base,
+                SkillSource::Project,
+                &disabled,
+                &mut set,
+            );
+        }
+    }
+    for skill in shared
+        .by_name
+        .values()
+        .filter(|s| matches!(s.source, SkillSource::Agent | SkillSource::Managed))
+    {
+        if set.by_name.len() >= cfg.max_skills {
+            break;
+        }
+        if allowed(&skill.file_path) {
+            set.by_name
+                .entry(skill.name.clone())
+                .or_insert_with(|| skill.clone());
+        }
+    }
+    set
+}
+
 pub fn spawn_discovery_task(
     cfg: AppConfig,
     agent_workspace_dir: PathBuf,

@@ -135,7 +135,6 @@ export function TranscriptView({
   onAnswer,
   onApprovalDraftChange,
   onBuildPlan,
-  onSetPlanBuildMode,
   onOpenDiff,
   onOpenFile,
   onOpenLink,
@@ -184,7 +183,6 @@ export function TranscriptView({
     draft: ApprovalAnswerDraft,
   ): void;
   onBuildPlan(planId: string | null, path: string): void;
-  onSetPlanBuildMode?(path: string, mode: import("../../../src/shared/planPreviewProtocol").PlanBuildMode): void;
   onOpenDiff?(toolCallId: string): void;
   onOpenFile(path: string, line?: number): void;
   onOpenLink?(href: string): void;
@@ -263,7 +261,6 @@ export function TranscriptView({
             key={key}
             modelPicker={planModelPicker}
             onBuild={onBuildPlan}
-            onSetMode={onSetPlanBuildMode}
             onOpenPlanFile={onOpenPlanFile}
             planTodos={planTodos}
           />

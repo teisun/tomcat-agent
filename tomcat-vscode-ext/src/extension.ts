@@ -1,4 +1,5 @@
 import * as fs from "node:fs/promises";
+import { editorSearchPath } from "./serveClient/editorSearchPath";
 import * as path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -632,7 +633,7 @@ export async function activate(
   };
 
   const messenger = new TomcatMessenger({
-    env: { TOMCAT_HOST_LOCALE: vscode.env.language ?? "en" },
+    env: { ...await editorSearchPath(vscode.env.appRoot), TOMCAT_HOST_LOCALE: vscode.env.language ?? "en" },
     cwd: getDefaultCwd(),
     executable: resolvedExecutable.executable,
     extraArgs: getTomcatExtraArgs(),

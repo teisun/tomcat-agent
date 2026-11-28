@@ -298,7 +298,6 @@ async fn collapse_to_branch_summary_keeps_executing_snapshot() {
                 id: "t1".to_string(),
                 content: "step pending".to_string(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             },
@@ -306,7 +305,6 @@ async fn collapse_to_branch_summary_keeps_executing_snapshot() {
                 id: "t2".to_string(),
                 content: "step active".to_string(),
                 status: TodoStatus::InProgress,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             },
@@ -408,7 +406,6 @@ async fn collapse_to_branch_summary_keeps_pending_snapshot_when_no_in_progress_e
                 id: "t1".to_string(),
                 content: "first pending".to_string(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             },
@@ -416,7 +413,6 @@ async fn collapse_to_branch_summary_keeps_pending_snapshot_when_no_in_progress_e
                 id: "t2".to_string(),
                 content: "second pending".to_string(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             },
@@ -593,7 +589,6 @@ fn write_plan_file(plan_id: &str, state: PlanFileState, todos: Vec<TodoItem>) ->
     }
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: plan_id.to_string(),
             goal: "test".to_string(),
             state,

@@ -17,7 +17,6 @@ mod verify_test;
 
 pub(super) fn sample_frontmatter() -> super::file_store::PlanFileFrontmatter {
     super::file_store::PlanFileFrontmatter {
-        build_mode: Default::default(),
         plan_id: "demo_plan_1".to_string(),
         goal: "为 chat 模式补齐 todos 与 /plan 闭环".to_string(),
         state: super::file_store::PlanFileState::Planning,
@@ -30,7 +29,6 @@ pub(super) fn sample_frontmatter() -> super::file_store::PlanFileFrontmatter {
                 id: "t1".into(),
                 content: "step 1".into(),
                 status: super::file_store::TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             },
@@ -38,7 +36,6 @@ pub(super) fn sample_frontmatter() -> super::file_store::PlanFileFrontmatter {
                 id: "t2".into(),
                 content: "step 2".into(),
                 status: super::file_store::TodoStatus::InProgress,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             },

@@ -474,14 +474,6 @@ Parameters:
             ],
             "description": "Initial status. Defaults to `pending`."
           },
-          "worker": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 32,
-            "description": "Delegated work only: Worker name. For parent work and final acceptance, omit or use null/empty string."
-          },
           "kind": {
             "type": "string",
             "enum": [
@@ -541,7 +533,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `plan update todos upsert set_status remove replace`
 
-Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. Up to three independent todos may be `in_progress`. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.
+Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.
 
 Parameters:
 
@@ -592,15 +584,7 @@ Parameters:
                   "completed",
                   "cancelled"
                 ],
-                "description": "For `upsert` (optional) and `set_status` (required). At most three unassigned todos may be `in_progress`; `in_progress` only allowed when plan.state == executing."
-              },
-              "worker": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "maxLength": 32,
-                "description": "Worker name for delegated work. Omit/null preserves; empty string clears."
+                "description": "For `upsert` (optional) and `set_status` (required). `in_progress` only allowed when plan.state == executing."
               },
               "todo_kind": {
                 "type": "string",
@@ -638,7 +622,7 @@ Parameters:
                   "completed",
                   "cancelled"
                 ],
-                "description": "For `upsert` (optional) and `set_status` (required). At most three unassigned todos may be `in_progress`; `in_progress` only allowed when plan.state == executing."
+                "description": "For `upsert` (optional) and `set_status` (required). `in_progress` only allowed when plan.state == executing."
               },
               "evidence": {
                 "type": "array",
@@ -691,7 +675,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `todos upsert set_status remove scratchpad new_todos replace`
 
-Manage this Agent session's private working document, not the active PlanFile (use `update_plan` for its todos). Saves before returning items, document identity, title and absolute `todos_path`. Use `read` on that path for the Markdown and evidence. At most three independent items may be `in_progress`. Reviewer documents are isolated.
+Manage this Agent session's private working document, not the active PlanFile (use `update_plan` for its todos). Saves before returning items, document identity, title and absolute `todos_path`. Use `read` on that path for the Markdown and evidence. Reviewer documents are isolated.
 
 Parameters:
 
@@ -1307,7 +1291,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `dispatch agent explorer subagent investigate parallel findings`
 
-Investigations: use read-only Explorer or search. For multiple unknown subsystems, independent questions, large raw reads: Batch known questions in `tasks` (self-contained prompt; `run_in_background` optional). Workers: assigned plans or explicit Worker requests only; first call load_skill("dispatch-workers") alone.
+Investigations: use read-only Explorer or search. For multiple unknown subsystems, independent questions, large raw reads: Batch known questions in `tasks` (self-contained prompt; `run_in_background` optional). Workers: explicit Worker requests only; first call load_skill("dispatch-workers") alone.
 
 Guidelines:
 - Prefer direct `search_files` / `read` for simple tasks, project rules (AGENTS/README), known files or symbols, confirming one implementation, or questions answerable in one or two batches. Do not use Explorer for self-review, a final audit of your own Plan, or work already covered by the Plan/Code Reviewer. Fill gaps directly after reports; redispatch only for a new blocker direct tools cannot resolve.
@@ -1359,7 +1343,7 @@ Parameters:
               "null"
             ],
             "maxLength": 32,
-            "description": "Worker group; default ad hoc."
+            "description": "Worker display name; default random."
           }
         },
         "required": [

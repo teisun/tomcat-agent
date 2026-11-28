@@ -70,6 +70,8 @@ pub struct ProdReviewerDeps {
     pub llm_files_config: LlmFilesConfig,
     pub sessions_dir: std::path::PathBuf,
     pub agent_workspace_dir: std::path::PathBuf,
+    pub agent_definition_dir: std::path::PathBuf,
+    pub project_resource_dir: String,
     pub skill_set: Arc<parking_lot::RwLock<crate::core::skill::SkillSet>>,
     pub skills_config: crate::infra::config::SkillsConfig,
     pub bash_config: crate::infra::config::ToolsBashConfig,

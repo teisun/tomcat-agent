@@ -329,11 +329,8 @@ impl Default for SystemPromptBuilder {
     fn default() -> Self {
         let mut builder = Self::new();
         builder.register(Box::new(CoreIdentitySection));
-        builder.register(Box::new(ToolInstructionsSection));
+        register_execution_sections(&mut builder, None);
         builder.register(Box::new(OutputConventionsSection));
-        builder.register(Box::new(ParallelToolsSection));
-        builder.register(Box::new(PagedReadingSection));
-        builder.register(Box::new(BackgroundShellMonitorSection));
         builder.register(Box::new(VerificationSection));
         builder.register(Box::new(WorkspaceContextSection));
         builder
@@ -366,7 +363,56 @@ impl SystemPromptSection for CoreIdentitySection {
     }
 }
 
-struct ToolInstructionsSection;
+fn register_execution_sections(builder: &mut SystemPromptBuilder, tools: Option<&[Value]>) {
+    let has =
+        |name: &str| tools.is_none_or(|defs| defs.iter().any(|v| v["function"]["name"] == name));
+    builder.register(Box::new(ToolInstructionsSection(
+        crate::core::tools::contract::catalog::render_tool_guidelines_for(has),
+        has("load_skill"),
+    )));
+    builder.register(Box::new(ParallelToolsSection));
+    if has("read") {
+        builder.register(Box::new(PagedReadingSection));
+    }
+    if has("bash") && has("task_output") {
+        builder.register(Box::new(BackgroundShellMonitorSection(tools.is_none())));
+    }
+}
+
+pub(crate) fn build_worker_system_prompt(
+    context: WorkspaceContext,
+    tools: &[Value],
+    skills: &crate::core::skill::SkillSet,
+    cfg: &crate::infra::config::SkillsConfig,
+    budget: usize,
+    rules: String,
+    ticket: &Value,
+) -> String {
+    use crate::core::tools::contract::catalog::builtin_tool_by_name;
+    let lines = tools
+        .iter()
+        .filter_map(|v| builtin_tool_by_name(v["function"]["name"].as_str()?))
+        .map(|entry| format!("- {}: {}", entry.name, entry.display_summary()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut builder = SystemPromptBuilder::new();
+    register_execution_sections(&mut builder, Some(tools));
+    if tools.iter().any(|v| v["function"]["name"] == "load_skill") {
+        if let Some(section) = AvailableSkillsSection::from_skill_set(skills, budget, cfg) {
+            builder.register(Box::new(section));
+        }
+    }
+    if !rules.is_empty() {
+        builder.register(Box::new(UserCustomInstructionsSection(rules)));
+    }
+    format!(
+        "{}\n\nAvailable tools:\n{lines}\n\n{}\n\nRuntime task context: {ticket}",
+        load_prompt(PromptKey::Worker).trim_end(),
+        builder.build(&context)
+    )
+}
+
+struct ToolInstructionsSection(String, bool);
 
 impl SystemPromptSection for ToolInstructionsSection {
     fn section_name(&self) -> &str {
@@ -375,12 +421,19 @@ impl SystemPromptSection for ToolInstructionsSection {
     fn render(&self, _context: &WorkspaceContext) -> String {
         // 跨工具规则从 catalog 的 prompt_guidelines 聚合去重后注入 {tool_guidelines}，
         // 只说一遍，避免在每条 description 里逐工具重复（见 catalog.rs 成功率红线注释）。
-        let guidelines =
-            crate::core::tools::contract::catalog::render_tool_guidelines_with_policy(true);
-        render_prompt(
+        let rendered = render_prompt(
             PromptKey::SystemToolInstructions,
-            &[("tool_guidelines", &guidelines)],
-        )
+            &[("tool_guidelines", &self.0)],
+        );
+        if self.1 {
+            rendered
+        } else {
+            rendered
+                .lines()
+                .filter(|line| !line.contains("load_skill"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
     }
     fn priority(&self) -> u32 {
         20
@@ -448,14 +501,19 @@ impl SystemPromptSection for PagedReadingSection {
 /// P1（bash background monitor）：教模型如何使用 `bash run_in_background` +
 /// `task_output(block=true|false, wait_ms=...)` 三种模式，以及如何识别
 /// `<background-task-finished>` 系统注入的 user message。
-struct BackgroundShellMonitorSection;
+struct BackgroundShellMonitorSection(bool);
 
 impl SystemPromptSection for BackgroundShellMonitorSection {
     fn section_name(&self) -> &str {
         "background_shell_monitor"
     }
     fn render(&self, _context: &WorkspaceContext) -> String {
-        load_prompt(PromptKey::SystemBackgroundShellMonitor).to_string()
+        if self.0 {
+            load_prompt(PromptKey::SystemBackgroundShellMonitor)
+        } else {
+            load_prompt(PromptKey::SystemBackgroundShellCommon)
+        }
+        .to_string()
     }
     fn priority(&self) -> u32 {
         30

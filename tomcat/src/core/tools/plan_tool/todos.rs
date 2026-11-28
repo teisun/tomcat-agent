@@ -27,11 +27,6 @@ impl TodosArgs {
     pub fn from_json(raw: &serde_json::Value) -> Result<Self, ToolError> {
         if let Some(ops) = raw.get("ops").and_then(|v| v.as_array()) {
             for op in ops {
-                if op.get("worker").is_some() {
-                    return Err(ToolError::BadArgs(
-                        "worker assignment belongs on a plan todo".into(),
-                    ));
-                }
                 if op.get("op").is_some() && op.get("kind").is_none() {
                     return Err(ToolError::BadArgs(
                         "todos ops: field `op` was removed; use `kind` (kind: upsert | set_status | remove)".into(),

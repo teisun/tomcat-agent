@@ -38,6 +38,40 @@ fn backslash_tilde_glob_expands_only_where_backslash_is_a_separator() {
     assert_eq!(r.matches(&key), cfg!(windows));
 }
 
+#[cfg(unix)]
+#[test]
+fn compiled_rules_refresh_aliases_without_recompiling_globs() {
+    use crate::core::permission::{CompiledPathRule, SessionPathRules};
+    use std::{fs, os::unix::fs::symlink};
+    let home = tempfile::tempdir().unwrap();
+    let _home = crate::test_support::HomeOverride::new(home.path());
+    let root = crate::infra::platform::canonicalize(home.path()).unwrap();
+    for name in ["old", "new"] {
+        fs::create_dir(root.join(name)).unwrap();
+    }
+    let link = root.join("alias");
+    symlink(root.join("old"), &link).unwrap();
+    let session = SessionPathRules::new();
+    for pattern in ["~/alias/missing", "~/alias/[ab]/file*.txt"] {
+        session.add(PathRule::new(pattern, PathRuleMode::Readonly));
+    }
+    let check = |expected: &str, other: &str| {
+        for (rule, suffix) in session
+            .compiled()
+            .into_iter()
+            .map(CompiledPathRule::refreshed)
+            .zip(["missing/child", "b/file42.txt"])
+        {
+            assert!(rule.matches_canonical(&root.join(expected).join(suffix)));
+            assert!(!rule.matches_canonical(&root.join(other).join(suffix)));
+        }
+    };
+    check("old", "new");
+    fs::remove_file(&link).unwrap();
+    symlink(root.join("new"), link).unwrap();
+    check("new", "old");
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_builtin_globs_match_backslash_targets_ignoring_case() {

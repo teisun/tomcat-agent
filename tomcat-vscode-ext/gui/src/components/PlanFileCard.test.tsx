@@ -167,7 +167,7 @@ describe("PlanFileCard", () => {
           planId: "p4",
           state: "planning",
           todos: [
-            { content: "Own 1", id: "o1", status: "pending", worker: "Jerry" },
+            { content: "Own 1", id: "o1", status: "pending" },
             { content: "Own 2", id: "o2", status: "in_progress" },
           ],
           type: "plan",
@@ -182,8 +182,6 @@ describe("PlanFileCard", () => {
       />,
     );
 
-    expect(screen.getByText("[Jerry]")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Build in Parallel" })).toBeTruthy();
     expect(screen.getByTestId("plan-todos-count").textContent).toBe("2 todos");
   });
 

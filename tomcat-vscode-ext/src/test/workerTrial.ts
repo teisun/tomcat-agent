@@ -12,9 +12,9 @@ import { requestEvidence, evidenceReply, type EvidenceRequest } from './suite/su
 import {checkTrialBranch, reportBeforeQuestion, trialBranches} from './suite/support/trialBranchDetour';
 import { execFileSync } from 'node:child_process';
 
-type Step = {action:'say';text:string;whileWorking?:string} | {action:'plan'} | {action:'build';parallel:boolean} |
+type Step = {action:'say';text:string;whileWorking?:string} | {action:'plan'} | {action:'build'} |
   {action:'wait';until:'idle'|'plan'|'completed'|'worker-running'|'worker-stopped';worker?:string} |
-  {action:'multica-picker-smoke'} | {action:'multica-detour';worker:string} | {action:'worker-work';worker:string;topic:string;repo?:1|2;resumed?:boolean} | {action:'worker-finished';worker:string;state:'stopped'|'completed';otherRunning?:string} | {action:'reply';includes:string} | {action:'integrated';workers:string[]} | {action:'check-plan';parallel:boolean} | {action:'stop';worker:string} | {action:'capture';name:string};
+  {action:'multica-picker-smoke'} | {action:'multica-detour';worker:string} | {action:'worker-work';worker:string;topic:string;repo?:1|2;resumed?:boolean} | {action:'worker-finished';worker:string;state:'stopped'|'completed';otherRunning?:string} | {action:'reply';includes:string} | {action:'integrated';workers:string[]} | {action:'check-plan'} | {action:'stop';worker:string} | {action:'capture';name:string};
 export interface TrialJourney {
   steps: Step[];
   answers?: Record<string,string>;
@@ -220,35 +220,23 @@ export async function run(){
           return m.repos.every(repo=>!git(repo,'status','--porcelain'));},'all reported changes integrated',150*60_000);
       }else if(s.action==='check-plan'){
         const plan=view().activePlan; assert.equal(plan?.state,'planning'); assert.ok(plan?.planId);
-        let parallel=view().planTodos.some(t=>!!t.worker?.trim());
-        if (!parallel && s.parallel && m.model.endsWith('-astra')) {
-          const text='按编译单元改成并行计划';
-          await record('actions.jsonl',{action:'parallel-gate-miss',text});
-          await d.fill('[data-testid="composer-input"]',text); await d.click('send-button');
-          await wait(()=>view().busy,'revision accepted');
-          await wait(async()=>{await observe();return !view().busy && view().activePlan?.state==='planning';},'single revision',30*60_000);
-          assert.equal(view().activePlan?.path,plan.path);
-          parallel=view().planTodos.some(t=>!!t.worker?.trim());
-        }
-        assert.equal(parallel,s.parallel);
         const snap=await d.waitForSnapshot(v=>v.buttons.filter(b=>b.testId==='build-plan'&&!b.disabled).length===1,'one enabled chat plan card');
-        assert.equal(snap.buttons.find(b=>b.testId==='build-plan'&&!b.disabled)!.name,parallel?'Build in Parallel':'Build');
+        assert.equal(snap.buttons.find(b=>b.testId==='build-plan'&&!b.disabled)!.name,'Build');
         const file=await privatePlanFile(plan.path);
         const persisted=parsePlanDocument(await fs.readFile(file,'utf8'));
         assert.equal(persisted.planId,plan.planId); assert.equal(persisted.state,'planning');
-        assert.equal(persisted.todos.some(t=>!!t.worker),parallel);
         if(checkedPlan)assert.equal(file,checkedPlan,'Revision replaced the original plan');
         checkedPlan=file;
-        const name=parallel?'parallel':'serial';
+        const name='plan';
         await d.capture(path.join(m.out,`${name}-card.png`));
         await vscode.commands.executeCommand('vscode.openWith',vscode.Uri.file(file),'tomcat.planPreview');
         const preview=await SettingsFrameDriver.connectFromEnvironment('.tc-plan-preview__body',{visibleOnly:true});
         try {
-          const expected=parallel?'Build in Parallel':'Build';
+          const expected='Build';
           await preview.waitForSnapshot(v=>v.buttons.some(b=>b.testId==='plan-build'&&!b.disabled&&b.name===expected),'matching editor Build');
           await preview.capture(path.join(m.out,`${name}-editor.png`));
         } finally {preview.close();}
-        await record('plan-states.jsonl',{planId:plan.planId,path:file,parallel,todos:view().planTodos});
+        await record('plan-states.jsonl',{planId:plan.planId,path:file,todos:view().planTodos});
         await refocusChat();
       }else if(s.action==='build'){
         // Opening a file through the normal VS Code editor is equivalent to opening the Plan card.
@@ -259,17 +247,9 @@ export async function run(){
           const snap=await build.waitForSnapshot(v=>v.buttons.some(b=>b.testId===button&&!b.disabled),'enabled Build');
           const matches=snap.buttons.filter(b=>b.testId===button);
           assert.equal(matches.length,1,'Ambiguous plan card; not clicking Build');
-          if (!s.parallel && matches[0].name === 'Build in Parallel') {
-            await build.selectBuildMode(button+'-mode','sequential');
-            await build.waitForSnapshot(v=>v.buttons.some(b=>b.testId===button&&!b.disabled&&b.name==='Build'),'serial choice persisted');
-            if (m.plan) {
-              const selected=parsePlanDocument(await fs.readFile(m.plan,'utf8'));
-              assert.equal(selected.state,'planning');assert.equal(selected.buildMode,'sequential');
-            }
-            await record('actions.jsonl',{action:'select-build-mode',mode:'sequential'});
-          } else assert.equal(matches[0].name,s.parallel?'Build in Parallel':'Build');
+          assert.equal(matches[0].name,'Build');
           await build.capture(path.join(m.out,'before-build.png'));
-          await record('actions.jsonl',{action:'build',parallel:s.parallel,button});await build.click(button);
+          await record('actions.jsonl',{action:'build',button});await build.click(button);
         } finally {if(build!==d)build.close();}
         await wait(()=>view().activePlan?.state==='executing','Build bound to this session');
         const active=view().activePlan!; assert.ok(active.planId);

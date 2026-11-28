@@ -1,11 +1,11 @@
 ---
 name: dispatch-workers
-description: Brief and integrate background coding Workers when executing an assigned plan or when a user explicitly asks for one.
+description: Brief and integrate background coding Workers only when a user explicitly asks for one.
 ---
 
 # Dispatch coding Workers
 
-Choose the relevant entry: [assigned plan](references/plan.md) or [explicit user request](references/user-request.md). A request to investigate code is not a request for a coding Worker. On a returning report, resume at **Integrate one report**.
+Use only for an explicit Worker request. A request to investigate code is not a request for a coding Worker. On a returning report, resume at **Integrate one report**.
 
 ## Before dispatch
 
@@ -15,7 +15,13 @@ One Worker, one Git repository, one self-contained brief. The child does not see
 - **Scope and contract:** owned files, shared interface, non-goals, project-specific restrictions and dependencies.
 - **Done when:** observable behavior, focused verification commands and what evidence to record. Respect user restrictions on commands. Pass the command and its worktree-relative working directory; leave inherited toolchain and cache settings in the environment. Do not copy paths from the parent shell into a Worker command.
 
-The runtime supplies the checkout, branch, baseline, slot, plan and private todo paths. Do not invent them. A Worker starts at committed HEAD, not the parent’s uncommitted changes. If those changes are prerequisites, resolve that before dispatch.
+The runtime supplies the checkout, branch, baseline, slot and private todo paths. Do not invent them. A Worker starts at committed HEAD, not the parent’s uncommitted changes. If those changes are prerequisites, resolve that before dispatch.
+
+Clarify the target repository, goal, scope and acceptance commands before dispatch, asking only for material details not already supplied. Do not ask the Worker to make a user-owned decision. If relevant uncommitted source changes are needed, ask before committing them. For work spanning repositories, agree the interface and keep each Worker within one repository.
+
+Dispatch the requested work. Reply with the actual Worker name, branch and what it will deliver, then **end this turn**. The user can chat or request another Worker while the first runs. Do not invent a plan, poll, or start extra Workers because more work could be parallelized.
+
+On each report, tell the user what landed or why it did not. If a Worker failed or stopped, ask whether to continue, replace it or take over rather than silently restarting it.
 
 ## Integrate one report
 

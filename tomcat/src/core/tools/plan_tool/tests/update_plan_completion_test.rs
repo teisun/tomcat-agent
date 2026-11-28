@@ -39,7 +39,6 @@ async fn completion_publication_preserves_an_intervening_accepted_update() {
                 id: "new-work".into(),
                 content: Some("accepted after the earlier snapshot".into()),
                 status: Some(TodoStatus::Pending),
-                worker: None,
                 todo_kind: None,
             }],
         },

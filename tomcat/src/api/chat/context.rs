@@ -922,6 +922,8 @@ impl ChatContext {
         let prod_plan_reviewer = plan_runtime::prod_reviewer::ProdPlanReviewerDispatcher::new(
             "chat_context",
             plan_runtime::prod_reviewer::ProdReviewerDeps {
+                agent_definition_dir: agent_definition_dir.clone(),
+                project_resource_dir: config.workspace.project_resource_dir.clone(),
                 agent_registry: agent_registry.clone(),
                 parent_session_id: current_session_entry.session_id.clone(),
                 llm_resolver: llm_resolver.clone(),
@@ -954,6 +956,8 @@ impl ChatContext {
         let prod_code_reviewer = plan_runtime::prod_reviewer::ProdCodeReviewerDispatcher::new(
             "chat_context",
             plan_runtime::prod_reviewer::ProdReviewerDeps {
+                agent_definition_dir: agent_definition_dir.clone(),
+                project_resource_dir: config.workspace.project_resource_dir.clone(),
                 agent_registry: agent_registry.clone(),
                 parent_session_id: current_session_entry.session_id.clone(),
                 llm_resolver: llm_resolver.clone(),
@@ -984,6 +988,8 @@ impl ChatContext {
             },
         );
         let coding_child_deps = plan_runtime::prod_reviewer::ProdReviewerDeps {
+            agent_definition_dir: agent_definition_dir.clone(),
+            project_resource_dir: config.workspace.project_resource_dir.clone(),
             agent_registry: agent_registry.clone(),
             parent_session_id: current_session_entry.session_id.clone(),
             llm_resolver: llm_resolver.clone(),

@@ -29,6 +29,37 @@ fn shared_configuration_keeps_search_deadline_and_hint_independent_of_starter() 
     println!("SHARED_SEARCH_ASSERTIONS_PASSED");
 }
 
+#[test]
+fn fallback_listing_honors_an_expired_budget_and_includes_large_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::infra::platform::canonicalize(dir.path()).unwrap();
+    std::fs::File::create(root.join("large.bin"))
+        .unwrap()
+        .set_len(SEARCH_FALLBACK_MAX_FILE_BYTES + 1)
+        .unwrap();
+    let args: SearchFilesArgs =
+        serde_json::from_value(serde_json::json!({"target":"files","pattern":"*"})).unwrap();
+    let policy = SearchPolicy {
+        rules: vec![],
+        mapping: None,
+    };
+    let run = |started| {
+        search_files_fallback(
+            args.clone(),
+            root.clone(),
+            root.clone(),
+            None,
+            policy.clone(),
+            started,
+        )
+        .unwrap()
+    };
+    let out = run(Instant::now() - fallback_deadline());
+    assert!(out.truncated && out.files.unwrap().is_empty());
+    assert!(out.warnings.iter().any(|s| s.contains("exhausted")));
+    assert_eq!(run(Instant::now()).files.unwrap(), ["large.bin"]);
+}
+
 fn hit(path: &str, line: u64, col: u64, text: &str) -> String {
     format!("{path}\u{1f}{line}\u{1f}{col}\u{1f}{text}")
 }
@@ -112,7 +143,12 @@ fn context_rows_cannot_evade_a_file_deny_via_a_fake_path() {
     let root = dir.path();
     let denied = root.join("private.txt");
     std::fs::write(&denied, "needle\nprivate context").unwrap();
-    let rules = [PathRule::new(denied.to_string_lossy(), PathRuleMode::Deny)];
+    let rules = SearchPolicy {
+        rules: vec![CompiledPathRule::new(
+            crate::core::permission::PathRule::new(denied.to_string_lossy(), PathRuleMode::Deny),
+        )],
+        mapping: None,
+    };
     for text in [
         "clock 12:34:56: private context",
         "fake\u{1f}7\u{1f}2\u{1f}private context",
@@ -122,8 +158,11 @@ fn context_rows_cannot_evade_a_file_deny_via_a_fake_path() {
             ctx("private.txt", 2, text),
         ]
         .join("\n");
-        let (visible, skipped) =
-            filter_denied_matches(root, parse_rg_content_output(&stdout), &rules);
+        let (visible, skipped) = rules.filter(
+            &crate::infra::platform::canonicalize(root).unwrap(),
+            parse_rg_content_output(&stdout),
+            |m| &m.path,
+        );
         assert!(
             visible.is_empty(),
             "a denied file's context escaped as a fake hit: {visible:?}"

@@ -576,7 +576,6 @@ export class PlanPreviewEditorProvider
       bodyMarkdown: parsed.bodyMarkdown,
       buildModel: "",
       canBuild: false,
-      buildMode: parsed.buildMode,
       overview: parsed.overview,
       path: planPath,
       planId: parsed.planId,
@@ -629,8 +628,6 @@ export class PlanPreviewEditorProvider
       bodyMarkdown: parsed.bodyMarkdown,
       buildModel,
       canBuild,
-      canSetBuildMode: !!init && hasServeCapability(init, "set_plan_build_mode"),
-      buildMode: parsed.buildMode,
       overview: parsed.overview,
       path: planPath,
       planId: parsed.planId,
@@ -757,16 +754,6 @@ export class PlanPreviewEditorProvider
           );
           return;
         }
-        await postState();
-        return;
-      }
-      case "setPlanBuildMode": {
-        const session = await this.deps.ensureSession?.();
-        if (!session) return;
-        try {
-          const response = await this.deps.messenger.sendSetPlanBuildMode(session, doc.path, intent.data.buildMode);
-          if (!response.success) throw new Error(response.error ?? t("host.planModeFailed"));
-        } catch (error) { await vscode.window.showErrorMessage(error instanceof Error ? error.message : t("host.planModeFailed")); }
         await postState();
         return;
       }

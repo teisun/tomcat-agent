@@ -1,7 +1,6 @@
 //! Background Worker orchestration. Registry owns admission/cancellation; Git owns the result.
 use super::{
     child_session::ChildSession,
-    file_store::{self, TodoItem, TodoStatus},
     prod_reviewer::{resolve_subagent_runtime, ProdReviewerDeps},
     todo_runtime::TodosRuntime,
     worker_scope::{WorkerConfirmation, WorkerGate},
@@ -11,14 +10,14 @@ use super::{
 use crate::core::{
     agent_loop::{AgentRunOutcome, SteeringInbox, SubagentType},
     agent_registry::{ChildExit, SubagentOutcome, SubagentOutcomeLabel},
-    prompts::{load, PromptKey},
+    llm::system_prompt::{build_worker_system_prompt, WorkspaceContext},
     tools::primitive::{build_bash_task_registry, BashTaskRegistry},
 };
 use crate::infra::{config::ModelRole, platform::EnvironmentSnapshot};
 use parking_lot::{Mutex, RwLock};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, OnceLock},
 };
@@ -68,68 +67,26 @@ impl Drop for NameLease {
         self.names.lock().remove(&self.id);
     }
 }
-fn groups(plan: Option<&Path>) -> Result<BTreeMap<String, Vec<TodoItem>>, String> {
-    let mut out = BTreeMap::<String, Vec<TodoItem>>::new();
-    if let Some(path) = plan {
-        for t in file_store::read_plan(path)
-            .map_err(|e| e.to_string())?
-            .frontmatter
-            .todos
-        {
-            if let Some(name) = &t.worker {
-                let canonical = out
-                    .keys()
-                    .find(|k| k.to_lowercase() == name.to_lowercase())
-                    .unwrap_or(name)
-                    .clone();
-                out.entry(canonical).or_default().push(t);
-            }
-        }
-    }
-    Ok(out)
+fn valid_worker_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= 32
+        && !name.chars().any(char::is_control)
 }
 fn choose(
     requested: Option<&str>,
-    groups: &BTreeMap<String, Vec<TodoItem>>,
     active: &HashMap<String, (String, Inbox)>,
-) -> Result<(String, Vec<TodoItem>), String> {
-    let mut todos = vec![];
+) -> Result<String, String> {
     let name = if let Some(name) = requested {
-        if !file_store::valid_worker_name(name) {
+        if !valid_worker_name(name) {
             return Err("Worker name must be one non-empty line of at most 32 characters".into());
         }
-        if groups.is_empty() {
-            name.to_owned()
-        } else {
-            let (canonical, items) = groups
-                .iter()
-                .find(|(key, _)| key.to_lowercase() == name.to_lowercase())
-                .ok_or_else(|| {
-                    format!(
-                        "unknown Worker; choose one of {} or omit name for an ad hoc Worker",
-                        groups.keys().cloned().collect::<Vec<_>>().join(", ")
-                    )
-                })?;
-            todos = items
-                .iter()
-                .filter(|t| matches!(t.status, TodoStatus::Pending | TodoStatus::InProgress))
-                .cloned()
-                .collect();
-            if todos.is_empty() {
-                return Err(format!(
-                    "all todos assigned to {canonical} are already finished"
-                ));
-            }
-            canonical.clone()
-        }
+        name.to_owned()
     } else {
         let choices = NAMES
             .iter()
             .copied()
-            .filter(|n| {
-                !groups.keys().any(|key| key.eq_ignore_ascii_case(n))
-                    && !active.values().any(|(key, _)| key.eq_ignore_ascii_case(n))
-            })
+            .filter(|n| !active.values().any(|(key, _)| key.eq_ignore_ascii_case(n)))
             .collect::<Vec<_>>();
         if choices.is_empty() {
             return Err("no free Worker display name".into());
@@ -144,7 +101,7 @@ fn choose(
             "{name} is running ({id}); use resume_agent with this id to append work"
         ));
     }
-    Ok((name, todos))
+    Ok(name)
 }
 impl PlanRuntime {
     /// Side-effect-free admission for new Worker arguments. Check the entire batch before
@@ -169,11 +126,6 @@ impl PlanRuntime {
         {
             return Err("run_in_background must be boolean".into());
         }
-        let groups = groups(
-            self.executing_plan_id()
-                .and_then(|_| self.active_plan_path())
-                .as_deref(),
-        )?;
         let active = self.workers.active.lock();
         let mut names = std::collections::HashSet::new();
         for item in items {
@@ -206,7 +158,7 @@ impl PlanRuntime {
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
             {
-                choose(Some(name), &groups, &active)?;
+                choose(Some(name), &active)?;
                 if !names.insert(name.to_lowercase()) {
                     return Err(format!("duplicate Worker name in batch: {name}"));
                 }
@@ -321,15 +273,6 @@ impl Workers {
             };
             let root = crate::infra::platform::normalize_path("~/.tomcat/worktrees")
                 .map_err(|e| e.to_string())?;
-            let plan = match &saved {
-                Some(s) => s.plan_path.clone(),
-                None => rt.executing_plan_id().and_then(|_| rt.active_plan_path()),
-            };
-            let groups = if saved.is_none() {
-                groups(plan.as_deref())?
-            } else {
-                BTreeMap::new()
-            };
             let (model, level) = deps.resolve_model_settings(rt, Some(ModelRole::Worker));
             let tools = self.tools.read().clone();
             let runtime = resolve_subagent_runtime(
@@ -358,21 +301,18 @@ impl Workers {
                 let mut details = json!({});
                 let mut slot = None;
                 let mut lease = None;
-                let mut ledger = None;
-                let mut assigned = Vec::<String>::new();
                 let result = async {
                     let inbox = Inbox::default();
-                    let (name, items) = {
+                    let name = {
                         let mut a = names.lock();
                         let assignment = choose(
                             saved
                                 .as_ref()
                                 .map(|s| s.name.as_str())
                                 .or(requested.as_deref()),
-                            &groups,
                             &a,
                         )?;
-                        a.insert(id.clone(), (assignment.0.clone(), inbox.clone()));
+                        a.insert(id.clone(), (assignment.clone(), inbox.clone()));
                         assignment
                     };
                     lease = Some(NameLease {
@@ -451,15 +391,14 @@ impl Workers {
                     shell.set_environment(Some(base));
                     deps.primitive = deps
                         .primitive
-                        .scoped_worker(cwd, gate, confirm, shell.clone())
+                        .scoped_worker(cwd.clone(), gate.clone(), confirm, shell.clone())
                         .map_err(|e| e.to_string())?;
                     let todos = Arc::new(TodosRuntime::open(
                         (&deps.agent_trail_dir).into(),
                         id.clone(),
                         None,
                     ));
-                    if let Some(s) = &saved {
-                        assigned = s.plan_todos.clone();
+                    if saved.is_some() {
                         if todos.snapshot().is_none() {
                             return Err(
                                 "Worker todos unavailable; repair its record before resuming"
@@ -467,19 +406,12 @@ impl Workers {
                             );
                         }
                     } else {
-                        assigned = items.iter().map(|t| t.id.clone()).collect();
                         todos
-                            .commit::<crate::AppError>(false, |doc| {
-                                doc.items = items;
-                                Ok(())
-                            })
+                            .commit::<crate::AppError>(false, |_| Ok(()))
                             .map_err(|e| e.to_string())?;
                     }
                     let mut ticket = serde_json::to_value(&w).map_err(|e| e.to_string())?;
-                    ticket.as_object_mut().expect("workspace object").extend(json!({"id":id,"type":"worker","name":name,"description":description,"slot":number,"planPath":plan,"todosPath":todos.path()}).as_object().unwrap().clone());
-                    if !assigned.is_empty() {
-                        ticket["planTodos"] = json!(assigned);
-                    }
+                    ticket.as_object_mut().expect("workspace object").extend(json!({"id":id,"type":"worker","name":name,"description":description,"slot":number,"todosPath":todos.path()}).as_object().unwrap().clone());
                     deps.agent_registry.record_worker_workspace(
                         &deps.parent_session_id,
                         &id,
@@ -488,12 +420,49 @@ impl Workers {
                         number.clone(),
                     );
                     details = ticket.clone();
-                    ledger = Some(todos.clone());
-                    let system = format!(
-                        "{}\n\nRuntime task context: {}",
-                        load(PromptKey::Worker),
-                        ticket
+                    let budget = crate::infra::config::compute_context_budget_chars_from_tokens(
+                        runtime.main_call.limits.input_budget_tokens,
                     );
+                    let discovered = crate::core::project_instructions::discover_rules(
+                        &cwd,
+                        &cwd,
+                        &deps.project_resource_dir,
+                        gate.as_ref(),
+                    );
+                    let (rules, _, _) = crate::core::project_instructions::render_rules(
+                        &discovered,
+                        &cwd,
+                        gate.as_ref(),
+                        budget,
+                    );
+                    let skills = crate::core::skill::discovery::discover_worker(
+                        &cwd,
+                        &deps.project_resource_dir,
+                        &deps.skill_set.read(),
+                        &deps.skills_config,
+                        gate.as_ref(),
+                    );
+                    let mut tools = tools;
+                    if skills.visible_skills().is_empty() {
+                        tools.retain(|v| v["function"]["name"] != "load_skill");
+                    }
+                    let context = WorkspaceContext {
+                        agent_workspace_dir: cwd.display().to_string(),
+                        agent_definition_dir: deps.agent_definition_dir.display().to_string(),
+                        agent_plans_dir: String::new(),
+                        agent_trail_dir: String::new(),
+                        tool_lines: None,
+                    };
+                    let system = build_worker_system_prompt(
+                        context,
+                        &tools,
+                        &skills,
+                        &deps.skills_config,
+                        budget,
+                        rules,
+                        &ticket,
+                    );
+                    deps.skill_set = Arc::new(RwLock::new(skills));
                     let child = ChildSession::for_worker(
                         &deps,
                         runtime,
@@ -545,18 +514,6 @@ impl Workers {
                     // a newly allocated, already merged branch; never touch a resumed one.
                     if tx.is_some() && saved.is_none() {
                         w.cleanup_merged_branch();
-                    }
-                }
-                if let Some(todos) = ledger {
-                    let items = todos.snapshot_items();
-                    if !assigned.is_empty() {
-                        details["planTodos"] = json!(assigned
-                            .iter()
-                            .map(|id| items.iter().find(|t| &t.id == id).map_or_else(
-                                || json!({"id":id,"status":"missing"}),
-                                |t| json!({"id":id,"status":t.status,"evidence":t.evidence})
-                            ))
-                            .collect::<Vec<_>>());
                     }
                 }
                 drop(slot);

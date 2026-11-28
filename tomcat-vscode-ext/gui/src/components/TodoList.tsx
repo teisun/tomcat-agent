@@ -89,7 +89,7 @@ export function TodoList({
         <li className="tc-plan-todo" data-status={todo.status} data-testid="plan-todo-item" key={todo.id}>
           <TodoIcon status={todo.status} />
           <span className="tc-visually-hidden">{todoStatusLabel(todo.status, t)}: </span>
-          <span className="tc-plan-todo__content">{todo.content || todo.id}{todo.worker && <small> [{todo.worker}]</small>}</span>
+          <span className="tc-plan-todo__content">{todo.content || todo.id}</span>
         </li>
       ))}
     </ul>

@@ -581,7 +581,6 @@ async fn failed_run_does_not_double_report_a_stalled_plan() {
         &path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
-                build_mode: Default::default(),
                 plan_id: "failed-run".into(),
                 goal: "prove fatal errors do not park plans".into(),
                 state: PlanFileState::Executing,
@@ -593,7 +592,6 @@ async fn failed_run_does_not_double_report_a_stalled_plan() {
                     id: "work".into(),
                     content: "unfinished work".into(),
                     status: TodoStatus::Pending,
-                    worker: None,
                     evidence: Vec::new(),
                     kind: TodoKind::Work,
                 }],

@@ -33,7 +33,7 @@ pub use defaults::{
     BUILTIN_DEFAULT_PATH_RULES,
 };
 pub use gate::{DefaultPermissionGate, GateConfig, PermissionGate};
-pub use path_rule::PathRule;
+pub use path_rule::{CompiledPathRule, PathRule};
 pub use session_grants::{SessionGrants, SessionPathRules};
 pub use types::{
     EffectiveRoots, GrantTrace, GrantTrigger, GrantType, PathRuleMode, PermissionDecision,

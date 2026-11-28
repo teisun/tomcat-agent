@@ -71,7 +71,7 @@ impl Gates {
     }
 }
 fn dispatch(keys: &[&str], planned: bool) -> ScriptedResponse {
-    let items:Vec<_>=keys.iter().map(|k|{let mut v=json!({"type":"worker","description":format!("deliver {k}"),"prompt":format!("WORKER_BRIEF_{k}")});if planned {v["name"]=json!(k);}v}).collect();
+    let items:Vec<_>=keys.iter().map(|k|{let mut v=json!({"type":"worker","description":format!("deliver {k}"),"prompt":format!("WORKER_BRIEF_{k}")});if planned {v["name"]=json!(format!("Helper{k}"));}v}).collect();
     tool(
         &format!("dispatch-{}", keys.join("-")),
         "dispatch_agent",
@@ -109,7 +109,7 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
             return tool(
                 "own-todo",
                 "todos",
-                json!({"ops":[{"kind":"set_status","id":k,"status":"completed","evidence":[format!("commit worker-{k}")]}]}),
+                json!({"ops":[{"kind":"upsert","id":k,"content":format!("deliver {k}")},{"kind":"set_status","id":k,"status":"completed","evidence":[format!("commit worker-{k}")]}]}),
             );
         }
         return answer(&format!("delivered {k}"));
@@ -215,7 +215,7 @@ fn drive(planned: bool) {
     let plan = fx.home_path.join(".tomcat/plans/parallel-trial.plan.md");
     if planned {
         fs::create_dir_all(plan.parent().unwrap()).unwrap();
-        fs::write(&plan,"---\nplan_id: parallel-trial\ngoal: Deliver A and B\nstate: planning\ncreated_at: '2026-11-01T00:00:00Z'\nschema_version: 1\ntodos:\n- {id: A, content: Deliver A, status: pending, worker: A}\n- {id: B, content: Deliver B, status: pending, worker: B}\n- {id: verify-all, content: Check both, status: pending, kind: acceptance}\n---\n## Plan\nDeliver both.\n").unwrap();
+        fs::write(&plan,"---\nplan_id: parallel-trial\ngoal: Deliver A and B\nstate: planning\ncreated_at: '2026-11-01T00:00:00Z'\nschema_version: 1\ntodos:\n- {id: A, content: Deliver A, status: pending, worker: A}\n- {id: B, content: Deliver B, status: pending, worker: B}\n- {id: verify-all, content: Check both, status: pending, kind: acceptance}\n---\n## Plan\nUser explicitly requests two background Workers to deliver A and B. Integrate and verify their reports.\n").unwrap();
     }
     let mut child = spawn_serve_child(&fx);
     child.send_value(
@@ -320,7 +320,7 @@ fn drive(planned: bool) {
     }
 }
 #[test]
-fn planned_workers_merge_with_a_conflict_before_acceptance() {
+fn explicitly_requested_workers_with_unbound_names_merge_before_acceptance() {
     drive(true)
 }
 #[test]

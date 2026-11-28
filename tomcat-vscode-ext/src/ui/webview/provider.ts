@@ -434,7 +434,6 @@ function shouldForceServeEventFlush(event: ServeEvent): boolean {
 }
 
 type PlanMetadataCacheEntry = {
-  buildMode?: WebviewPlanFileCard["buildMode"];
   mtimeMs: number;
   overview?: string;
   title?: string;
@@ -455,10 +454,9 @@ function expandHomePath(filePath: string): string {
 
 export function parsePlanFrontmatter(
   text: string,
-): Pick<WebviewPlanFileCard, "overview" | "title" | "buildMode"> {
+): Pick<WebviewPlanFileCard, "overview" | "title"> {
   const parsed = parsePlanDocument(text);
-  const metadata: Pick<WebviewPlanFileCard, "overview" | "title" | "buildMode"> = {};
-  if (parsed.buildMode) metadata.buildMode = parsed.buildMode;
+  const metadata: Pick<WebviewPlanFileCard, "overview" | "title"> = {};
   if (parsed.title) {
     metadata.title = parsed.title;
   }
@@ -471,7 +469,7 @@ export function parsePlanFrontmatter(
 export async function readPlanMetadata(
   filePath: string,
   cache: Map<string, PlanMetadataCacheEntry>,
-): Promise<Pick<WebviewPlanFileCard, "overview" | "title" | "buildMode">> {
+): Promise<Pick<WebviewPlanFileCard, "overview" | "title">> {
   const resolvedPath = expandHomePath(filePath);
   try {
     const stat = await fs.promises.stat(resolvedPath);
@@ -1216,7 +1214,6 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       activeSessionId: snapshot.activeSessionId && this.draftCoordinator.isRetired(snapshot.activeSessionId) ? null : snapshot.activeSessionId,
       sessionViews: Object.fromEntries(Object.entries(snapshot.sessionViews).filter(([id]) => !this.draftCoordinator.isRetired(id))),
       sessions: sessions.map(session => ({ ...(this.sessionPins ? this.sessionPins.project(session) : session), deleting: this.pendingDeletions.has(session.sessionId) })),
-      planBuildModeSupported: !!this.initialized && hasServeCapability(this.initialized, "set_plan_build_mode"),
       pinSupported: !!this.sessionPins,
       deleteSupported: !!this.initialized && hasServeCapability(this.initialized, "delete_session"),
       sessionActionFeedback: this.sessionFeedback,
@@ -2816,20 +2813,6 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         await this.postState();
         return;
       }
-      case "setPlanBuildMode": {
-        const {sessionId, path, buildMode} = intent.data;
-        const session = this.peekState().sessionViews[sessionId];
-        if (!session || session.access === "observe" || session.busy || !hasServeCapability(await this.ensureInitialized(), "set_plan_build_mode")) return;
-        try {
-          const result = await this.deps.messenger.sendSetPlanBuildMode(sessionId, path, buildMode);
-          if (!result.success) throw new Error(result.error ?? t("host.planModeFailed"));
-          this.planMetadataCache.delete(path);
-        } catch (error) {
-          this.stateStore.appendMessage(sessionId, "error", formatBridgeError("host.bridge.planMode", error));
-        }
-        await this.postState();
-        return;
-      }
       case "setPlanMode": {
         await this.ensureInitialized();
         const sessionId = await this.ensureWebviewSessionWithoutHistory(
@@ -3515,7 +3498,6 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         }
         const metadata = await readPlanMetadata(planPath, this.planMetadataCache);
         if (item.type === "plan") {
-          item.buildMode = metadata.buildMode;
           if (metadata.title) {
             item.title = metadata.title;
           } else {
@@ -3534,7 +3516,6 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         }
         item.planActivity = {
           ...planActivity,
-          buildMode: metadata.buildMode,
           overview: metadata.overview ?? null,
           title: metadata.title ?? planActivity.title ?? null,
         };

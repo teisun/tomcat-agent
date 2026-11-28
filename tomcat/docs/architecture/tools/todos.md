@@ -38,7 +38,7 @@ Explorer / Plan Reviewer ── 自己的 TodosRuntime ── todos/<child_sessi
 | `new_todos=true` | 重建文档身份与创建时间，清空标题、正文、条目和证据，再应用本次参数；文件路径不变。 |
 | `replace=true` | 仅重建条目，不改正文、标题、身份或创建时间。必须提供非空且全为 `upsert` 的列表；旧证据不继承。 |
 
-`{}`、`{"ops":[]}` 与空 `replace` 会报错；清空整本使用 `new_todos=true`。最多三个独立条目同时 `in_progress`；未知 ID 或非法操作导致整批拒绝。
+`{}`、`{"ops":[]}` 与空 `replace` 会报错；清空整本使用 `new_todos=true`。未知 ID 或非法操作导致整批拒绝。
 
 **证据规则与 `update_plan` 共用同一段操作代码，不调用 Plan 工具：**仅 `set_status(status="completed")` 可以带 `evidence`；追加、去重、忽略空白项；空数组不清除已有证据。普通更新保留证据，删除条目、整表重建和新建工作本会清除对应旧证据。
 

@@ -9,7 +9,6 @@ fn create_plan_rejected_outside_planning_returns_actionable_error() {
         goal: "g".into(),
         draft: "d".into(),
         todos: vec![create_plan::TodoArg {
-            worker: None,
             id: "t1".into(),
             content: "x".into(),
             status: TodoStatus::Pending,
@@ -57,7 +56,6 @@ fn create_plan_in_planning_writes_disk_and_records_active_id() {
         goal: "为 chat 补齐 plan 闭环".into(),
         draft: "step 1; step 2; step 3".into(),
         todos: vec![create_plan::TodoArg {
-            worker: None,
             id: "t1".into(),
             content: "first".into(),
             status: TodoStatus::Pending,
@@ -96,41 +94,6 @@ fn create_plan_in_planning_writes_disk_and_records_active_id() {
 }
 
 #[test]
-fn create_plan_worker_placeholders_leave_parent_work_and_acceptance_unassigned() {
-    let _g = home_lock().lock().unwrap();
-    let home = setup_isolated_home();
-    let rt = PlanRuntime::new("session-a");
-    rt.enter_plan().unwrap();
-    let mut raw = serde_json::json!({"goal":"TUI", "draft":"Freeze, implement, integrate and verify.", "todos":[
-        {"id":"freeze-contract","content":"Freeze contract","worker":" "},
-        {"id":"terminal-ui","content":"Render layout","worker":"TerminalUI"},
-        {"id":"session-view","content":"Render turns","worker":"SessionView"},
-        {"id":"integrate-chat","content":"Integrate","worker":null},
-        {"id":"acceptance","content":"Verify","kind":"acceptance","worker":""}
-    ]});
-    let run = |input: &serde_json::Value| {
-        create_plan::execute(&rt, create_plan::CreatePlanArgs::from_json(input).unwrap())
-    };
-    let out = run(&raw).unwrap();
-    let stored = read_plan(&plan_path_for_id(out["plan_id"].as_str().unwrap()).unwrap()).unwrap();
-    let expected = [None, Some("TerminalUI"), Some("SessionView"), None, None];
-    for ((todo, item), owner) in stored
-        .frontmatter
-        .todos
-        .iter()
-        .zip(out["items"].as_array().unwrap())
-        .zip(expected)
-    {
-        assert_eq!(todo.worker.as_deref(), owner);
-        assert_eq!(item.get("worker").and_then(|v| v.as_str()), owner);
-    }
-    raw["todos"][4]["worker"] = serde_json::json!("Lead");
-    let err = run(&raw).unwrap_err().to_string();
-    assert!(err.contains("acceptance") && err.contains("parent-owned"));
-    cleanup_home(&home);
-}
-
-#[test]
 fn create_plan_multiple_times_overrides_the_active_plan() {
     let _g = home_lock().lock().unwrap();
     let home = setup_isolated_home();
@@ -143,7 +106,6 @@ fn create_plan_multiple_times_overrides_the_active_plan() {
             goal: "first plan".into(),
             draft: "first draft".into(),
             todos: vec![create_plan::TodoArg {
-                worker: None,
                 id: "t1".into(),
                 content: "first".into(),
                 status: TodoStatus::Pending,
@@ -158,7 +120,6 @@ fn create_plan_multiple_times_overrides_the_active_plan() {
             goal: "second plan".into(),
             draft: "second draft".into(),
             todos: vec![create_plan::TodoArg {
-                worker: None,
                 id: "t1".into(),
                 content: "second".into(),
                 status: TodoStatus::Pending,
@@ -196,7 +157,6 @@ fn create_plan_normalizes_legacy_heading_wrapped_draft() {
         draft: "## Goal\n\nDraft a minimal internal plan.\n\n## Notes\n\nKeep scope small and actionable.\n"
             .into(),
         todos: vec![create_plan::TodoArg {
-            worker: None,
             id: "t1".into(),
             content: "first".into(),
             status: TodoStatus::Pending,
@@ -228,7 +188,6 @@ fn assert_saved_draft(rt: &PlanRuntime, draft: &str, expected: &str) {
             goal: "roundtrip".into(),
             draft: draft.into(),
             todos: vec![create_plan::TodoArg {
-                worker: None,
                 id: "t1".into(),
                 content: "save the complete body".into(),
                 status: TodoStatus::Pending,
@@ -316,7 +275,6 @@ fn create_plan_rejects_empty_goal() {
         goal: "".into(),
         draft: "d".into(),
         todos: vec![create_plan::TodoArg {
-            worker: None,
             id: "t1".into(),
             content: "x".into(),
             status: TodoStatus::Pending,
@@ -340,7 +298,6 @@ fn create_plan_rejects_empty_draft_or_todos() {
             goal: "g".into(),
             draft: "   ".into(),
             todos: vec![create_plan::TodoArg {
-                worker: None,
                 id: "t1".into(),
                 content: "x".into(),
                 status: TodoStatus::Pending,

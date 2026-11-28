@@ -2891,7 +2891,6 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
                 onRetryUserMessage={readOnly ? undefined : handleRetryUserMessage}
                 canBuildPlan={canBuildPlan}
                 onBuildPlan={handleBuildPlan}
-                onSetPlanBuildMode={!readOnly && state.planBuildModeSupported ? (path, buildMode) => postIntent(vscodeApi, "setPlanBuildMode", { path, buildMode, sessionId: activeSession.sessionId }) : undefined}
                 planId={activeSession.activePlan?.planId}
                 planState={activeSession.activePlan?.state}
                 planTodos={activeSession.planTodos ?? []}

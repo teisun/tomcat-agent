@@ -82,7 +82,6 @@ export const en = {
   "answer.summary": "{answered} · {skipped}",
   "answer.aria": "Question result: {outcome}",
   "plan.build": "Build",
-  "plan.buildParallel": "Build in Parallel",
   "plan.buildModel": "Build model",
   "plan.open": "Open plan file",
   "plan.preview": "Plan preview",

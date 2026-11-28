@@ -23,9 +23,6 @@ pub(super) struct SavedWorker {
     pub description: String,
     #[serde(skip)]
     pub last_head: Option<String>,
-    pub plan_path: Option<PathBuf>,
-    #[serde(default)]
-    pub plan_todos: Vec<String>,
     #[serde(skip)]
     pub revision: u64,
     #[serde(skip)]

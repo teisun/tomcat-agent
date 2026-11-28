@@ -6,26 +6,18 @@ fn td(id: &str, status: TodoStatus) -> TodoItem {
         id: id.into(),
         content: id.into(),
         status,
-        worker: None,
         evidence: Vec::new(),
         kind: Default::default(),
     }
 }
 
 #[test]
-fn worker_assignments_do_not_use_parent_slots() {
+fn existing_in_progress_items_have_no_count_limit() {
     let mut items: Vec<_> = (0..7)
         .map(|i| td(&i.to_string(), TodoStatus::InProgress))
         .collect();
-    for item in &mut items[3..] {
-        item.worker = Some("Jerry".into());
-    }
     apply_todos_ops(&mut items, &[]).unwrap();
-    items[3].worker = None;
-    assert_eq!(
-        apply_todos_ops(&mut items, &[]),
-        Err(OpError::MultipleInProgress { count: 4 })
-    );
+    assert_eq!(items.len(), 7);
 }
 
 #[test]
@@ -78,7 +70,7 @@ fn set_status_nonexistent_returns_err() {
 }
 
 #[test]
-fn allows_three_in_progress_but_rejects_four_after_batch() {
+fn allows_four_in_progress_after_batch() {
     let mut allowed = vec![
         td("a", TodoStatus::Pending),
         td("b", TodoStatus::Pending),
@@ -109,7 +101,7 @@ fn allows_three_in_progress_but_rejects_four_after_batch() {
         td("c", TodoStatus::Pending),
         td("d", TodoStatus::Pending),
     ];
-    let err = apply_todos_ops(
+    apply_todos_ops(
         &mut v,
         &[
             TodoOp::SetStatus {
@@ -130,8 +122,8 @@ fn allows_three_in_progress_but_rejects_four_after_batch() {
             },
         ],
     )
-    .expect_err("four in_progress");
-    assert_eq!(err, OpError::MultipleInProgress { count: 4 });
+    .expect("four in_progress");
+    assert!(v.iter().all(|todo| todo.status == TodoStatus::InProgress));
 }
 
 #[test]

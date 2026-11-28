@@ -168,23 +168,13 @@ fn ordinary_reads_preserve_all_gate_in_progress_states() {
 }
 
 #[test]
-fn worker_assignment_roundtrips_and_rejects_invalid_owners() {
-    use super::super::file_store::TodoKind;
-    let mut plan = PlanFile {
-        frontmatter: sample_frontmatter(),
-        body: String::new(),
-    };
-    assert!(!serialize_plan_file(&plan).unwrap().contains("worker:"));
-    plan.frontmatter.todos[0].worker = Some("Jerry".into());
-    let parsed = parse_plan_file(&serialize_plan_file(&plan).unwrap()).unwrap();
-    assert_eq!(parsed.frontmatter.todos[0].worker.as_deref(), Some("Jerry"));
-    for invalid in ["".into(), "a\nb".into(), "x".repeat(33)] {
-        plan.frontmatter.todos[0].worker = Some(invalid);
-        assert!(serialize_plan_file(&plan).is_err());
-    }
-    plan.frontmatter.todos[0].kind = TodoKind::Acceptance;
-    plan.frontmatter.todos[0].worker = Some("Jerry".into());
-    assert!(serialize_plan_file(&plan).is_err());
+fn old_build_mode_is_preserved_but_worker_assignment_is_ignored() {
+    let legacy = "---\nplan_id: legacy\ngoal: g\nstate: planning\nbuild_mode: sequential\ncreated_at: t\nschema_version: 1\ntodos:\n- id: first\n  worker: Jerry\n  content: Task\n  status: pending\n---\n";
+    let plan = parse_plan_file(legacy).unwrap();
+    let saved = serialize_plan_file(&plan).unwrap();
+    assert!(saved.contains("build_mode: sequential"));
+    assert!(!saved.contains("worker:"));
+    assert_eq!(plan.frontmatter.todos[0].id, "first");
 }
 
 #[test]
@@ -194,7 +184,6 @@ fn acceptance_in_progress_survives_serialize_and_parse_round_trip() {
         id: "acceptance".into(),
         content: "验收".into(),
         status: TodoStatus::InProgress,
-        worker: None,
         evidence: Vec::new(),
         kind: crate::core::plan_runtime::file_store::TodoKind::Acceptance,
     });
@@ -212,14 +201,13 @@ fn acceptance_in_progress_survives_serialize_and_parse_round_trip() {
 }
 
 #[test]
-fn plan_file_rejects_more_than_three_in_progress_on_write() {
+fn plan_file_allows_more_than_three_in_progress_on_write() {
     let mut frontmatter = sample_frontmatter();
     for id in ["t3", "t4", "t5"] {
         frontmatter.todos.push(TodoItem {
             id: id.into(),
             content: format!("另一个 in_progress: {id}"),
             status: TodoStatus::InProgress,
-            worker: None,
             evidence: Vec::new(),
             kind: Default::default(),
         });
@@ -228,10 +216,10 @@ fn plan_file_rejects_more_than_three_in_progress_on_write() {
         frontmatter,
         body: String::new(),
     };
-    let err = serialize_plan_file(&plan).expect_err("应拒超过三个 in_progress");
-    assert!(
-        matches!(err, PlanError::MultipleInProgress { count: 4 }),
-        "got {err:?}"
+    let saved = serialize_plan_file(&plan).unwrap();
+    assert_eq!(
+        parse_plan_file(&saved).unwrap().frontmatter.todos,
+        plan.frontmatter.todos
     );
 }
 
@@ -242,7 +230,6 @@ fn plan_file_rejects_duplicate_todo_ids_on_write() {
         id: "t1".into(),
         content: "dup".into(),
         status: TodoStatus::Pending,
-        worker: None,
         evidence: Vec::new(),
         kind: Default::default(),
     });

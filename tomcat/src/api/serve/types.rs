@@ -547,14 +547,6 @@ pub enum ServeCommand {
         session_id: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
-    SetPlanBuildMode {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        id: Option<String>,
-        session_id: String,
-        plan_id: String,
-        build_mode: crate::core::plan_runtime::file_store::BuildMode,
-    },
-    #[serde(rename_all = "camelCase")]
     SetPlanMode {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         id: Option<String>,
@@ -1073,7 +1065,6 @@ impl ServeCommand {
             | Self::Compact { id, .. }
             | Self::RunSlashCommand { id, .. }
             | Self::GetInstructionCatalog { id, .. }
-            | Self::SetPlanBuildMode { id, .. }
             | Self::SetPlanMode { id, .. }
             | Self::SetInteractionPolicy { id, .. }
             | Self::SetSessionThinkingLevel { id, .. }
@@ -1153,8 +1144,7 @@ impl ServeCommand {
             | Self::ControlRequest { session_id, .. }
             | Self::ControlResponse { session_id, .. }
             | Self::ControlCancel { session_id, .. } => session_id.as_deref(),
-            Self::SetPlanBuildMode { session_id, .. }
-            | Self::SwitchSession { session_id, .. }
+            Self::SwitchSession { session_id, .. }
             | Self::LoadExternalSession { session_id, .. }
             | Self::DeleteSession { session_id, .. }
             | Self::RewindAndResend { session_id, .. }
@@ -1241,7 +1231,6 @@ impl ServeCommand {
             Self::Compact { .. } => "compact",
             Self::RunSlashCommand { .. } => "run_slash_command",
             Self::GetInstructionCatalog { .. } => "get_instruction_catalog",
-            Self::SetPlanBuildMode { .. } => "set_plan_build_mode",
             Self::SetPlanMode { .. } => "set_plan_mode",
             Self::SetInteractionPolicy { .. } => "internal_set_interaction_policy",
             Self::SetSessionThinkingLevel { .. } => "internal_set_session_thinking_level",
@@ -1677,8 +1666,6 @@ pub struct ServeCacheObservation {
 /// plan / session todo 项的 wire schema 形状，与 `shared_todo_ops::items_json` 运行时输出一致。
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct ServeTodoItem {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worker: Option<String>,
     pub id: String,
     pub content: String,
     pub status: String,

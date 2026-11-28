@@ -100,50 +100,29 @@ async fn recommended_questions_do_not_authorize_starting_a_plan() {
     cleanup_home(&home);
 }
 
-#[tokio::test]
-async fn build_mode_is_saved_until_build_and_only_unfinished_assignments_trigger_the_hint() {
-    use crate::core::plan_runtime::file_store::BuildMode;
+#[test]
+fn build_legacy_plan_enters_without_worker_instructions() {
     let _guard = home_lock().lock().unwrap();
     let home = setup_isolated_home();
-    for (i, mode, done, use_tool) in [
-        (0, BuildMode::Parallel, false, false),
-        (1, BuildMode::Sequential, false, false),
-        (2, BuildMode::Parallel, true, true),
-        (3, BuildMode::Parallel, false, true),
-        (4, BuildMode::Sequential, false, true),
-    ] {
-        let rt = PlanRuntime::new("session");
-        let path = write_disk_plan(&format!("build_mode_{i}"), PlanFileState::Planning);
-        let mut plan = read_plan(&path).unwrap();
-        plan.frontmatter.todos[0].worker = Some("Jerry".into());
-        if done {
-            plan.frontmatter.todos[0].status = TodoStatus::Completed;
-        }
-        write_plan(&path, &plan, 1000).unwrap();
-        let target = path.to_str().unwrap();
-        rt.set_build_mode(target, mode).unwrap();
-        let mut saved = read_plan(&path).unwrap();
-        assert_eq!(saved.frontmatter.build_mode, mode);
-        assert_eq!(saved.frontmatter.state, PlanFileState::Planning);
-        assert_eq!(saved.frontmatter.todos[0].worker.as_deref(), Some("Jerry"));
-        saved.frontmatter.todos[0].content.push('!');
-        write_plan(&path, &saved, 1000).unwrap();
-        let expected = mode == BuildMode::Parallel && !done;
-        if use_tool {
-            let result =
-                start_plan::execute_at_path(&rt, path.clone(), Default::default(), None, false)
-                    .await
-                    .unwrap();
-            assert_eq!(result.get("next").is_some(), expected);
-        } else {
-            let outcome = rt.build_plan(target, None, false).unwrap();
-            assert_eq!(outcome.entry_line().contains("dispatch-workers"), expected);
-        }
-        assert!(rt.set_build_mode(target, BuildMode::Sequential).is_err());
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.contains("\nbuild_mode:"));
-        assert_eq!(text.contains("worker: Jerry"), mode == BuildMode::Parallel);
-    }
+    let rt = PlanRuntime::new("legacy");
+    let path = write_disk_plan("legacy", PlanFileState::Planning);
+    let old = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("state: planning", "state: planning\nbuild_mode: sequential")
+        .replace(
+            "  content: do the thing",
+            "  worker: Jerry\n  content: do the thing",
+        );
+    assert!(old.contains("worker: Jerry"));
+    std::fs::write(&path, old).unwrap();
+    let result = rt.build_plan(path.to_str().unwrap(), None, false).unwrap();
+    assert_eq!(
+        result.entry_line(),
+        format!("start building {}", result.plan_path.display())
+    );
+    let saved = std::fs::read_to_string(&path).unwrap();
+    assert!(saved.contains("state: executing") && saved.contains("build_mode: sequential"));
+    assert!(!saved.contains("worker: Jerry"));
     cleanup_home(&home);
 }
 

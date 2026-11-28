@@ -70,10 +70,6 @@ pub enum PlanError {
     #[error("{}", crate::infra::i18n::tr("planFile.invalidId", &[("reason", .reason)]))]
     InvalidPlanId { reason: String },
 
-    /// 单一文件最多允许有限数量的 in_progress；写盘前校验。
-    #[error("{}", crate::infra::i18n::tr("planFile.progressLimit", &[("limit", &MAX_IN_PROGRESS_TODOS.to_string()), ("count", &.count.to_string())]))]
-    MultipleInProgress { count: usize },
-
     /// todo id 在单文件内必须唯一。
     #[error("{}", crate::infra::i18n::tr("planFile.duplicateTodo", &[("id", .id)]))]
     DuplicateTodoId { id: String },
@@ -81,10 +77,6 @@ pub enum PlanError {
     /// 验收 todo 是最终收口步骤，一个 plan 只能有一个。
     #[error("{}", crate::infra::i18n::tr("planFile.acceptanceLimit", &[]))]
     MultipleAcceptanceTodos,
-    #[error("Todo `{id}` is not a work item: it must be parent-owned. Omit `worker` or use an empty string; do not supply a role name.")]
-    WorkerOnNonWork { id: String },
-    #[error("Invalid Worker name on todo `{id}`: use a single name of at most 32 characters without surrounding whitespace or control characters, or omit `worker` for parent-owned work.")]
-    InvalidWorker { id: String },
 
     /// 写盘 IO 错误（rename / open / write 等）。
     #[error("{prefix}: {0}", prefix = crate::infra::i18n::tr("planFile.io", &[]))]
@@ -115,7 +107,7 @@ impl PlanFileState {
     }
 }
 
-/// 单个 todo 的状态。单一文件最多允许 [`MAX_IN_PROGRESS_TODOS`] 个 `in_progress`。
+/// 单个 todo 的状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TodoStatus {
@@ -152,9 +144,6 @@ impl TodoKind {
     }
 }
 
-/// 同时进行的 todo 上限：允许有限并行，仍保持面板和收口状态可读。
-pub const MAX_IN_PROGRESS_TODOS: usize = 3;
-
 impl TodoStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -177,30 +166,6 @@ pub struct TodoItem {
     /// 旧计划 / session scratchpad 没有该字段时默认普通工作项。
     #[serde(default)]
     pub kind: TodoKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worker: Option<String>,
-}
-
-pub(crate) fn valid_worker_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.trim() == name
-        && name.chars().count() <= 32
-        && !name.chars().any(char::is_control)
-}
-
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema, Default,
-)]
-#[serde(rename_all = "lowercase")]
-pub enum BuildMode {
-    #[default]
-    Parallel,
-    Sequential,
-}
-impl BuildMode {
-    fn is_parallel(&self) -> bool {
-        *self == Self::Parallel
-    }
 }
 
 /// PlanFile 顶部 YAML frontmatter；**v1 schema**。
@@ -212,8 +177,6 @@ pub struct PlanFileFrontmatter {
     pub plan_id: String,
     pub goal: String,
     pub state: PlanFileState,
-    #[serde(default, skip_serializing_if = "BuildMode::is_parallel")]
-    pub build_mode: BuildMode,
     #[serde(default)]
     pub session_key: Option<String>,
     #[serde(default)]
@@ -252,11 +215,6 @@ pub struct PlanFileFrontmatter {
 }
 
 impl PlanFileFrontmatter {
-    pub fn has_unfinished_workers(&self) -> bool {
-        self.todos.iter().any(|t| {
-            t.worker.is_some() && matches!(t.status, TodoStatus::Pending | TodoStatus::InProgress)
-        })
-    }
     /// `max=0` disables the review gate; it is not an exhausted review budget.
     pub fn code_review_budget_exhausted(&self, max_code_review_rounds: u32) -> bool {
         max_code_review_rounds > 0
@@ -377,30 +335,12 @@ fn enforce_required_fields(fm: &PlanFileFrontmatter) -> Result<(), PlanError> {
     Ok(())
 }
 
-/// 写盘前对 frontmatter 做不变量校验（有限 in_progress / id 唯一）。
+/// 写盘前对 frontmatter 做不变量校验（验收项 / id 唯一）。
 pub fn validate_frontmatter_invariants(fm: &PlanFileFrontmatter) -> Result<(), PlanError> {
     enforce_required_fields(fm)?;
     validate_single_acceptance(&fm.todos)?;
-    let in_progress_count = fm
-        .todos
-        .iter()
-        .filter(|t| t.worker.is_none() && matches!(t.status, TodoStatus::InProgress))
-        .count();
-    if in_progress_count > MAX_IN_PROGRESS_TODOS {
-        return Err(PlanError::MultipleInProgress {
-            count: in_progress_count,
-        });
-    }
     let mut seen = std::collections::HashSet::with_capacity(fm.todos.len());
     for t in &fm.todos {
-        if let Some(name) = &t.worker {
-            if t.kind != TodoKind::Work {
-                return Err(PlanError::WorkerOnNonWork { id: t.id.clone() });
-            }
-            if !valid_worker_name(name) {
-                return Err(PlanError::InvalidWorker { id: t.id.clone() });
-            }
-        }
         if !seen.insert(&t.id) {
             return Err(PlanError::DuplicateTodoId { id: t.id.clone() });
         }

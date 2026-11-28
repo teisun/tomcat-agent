@@ -8,7 +8,8 @@
 //! 序列化用 `serde rename_all = "snake_case"`：mode 写为 `"deny"` / `"readonly"`。
 
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::infra::error::AppError;
 use crate::infra::platform::{
@@ -68,63 +69,128 @@ impl PathRule {
         }
     }
 
-    /// 判断 `target` 是否命中本条规则。
-    ///
-    /// 不含 glob：规范化前缀比较（target 与 prefix 都用最长存在祖先 canonicalize）；
-    /// 含 glob：globset 匹配（target 用字符串）。
     pub fn matches(&self, target: &Path) -> bool {
-        let target_s = target.to_string_lossy();
-        let expanded = match self.expanded_path() {
-            Ok(e) => e,
-            Err(_) => return false,
-        };
-        if self.has_glob() {
-            glob_matches_canonicalized(&expanded, &target_s)
-        } else {
-            // 直接比较 expanded（已 canonicalize）与 target 字符串。
-            if path_starts_with(&target_s, &expanded) {
-                return true;
+        CompiledPathRule::new(self.clone()).matches(target)
+    }
+}
+
+/// The matcher has no authorization state. Resolve the rule's literal prefix once per
+/// snapshot so that moving a symlink between queries cannot move a stale read grant.
+#[derive(Debug, Clone)]
+pub struct CompiledPathRule {
+    pub raw: PathRule,
+    anchor: PathBuf,
+    canonical_anchor: PathBuf,
+    matcher: Option<Arc<globset::GlobMatcher>>,
+    invalid: bool,
+}
+
+impl CompiledPathRule {
+    pub fn new(raw: PathRule) -> Self {
+        let mut pattern = raw.path.clone();
+        if let Some(rest) = pattern.strip_prefix('~') {
+            if rest.is_empty() || rest.starts_with(std::path::is_separator) || !raw.has_glob() {
+                if let Some(home) = crate::infra::platform::home_dir() {
+                    pattern = home
+                        .join(rest.trim_start_matches(std::path::is_separator))
+                        .to_string_lossy()
+                        .into_owned();
+                }
             }
-            // 容错：把 target 也走一遍最长存在祖先 canonicalize 后再比较。
-            let target_canon = super::gate::canonicalize_with_existing_ancestor(target);
-            let prefix_canon =
-                super::gate::canonicalize_with_existing_ancestor(Path::new(&expanded));
-            path_starts_with(
-                &target_canon.to_string_lossy(),
-                &prefix_canon.to_string_lossy(),
-            )
+        }
+        // Once in glob mode, character classes, alternations and escapes can precede
+        // the first star. Never mistake that portion of the glob for a literal directory.
+        let first_meta = raw
+            .has_glob()
+            .then(|| {
+                pattern.find(|c| {
+                    matches!(c, '*' | '?' | '[' | '{') || (c == '\\' && !std::path::is_separator(c))
+                })
+            })
+            .flatten();
+        let (anchor, suffix) = if let Some(first) = first_meta {
+            let split = pattern[..first]
+                .rfind(std::path::is_separator)
+                .map_or(0, |i| i + 1);
+            (&pattern[..split], Some(&pattern[split..]))
+        } else {
+            (pattern.as_str(), None)
+        };
+        let anchor = PathBuf::from(anchor);
+        let matcher = suffix.map(|pat| {
+            globset::GlobBuilder::new(&to_slash(pat))
+                .case_insensitive(PATH_COMPARE_IGNORES_CASE)
+                .build()
+                .map(|g| Arc::new(g.compile_matcher()))
+        });
+        let invalid = matcher.as_ref().is_some_and(Result::is_err);
+        let canonical_anchor = super::gate::canonicalize_with_existing_ancestor(&anchor);
+        Self {
+            raw,
+            anchor,
+            canonical_anchor,
+            matcher: matcher.and_then(Result::ok),
+            invalid,
         }
     }
-}
 
-/// globset 把 `\` 当转义符：模式和目标都先统一成 `/` 再匹配。
-fn glob_matches_canonicalized(pattern: &str, target: &str) -> bool {
-    let target = to_slash(target);
-    let matcher = |pat: &str| match globset::GlobBuilder::new(&to_slash(pat))
-        .case_insensitive(PATH_COMPARE_IGNORES_CASE)
-        .build()
-    {
-        Ok(g) => g.compile_matcher().is_match(target.as_ref()),
-        Err(_) => false,
-    };
-    if matcher(pattern) {
-        return true;
+    pub fn mode(&self) -> PathRuleMode {
+        if self.invalid {
+            PathRuleMode::Deny
+        } else {
+            self.raw.mode
+        }
     }
-    canonicalized_glob_pattern(pattern)
-        .as_deref()
-        .is_some_and(matcher)
-}
 
-fn canonicalized_glob_pattern(pattern: &str) -> Option<String> {
-    let first_glob = pattern.find(['*', '?'])?;
-    let prefix_dir = pattern[..first_glob]
-        .rfind(std::path::is_separator)
-        .map(|idx| &pattern[..idx])
-        .unwrap_or("");
-    if prefix_dir.is_empty() {
-        return None;
+    pub fn refreshed(mut self) -> Self {
+        self.canonical_anchor = super::gate::canonicalize_with_existing_ancestor(&self.anchor);
+        self
     }
-    let canon_prefix = super::gate::canonicalize_with_existing_ancestor(Path::new(prefix_dir));
-    let remainder = &pattern[prefix_dir.len()..];
-    Some(format!("{}{}", canon_prefix.to_string_lossy(), remainder))
+
+    /// Conservative disjointness check for external helpers that cannot consult the gate.
+    pub(crate) fn may_intersect(&self, root: &Path) -> bool {
+        self.invalid
+            || [&self.anchor, &self.canonical_anchor].iter().any(|anchor| {
+                !anchor.is_absolute()
+                    || path_starts_with(&root.to_string_lossy(), &anchor.to_string_lossy())
+                    || path_starts_with(&anchor.to_string_lossy(), &root.to_string_lossy())
+            })
+    }
+
+    pub fn matches_canonical(&self, target: &Path) -> bool {
+        if self.invalid {
+            return true;
+        }
+        let Some(glob) = &self.matcher else {
+            return path_starts_with(
+                &target.to_string_lossy(),
+                &self.canonical_anchor.to_string_lossy(),
+            );
+        };
+        let matches = |anchor: &Path| {
+            let path = to_slash(&target.to_string_lossy()).into_owned();
+            let mut prefix = to_slash(&anchor.to_string_lossy())
+                .trim_end_matches('/')
+                .to_owned();
+            let path = if PATH_COMPARE_IGNORES_CASE {
+                prefix = prefix.to_lowercase();
+                path.to_lowercase()
+            } else {
+                path
+            };
+            if anchor.as_os_str().is_empty() {
+                glob.is_match(&path)
+            } else {
+                path.strip_prefix(&prefix)
+                    .and_then(|s| s.strip_prefix('/'))
+                    .is_some_and(|s| glob.is_match(s))
+            }
+        };
+        matches(&self.canonical_anchor)
+            || (self.anchor != self.canonical_anchor && matches(&self.anchor))
+    }
+
+    pub fn matches(&self, target: &Path) -> bool {
+        self.matches_canonical(&super::gate::canonicalize_with_existing_ancestor(target))
+    }
 }

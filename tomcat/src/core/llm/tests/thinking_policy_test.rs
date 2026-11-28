@@ -106,7 +106,11 @@ fn format_resolve_auto_by_wire_api() {
     );
     assert_eq!(
         crate::core::llm::thinking_policy::gemini_thinking_level(ThinkingLevel::Xhigh),
-        Some("high")
+        Some("xhigh")
+    );
+    assert_eq!(
+        crate::core::llm::thinking_policy::gemini_thinking_level(ThinkingLevel::Max),
+        Some("max")
     );
     assert_eq!(
         crate::core::llm::thinking_policy::gemini_thinking_level(ThinkingLevel::Minimal),

@@ -57,10 +57,7 @@ pub async fn execute_at_path(
             )
         })?;
         // Read identity only, not state gates; the authorized path remains pinned across the wait.
-        let fm = read_plan(&path)?.frontmatter;
-        let parallel = fm.build_mode == crate::core::plan_runtime::file_store::BuildMode::Parallel
-            && fm.has_unfinished_workers();
-        let plan_id = fm.plan_id;
+        let plan_id = read_plan(&path)?.frontmatter.plan_id;
         let result = panel
             .ask_with_identity(
                 AskQuestionIdentity {
@@ -75,14 +72,7 @@ pub async fn execute_at_path(
                     options: vec![
                         QuestionOption {
                             id: "start".into(),
-                            label: tr(
-                                if parallel {
-                                    "plan.start.parallel"
-                                } else {
-                                    "plan.start.accept"
-                                },
-                                &[],
-                            ),
+                            label: tr("plan.start.accept", &[]),
                             recommended: true,
                         },
                         QuestionOption {
@@ -120,15 +110,11 @@ pub async fn execute_at_path(
             has_active_session_todos,
         )
         .map_err(|error| ToolError::Internal(error.to_string()))?;
-    let mut result = json!({
+    Ok(json!({
         "started": true,
         "plan_id": outcome.plan_id,
         "path": crate::infra::platform::format_home_path(&outcome.plan_path),
         "state": "executing",
         "warnings": outcome.warnings,
-    });
-    if outcome.has_workers {
-        result["next"] = json!(crate::core::plan_runtime::BuildPlanOutcome::WORKER_HINT);
-    }
-    Ok(result)
+    }))
 }

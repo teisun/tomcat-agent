@@ -53,25 +53,9 @@ describe("PlanActionStrip", () => {
     expect(props.onBuild).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the same Build action for a parallel plan", () => {
-    const props = renderStrip({todos: [{worker: "Jerry"}]});
-    fireEvent.click(screen.getByRole("button", { name: "Build in Parallel" }));
-    expect(props.onBuild).toHaveBeenCalledOnce();
-  });
-
   it("labels a pending plan action as Resume", () => {
-    renderStrip({ fileState: "pending", todos: [{worker:"Jerry"}], onSetMode: vi.fn() });
-    expect(screen.queryByRole("combobox")).toBeNull();
+    renderStrip({ fileState: "pending" });
     expect(screen.getByTestId("plan-build").textContent).toBe("Resume");
-  });
-
-  it("saves the mode without starting and labels Build from the saved choice", () => {
-    const onSetMode = vi.fn();
-    const props = renderStrip({ todos: [{worker:"Jerry"}], buildMode:"sequential", onSetMode });
-    expect(screen.getByTestId("plan-build").textContent).toBe("Build");
-    fireEvent.change(screen.getByTestId("plan-build-mode"), {target:{value:"parallel"}});
-    expect(onSetMode).toHaveBeenCalledWith("parallel");
-    expect(props.onBuild).not.toHaveBeenCalled();
   });
 
   it("disables Build when canBuild is false", () => {

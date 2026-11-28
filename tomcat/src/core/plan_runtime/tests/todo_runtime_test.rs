@@ -17,7 +17,6 @@ fn todo_document_v2_roundtrips_body_and_all_metadata() {
                 id: "t1".into(),
                 content: "first: #line\nsecond".into(),
                 status: TodoStatus::Completed,
-                worker: None,
                 evidence: vec!["task:123".into()],
                 kind: Default::default(),
             });

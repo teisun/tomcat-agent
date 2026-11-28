@@ -146,7 +146,6 @@ export interface WebviewCheckpointMarker {
 }
 
 export interface WebviewTodo {
-  worker?: string;
   content: string;
   id: string;
   status: "cancelled" | "completed" | "in_progress" | "pending";
@@ -219,7 +218,6 @@ export interface WebviewLiveToolOutputPayload {
 }
 
 export interface WebviewPlanActivity {
-  buildMode?: import("../../shared/planPreviewProtocol").PlanBuildMode;
   applied?: number;
   checked?: number;
   completed?: number;
@@ -271,7 +269,6 @@ export interface WebviewPlanFileRef {
 }
 
 export interface WebviewPlanFileCard extends WebviewPlanFileRef {
-  buildMode?: import("../../shared/planPreviewProtocol").PlanBuildMode;
   id: string;
   overview?: string;
   title?: string;
@@ -485,7 +482,6 @@ export interface WebviewStateSnapshot {
   connectionFailure?: { kind: string; detail: string };
   mediaRoots?: WebviewMediaRoot[];
   modelAdminSupported: boolean;
-  planBuildModeSupported?: boolean;
   slashCommands?: SharedSlashCommand[];
   ready: boolean;
   sessionViews: Record<string, WebviewSessionSnapshot>;
@@ -880,7 +876,6 @@ export type WebviewIntent =
         role?:import('../../shared/settingsProtocol').SubagentRole;
       };
     }
-  | { messageId: string; type: "setPlanBuildMode"; data: { sessionId: string; path: string; buildMode: import("../../shared/planPreviewProtocol").PlanBuildMode } }
   | {
       messageId: string;
       type: "setPlanMode";
@@ -1306,8 +1301,6 @@ export function isWebviewIntent(value: unknown): value is WebviewIntent {
         Number.isInteger(value.data.contextWindow) &&
         value.data.contextWindow > 0
       );
-    case "setPlanBuildMode":
-      return isRecord(value.data) && isString(value.data.sessionId) && isString(value.data.path) && (value.data.buildMode === "parallel" || value.data.buildMode === "sequential");
     case "setPlanMode":
       return (
         isRecord(value.data) &&

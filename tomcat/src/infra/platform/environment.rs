@@ -75,6 +75,40 @@ impl EnvironmentSnapshot {
         command.env_clear().envs(&self.0);
     }
 
+    /// Discover optional search helpers in this connection, not in the shared service.
+    /// Ignore empty components: an empty/missing PATH does not authorize a cwd helper.
+    pub fn find_executable(&self, candidates: &[&str], cwd: &std::path::Path) -> Option<PathBuf> {
+        let dirs = std::env::split_paths(self.get("PATH")?)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .map(|dir| cwd.join(dir));
+        let path = std::env::join_paths(dirs).ok()?;
+        if path.is_empty() {
+            return None;
+        }
+        super::executable::find_executable_in(
+            &path,
+            self.get("PATHEXT").map(std::ffi::OsStr::new),
+            candidates,
+            |candidate| {
+                let Ok(metadata) = candidate.metadata() else {
+                    return false;
+                };
+                if !metadata.is_file() {
+                    return false;
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    metadata.permissions().mode() & 0o111 != 0
+                }
+                #[cfg(not(unix))]
+                {
+                    true
+                }
+            },
+        )
+    }
+
     /// Resolve Windows PATH/PATHEXT from the actual child environment, never
     /// falling back to CreateProcess's search through the service's PATH.
     pub fn resolve_program(

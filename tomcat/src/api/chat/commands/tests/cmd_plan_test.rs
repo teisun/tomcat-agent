@@ -123,7 +123,6 @@ fn run_plan_build_returns_continue_for_existing_plan() {
     let plan_path = file_store::plan_path_for_id(plan_id).expect("plan path");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: plan_id.to_string(),
             goal: "ship the release".to_string(),
             state: PlanFileState::Planning,
@@ -135,7 +134,6 @@ fn run_plan_build_returns_continue_for_existing_plan() {
                 id: "todo-1".to_string(),
                 content: "build the release".to_string(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }],
@@ -208,7 +206,6 @@ fn run_plan_build_without_target_uses_runtime_default_source() {
     let plan_path = file_store::plan_path_for_id(plan_id).expect("plan path");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: plan_id.to_string(),
             goal: "ship the default release".to_string(),
             state: PlanFileState::Planning,
@@ -220,7 +217,6 @@ fn run_plan_build_without_target_uses_runtime_default_source() {
                 id: "todo-1".to_string(),
                 content: "build the release".to_string(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }],

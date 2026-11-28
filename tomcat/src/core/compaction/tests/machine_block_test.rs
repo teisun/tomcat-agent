@@ -38,7 +38,6 @@ fn todo(id: &str, content: &str, status: TodoStatus) -> TodoItem {
         id: id.to_string(),
         content: content.to_string(),
         status,
-        worker: None,
         evidence: Vec::new(),
         kind: Default::default(),
     }

@@ -48,8 +48,6 @@ pub struct TodoArg {
     /// `acceptance` only marks the one final acceptance todo in a coding plan.
     #[serde(default)]
     pub kind: TodoKind,
-    #[serde(default)]
-    pub worker: Option<String>,
 }
 
 fn default_pending() -> TodoStatus {
@@ -168,10 +166,6 @@ pub fn execute(
             status: t.status,
             evidence: Vec::new(),
             kind: t.kind,
-            worker: t
-                .worker
-                .as_deref()
-                .and_then(super::shared_todo_ops::worker_assignment),
         })
         .collect();
     // 复用 ops 引擎的不变量校验：duplicate id / bounded in_progress
@@ -185,7 +179,6 @@ pub fn execute(
 
     let now = chrono::Local::now().to_rfc3339();
     let frontmatter = PlanFileFrontmatter {
-        build_mode: Default::default(),
         plan_id: plan_id.clone(),
         goal: args.goal.clone(),
         state: PlanFileState::Planning,
@@ -203,10 +196,7 @@ pub fn execute(
         code_review_residual_findings: Vec::new(),
         unknown: serde_yaml::Mapping::new(),
     };
-    let mut body = default_body(&args.goal, &args.draft);
-    if frontmatter.todos.iter().any(|t| t.worker.is_some()) {
-        super::update_plan::rewrite_todos_board(&mut body, &frontmatter.todos);
-    }
+    let body = default_body(&args.goal, &args.draft);
     let plan = PlanFile { frontmatter, body };
     let path = plan_path_for_id(&plan_id)?;
     write_plan(&path, &plan, runtime.lock_timeout_ms())?;

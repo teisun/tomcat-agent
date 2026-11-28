@@ -62,7 +62,6 @@ pub(crate) async fn handle_control_or_interrupt(
                             "run_slash_command",
                             "get_instruction_catalog",
                             "set_plan_mode",
-                            "set_plan_build_mode",
                             "set_model",
                             "set_ui_language",
                             "set_thinking_level",

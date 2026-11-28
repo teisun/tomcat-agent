@@ -836,7 +836,6 @@ async fn update_plan_emits_plan_todos_event() {
             goal: "ship feature X".into(),
             draft: "## Goal\nship X".into(),
             todos: vec![create_plan::TodoArg {
-                worker: Some("Jerry".into()),
                 id: "t1".into(),
                 content: "step 1".into(),
                 status: TodoStatus::Pending,
@@ -881,7 +880,8 @@ async fn update_plan_emits_plan_todos_event() {
         !todos_arr.is_empty(),
         "plan.todos 数组应非空（含 t1），实际: {todos_arr:?}"
     );
-    assert_eq!(todos_arr[0]["worker"], "Jerry");
+    assert_eq!(todos_arr[0]["id"], "t1");
+    assert!(todos_arr[0].get("worker").is_none());
     assert_eq!(
         plan_todos.get("plan_id").and_then(|v| v.as_str()),
         Some(plan_id.as_str()),
@@ -920,7 +920,6 @@ async fn todos_tool_emits_session_todos_event() {
             draft: Some("body must not enter the event".into()),
             replace: false,
             ops: vec![todos::TodoOpArg::Upsert {
-                worker: None,
                 id: "t1".into(),
                 content: Some("chat scratchpad".into()),
                 status: Some(TodoStatus::Pending),

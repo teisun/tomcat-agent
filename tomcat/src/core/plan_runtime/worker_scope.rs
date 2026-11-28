@@ -100,6 +100,12 @@ impl PermissionGate for WorkerGate {
         roots.read_write.push(self.root.clone());
         roots
     }
+    fn search_source_mapping(&self) -> Option<(PathBuf, PathBuf)> {
+        Some((self.root.clone(), self.source.clone()))
+    }
+    fn compiled_path_rules(&self) -> Vec<CompiledPathRule> {
+        self.parent.compiled_path_rules()
+    }
     fn effective_path_rules(&self) -> Vec<PathRule> {
         self.parent.effective_path_rules()
     }

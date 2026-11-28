@@ -465,3 +465,7 @@ node scripts/worker-trial-facts.mjs "$PARENT_JSONL" "$START_ISO" "$END_ISO" "$CL
 - **2A 准备：** 同一准备提交 `66d61243d0fea9fc44df74ade58b9301ec165913`、同一冻结计划；每臂各自新 HOME 和仅监听私有 Unix socket 的 PG17。真实关联 worktree 与主仓分别通过连接检查，数据目录一致、库名不同；不走 Docker 或默认 PG 回退。先预热 Next 的机器页和设置页，原浏览器用例不改超时/断言，基线通过 1/1（Go 21 个、0 skip）。两个正式模式先后运行，重复同样的离线依赖和 Go 构建缓存准备。未恢复 `worker.env`，未放宽权限。
 - **异常单列：** 2A 并行的计划已完成、两项外部业务测试也过，但观察器在重新聚焦聊天窗口拍结束截图时失败（driver exit 1）。不能把它写成整套驱动通过，也不把截图失败写成业务失败。两臂均有私有 PG 停服、私有 Serve 停服及临时凭据删除回执。
 - **原件：** `/private/tmp/wr-next.ijNUoZ/` 下的 `export-isolated/export-serial-repair/`、`profile-parallel/`、`profile-serial/` 有 `facts.json` 和 `summary.json`；`prehome/profile-receipts/` 有基线、数据库和清理回执。导出补跑会话 `tw-fPEdGf`；2A 为 `tw-mRE6Vm` / `tw-vf4hGP`，各自的 `profile-receipts/judge.json`、`judge-go.log` 和 `judge-browser.log` 对应本臂，不跨臂拼接。
+
+### 结论
+
+同一冻结计划、Sol/high 下，2A 串行比并行少用 **15:57**，两边都通过业务判分；导出串行少用 **24:43**，两边都只过 3/4，失败原因不同。每题一对样本，不外推到所有项目。保留用户明确请求的独立后台 Worker，不再根据计划自动派工。新候选同环境复跑 2A 串行：22:43.435，比旧串行慢 2:09.432；搜索累计却从 197.669 秒降至 9.993 秒。Go 22 过、无跳过，Chromium 2/2，0 Worker。时间线、计时口径和原件见[数据与分析](worker-parallel-analysis.md)。

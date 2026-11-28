@@ -25,7 +25,7 @@ use super::defaults::{
     builtin_default_rules, BUILTIN_BASH_APPROVAL_REQUIRED, BUILTIN_BASH_FORBIDDEN,
     BUILTIN_DEFAULT_PATH_RULES,
 };
-use super::path_rule::PathRule;
+use super::path_rule::{CompiledPathRule, PathRule};
 use super::session_grants::{SessionGrants, SessionPathRules};
 use super::types::{
     EffectiveRoots, GrantTrace, GrantTrigger, GrantType, PathRuleMode, PermissionDecision,
@@ -60,6 +60,18 @@ pub trait PermissionGate: Send + Sync {
     /// 暴露当前生效的 path_rules（合并后）—— 用于注入 system_prompt。
     fn effective_path_rules(&self) -> Vec<PathRule>;
 
+    /// A scoped checkout must also honor read denies at its source repository.
+    fn search_source_mapping(&self) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+
+    fn compiled_path_rules(&self) -> Vec<CompiledPathRule> {
+        self.effective_path_rules()
+            .into_iter()
+            .map(CompiledPathRule::new)
+            .collect()
+    }
+
     /// 把一个会话级授权写入 SessionGrants（confirm 通过 / 拖入路径）。
     fn grant_session(&self, path: PathBuf, trigger: GrantTrigger);
 
@@ -89,7 +101,7 @@ pub struct DefaultPermissionGate {
     /// `{work_dir}/agents/{id}` 一系列只读目录（read only）。
     agent_trail_readonly_dirs: Vec<PathBuf>,
     /// 构造时冻结的 path_rules（builtin ∪ user TOML）。
-    path_rules: Vec<PathRule>,
+    path_rules: Vec<CompiledPathRule>,
     /// 编译好的 bash 三档 regex；构造期一次性编译，bad regex 跳过 + warn。
     bash_forbidden: Vec<Regex>,
     bash_approval: Vec<Regex>,
@@ -132,7 +144,7 @@ impl DefaultPermissionGate {
             agent_definition_dir: cfg.agent_definition_dir,
             workspace_roots: cfg.workspace_roots,
             agent_trail_readonly_dirs: cfg.agent_trail_readonly_dirs,
-            path_rules,
+            path_rules: path_rules.into_iter().map(CompiledPathRule::new).collect(),
             bash_forbidden,
             bash_approval,
             auto_confirm: cfg.auto_confirm,
@@ -215,26 +227,26 @@ impl DefaultPermissionGate {
     }
 
     fn path_rules_snapshot(&self) -> Vec<PathRule> {
-        let mut rules = self.path_rules.clone();
+        let mut rules: Vec<_> = self.path_rules.iter().map(|r| r.raw.clone()).collect();
         rules.extend(self.session_path_rules.snapshot());
         rules
     }
 
     /// 命中第一条 Deny 规则；否则返回第一条 Readonly 命中（用于 read 通过）。
     fn match_path_rule(&self, target: &Path) -> Option<PathRule> {
-        let rules = self.path_rules_snapshot();
+        let rules = self.compiled_path_rules();
         // 先 Deny（最高优先级）。
         if let Some(r) = rules
             .iter()
-            .find(|r| r.mode == PathRuleMode::Deny && r.matches(target))
+            .find(|r| r.mode() == PathRuleMode::Deny && r.matches_canonical(target))
         {
-            return Some(r.clone());
+            return Some(PathRule::new(&r.raw.path, PathRuleMode::Deny));
         }
         // 再 Readonly。
         rules
             .iter()
-            .find(|r| r.mode == PathRuleMode::Readonly && r.matches(target))
-            .cloned()
+            .find(|r| r.mode() == PathRuleMode::Readonly && r.matches_canonical(target))
+            .map(|r| r.raw.clone())
     }
 }
 
@@ -414,6 +426,15 @@ impl PermissionGate for DefaultPermissionGate {
             read_write,
             read_only,
         }
+    }
+
+    fn compiled_path_rules(&self) -> Vec<CompiledPathRule> {
+        self.path_rules
+            .iter()
+            .cloned()
+            .chain(self.session_path_rules.compiled())
+            .map(CompiledPathRule::refreshed)
+            .collect()
     }
 
     fn effective_path_rules(&self) -> Vec<PathRule> {

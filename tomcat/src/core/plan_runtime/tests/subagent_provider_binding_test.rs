@@ -96,7 +96,6 @@ fn write_planning_plan(plan_id: &str, body: &str) -> PathBuf {
         &path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
-                build_mode: Default::default(),
                 plan_id: plan_id.to_string(),
                 goal: "goal".into(),
                 state: PlanFileState::Planning,
@@ -108,7 +107,6 @@ fn write_planning_plan(plan_id: &str, body: &str) -> PathBuf {
                     id: "t1".into(),
                     content: "step 1".into(),
                     status: TodoStatus::Pending,
-                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 }],
@@ -553,6 +551,8 @@ supported_reasoning_levels = ["off", "high"]
 
 fn reviewer_deps(fx: &BindingFixture, model_override: Option<&str>) -> ProdReviewerDeps {
     ProdReviewerDeps {
+        agent_definition_dir: fx.workspace.path().to_owned(),
+        project_resource_dir: ".agents".into(),
         agent_registry: fx.registry.clone(),
         parent_session_id: "parent-binding".into(),
         llm_resolver: fx.resolver.clone(),

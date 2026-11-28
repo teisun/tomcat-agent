@@ -38,7 +38,7 @@ plan_id / path / active plan
 - `upsert`：新 ID 需要 `content`；可设置 `status` 与 `todo_kind`（`work` / `acceptance`）。
 - `set_status`：指定现有 ID 的状态。`evidence: string[]` 只可与 `completed` 一起提交，追加去重后持久化；旧 `content` 输入不是改写任务描述的入口。
 - `remove`：移除指定 ID。状态取 `pending | in_progress | completed | cancelled`。
-- 最多三个互不依赖的 `in_progress`；执行中已有 work todo 的 `content` 冻结，进展和验证写入 evidence。
+- 执行中已有 work todo 的 `content` 冻结，进展和验证写入 evidence。
 - 协议校验最多一个 acceptance；“把最终验收项放最后”是工作流要求，不应夸称本工具强制生成验收项或执行验收命令。
 - 缺少 evidence 的 completed 操作当前仍允许，不能把状态勾选当测试通过证明。
 

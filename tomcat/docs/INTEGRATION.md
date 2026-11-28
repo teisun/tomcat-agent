@@ -3,6 +3,10 @@
 以下由 develop 与各 feature 分支的 status 碎片自动汇总，执行 `/aggregate-status` 更新。
 
 
+## feature/parallel-workers · 2026-11-28
+
+计划只有 Build / Resume：主会话执行，旧计划字段不触发派工；`write-plans` 恢复普通规划。只有用户明确要求才启动后台 Worker，独立 worktree、私有 todos、续接与逐份合并不变。计划与会话工作本不再限制同时进行的条目数。下文带日期的上限记录仅描述历史版本。参见[实测记录](agents/worker-field-trials.md)。
+
 ## develop
 
 | Owner | Update Time | State | Branch | Cov% |

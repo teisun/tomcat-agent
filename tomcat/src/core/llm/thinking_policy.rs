@@ -444,16 +444,9 @@ fn openai_reasoning_effort(level: ThinkingLevel) -> Option<&'static str> {
     }
 }
 
-/// Maps `ThinkingLevel` to Gemini 3+ `thinkingConfig.thinkingLevel` (`minimal`..`high`).
-/// Tiers above `high` (`xhigh`, `max`) fold into `"high"`.
+/// Encode a tier already clamped against the selected model's capabilities.
 pub fn gemini_thinking_level(level: ThinkingLevel) -> Option<&'static str> {
-    match level {
-        ThinkingLevel::Off => None,
-        ThinkingLevel::Minimal => Some("minimal"),
-        ThinkingLevel::Low => Some("low"),
-        ThinkingLevel::Medium => Some("medium"),
-        ThinkingLevel::High | ThinkingLevel::Xhigh | ThinkingLevel::Max => Some("high"),
-    }
+    (level != ThinkingLevel::Off).then(|| level.as_str())
 }
 
 fn anthropic_default_budget(level: ThinkingLevel) -> u32 {

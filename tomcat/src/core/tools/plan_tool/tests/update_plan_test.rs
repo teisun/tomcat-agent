@@ -10,7 +10,6 @@ fn rewrite_todos_board_replaces_between_markers() {
         id: "t1".into(),
         content: "step".into(),
         status: TodoStatus::InProgress,
-        worker: None,
         evidence: Vec::new(),
         kind: Default::default(),
     }];
@@ -68,7 +67,6 @@ async fn nonexecuting_plans_reject_in_progress_updates_without_writing_the_plan(
                 id: "t1".into(),
                 content: None,
                 status: Some(TodoStatus::InProgress),
-                worker: None,
                 todo_kind: None,
             },
         ] {
@@ -83,7 +81,6 @@ async fn nonexecuting_plans_reject_in_progress_updates_without_writing_the_plan(
                             id: "t2".into(),
                             content: Some("must not be partially written".into()),
                             status: None,
-                            worker: None,
                             todo_kind: None,
                         },
                         op,
@@ -166,7 +163,6 @@ async fn work_todo_content_is_frozen_while_executing() {
                 id: "t1".into(),
                 content: Some("silently broaden the approved task".into()),
                 status: None,
-                worker: None,
                 todo_kind: None,
             }],
         },
@@ -214,34 +210,6 @@ async fn set_status_completed_accepts_evidence_and_persists_to_frontmatter() {
 }
 
 #[tokio::test]
-async fn worker_assignment_can_change_in_planning_and_execution_without_rewriting_work() {
-    let _g = home_lock().lock().unwrap();
-    let home = setup_isolated_home();
-    let rt = PlanRuntime::new_with_session_id("session-a", "sid-a");
-    let plan_id = fresh_planning_plan(&rt);
-    let path = plan_path_for_id(&plan_id).unwrap();
-    for executing in [false, true] {
-        if executing {
-            mark_plan_executing(&rt, &plan_id, "session-a");
-        }
-        for (name, expected) in [
-            ("Jerry", Some("Jerry")),
-            (" ", None),
-            ("Jerry", Some("Jerry")),
-            ("", None),
-        ] {
-            let args = serde_json::from_value(serde_json::json!({"plan_id":plan_id, "ops":[{"kind":"upsert", "id":"t1", "worker":name}]})).unwrap();
-            let out = update_plan::execute(&rt, args).await.unwrap();
-            assert_eq!(out["items"][0]["worker"].as_str(), expected);
-            let plan = read_plan(&path).unwrap();
-            assert_eq!(plan.frontmatter.todos[0].worker.as_deref(), expected);
-            assert_eq!(plan.body.contains("（Worker: Jerry）"), expected.is_some());
-        }
-    }
-    cleanup_home(&home);
-}
-
-#[tokio::test]
 async fn planning_state_still_allows_content_rewrite() {
     let _g = home_lock().lock().unwrap();
     let home = setup_isolated_home();
@@ -258,7 +226,6 @@ async fn planning_state_still_allows_content_rewrite() {
                 id: "t1".into(),
                 content: Some("refined planning description".into()),
                 status: None,
-                worker: None,
                 todo_kind: None,
             }],
         },
@@ -356,7 +323,6 @@ async fn update_plan_cross_session_allowed_for_planning_pending() {
                 id: "t1".into(),
                 content: Some("edited by b".into()),
                 status: None,
-                worker: None,
                 todo_kind: None,
             }],
         },
@@ -392,7 +358,6 @@ async fn update_plan_cross_session_rejected_for_executing() {
                 id: "t1".into(),
                 content: Some("intruder".into()),
                 status: None,
-                worker: None,
                 todo_kind: None,
             }],
         },
@@ -411,7 +376,6 @@ async fn update_plan_plan_id_prefers_active_external_path() {
     let external_path = workspace.path().join("external.plan.md");
     let plan = PlanFile {
         frontmatter: PlanFileFrontmatter {
-            build_mode: Default::default(),
             plan_id: "external_plan".into(),
             goal: "g".into(),
             state: PlanFileState::Planning,
@@ -423,7 +387,6 @@ async fn update_plan_plan_id_prefers_active_external_path() {
                 id: "t1".into(),
                 content: "step 1".into(),
                 status: TodoStatus::Pending,
-                worker: None,
                 evidence: Vec::new(),
                 kind: Default::default(),
             }],

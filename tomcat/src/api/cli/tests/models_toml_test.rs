@@ -127,6 +127,14 @@ fn initialized_builtin_descriptions_use_catalog_unless_user_explicitly_overrides
         assert_eq!(view.description, Some(english), "{key}");
     }
 
+    for (model, ceiling) in [("gemini-4-carbon", "high"), ("gemini-4-neon", "xhigh")] {
+        for locale in [Locale::En, Locale::ZhCn] {
+            assert!(
+                tr_in(locale, &format!("model.description.google/{model}"), &[]).contains(ceiling)
+            );
+        }
+    }
+
     let description = "My custom model description";
     let path = ModelCatalog::default_user_path(&cfg).unwrap();
     std::fs::write(

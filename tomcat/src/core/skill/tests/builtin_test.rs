@@ -271,7 +271,7 @@ async fn materialized_write_plans_skill_is_discovered_and_fully_loadable() {
     assert!(body.contains("references/final-check.md"));
     assert!(!body.contains("## Avoid over-design"));
     assert!(!body.contains("name: write-plans"));
-    assert!(body.contains("references/parallel-plan.md"));
+    assert!(!body.contains("parallel-plan"));
     let workers = skills
         .resolve("dispatch-workers")
         .expect("explicitly loadable");
@@ -280,21 +280,17 @@ async fn materialized_write_plans_skill_is_discovered_and_fully_loadable() {
             .block
             .contains("dispatch-workers")
     );
-    for file in [
-        None,
-        Some("references/plan.md"),
-        Some("references/user-request.md"),
-    ] {
-        load_skill_payload(&SkillFilePrimitive, "__test__", workers, file)
-            .await
-            .expect("load Worker instructions");
-    }
+    let instructions = load_skill_payload(&SkillFilePrimitive, "__test__", workers, None)
+        .await
+        .expect("load explicit Worker instructions");
+    assert!(instructions.contains("explicit Worker request"));
+    assert!(instructions.contains("end this turn"));
+    assert!(!instructions.contains("references/plan.md"));
 
     for (file, expected) in [
         ("references/tomcat-plan-workflow.md", "# Tomcat Plan Workflow"),
         ("references/writing-standards.md", "# Plan Writing Standards"),
         ("references/final-check.md", "# Final Check"),
-        ("references/parallel-plan.md", "# Parallel plan"),
         (
             "references/plan-structure.md",
             "`MUST`: Format each problem or requirement section heading as `Issue N: Description` or `Requirement N: Description`.",

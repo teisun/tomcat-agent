@@ -22,7 +22,6 @@ The user often approves a plan and leaves. A question raised during execution mu
 2. Prefer paths without people. Reuse equivalent automation without weakening acceptance; agree unavoidable human steps during planning.
 3. Walk it through. Ensure no human intervention is required during execution.
 4. Honor recorded consent. Do not re-ask within approved boundaries. Ask again only for uncovered actions or material changes to the agreed risk, target, or scope.
-5. If any todo has a worker, each worker group must be one independent compilation unit with roughly 20+ minutes of work. Move a smaller group's todos to the parent; if fewer than two groups remain, remove all assignments.
 
 Close gaps by investigating and deciding, not by adding mechanisms; the over-design rules apply. Write the outcomes into the plan (decisions, blockers, consent), not an account of the checks. Place these records in an optional chapter of the Plan, not in its opening overview.
 

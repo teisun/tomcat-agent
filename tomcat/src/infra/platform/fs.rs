@@ -148,6 +148,75 @@ pub fn open_no_follow(path: &Path) -> io::Result<File> {
     }
 }
 
+/// Open one regular search candidate by canonical absolute path. Pin directory handles
+/// while descending on Unix: a changed ancestor cannot redirect the leaf open through a link.
+#[cfg(unix)]
+pub(crate) fn open_search_file(path: &Path) -> io::Result<File> {
+    use std::{
+        ffi::CString,
+        os::{
+            fd::{AsRawFd, FromRawFd},
+            unix::ffi::OsStrExt,
+        },
+        path::Component,
+    };
+    let mut parts = path.components();
+    if parts.next() != Some(Component::RootDir) {
+        return Err(io::Error::other("expected absolute search path"));
+    }
+    let mut dir = File::open("/")?;
+    let mut parts = parts.peekable();
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            return Err(io::Error::other("invalid search path component"));
+        };
+        let name = CString::new(name.as_bytes())?;
+        let flags = libc::O_RDONLY
+            | libc::O_CLOEXEC
+            | libc::O_NOFOLLOW
+            | if parts.peek().is_some() {
+                libc::O_DIRECTORY
+            } else {
+                libc::O_NONBLOCK
+            };
+        // SAFETY: dir owns a live directory descriptor; name is a single NUL-terminated component.
+        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: openat returned a new, exclusively owned descriptor.
+        dir = unsafe { File::from_raw_fd(fd) };
+    }
+    Ok(dir)
+}
+
+#[cfg(windows)]
+pub(crate) fn open_search_file(path: &Path) -> io::Result<File> {
+    use std::{
+        ffi::OsString,
+        os::windows::{ffi::OsStringExt, io::AsRawHandle},
+    };
+    use windows_sys::Win32::Storage::FileSystem::GetFinalPathNameByHandleW;
+    let file = open_no_follow(path)?;
+    let mut name = vec![0u16; 32768];
+    // SAFETY: file owns a live handle, and name is writable up to its passed length.
+    let n = unsafe {
+        GetFinalPathNameByHandleW(
+            file.as_raw_handle(),
+            name.as_mut_ptr(),
+            name.len() as u32,
+            0,
+        )
+    } as usize;
+    if n == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if n >= name.len() || dunce::simplified(Path::new(&OsString::from_wide(&name[..n]))) != path {
+        return Err(io::Error::other("search candidate changed"));
+    }
+    Ok(file)
+}
+
 /// 两个句柄是否指向同一个文件系统对象（Unix 比 dev + ino，Windows 比卷序列号 + 文件索引）。
 pub fn same_file(left: &File, right: &File) -> io::Result<bool> {
     #[cfg(unix)]

@@ -300,7 +300,6 @@ async fn completed_plan_compaction_uses_newer_todos_even_after_reopen() {
                 id: "scratch".into(),
                 content: "OLDER TODOS WORK".into(),
                 status: file_store::TodoStatus::Pending,
-                worker: None,
                 evidence: vec![],
                 kind: Default::default(),
             });

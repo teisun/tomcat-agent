@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use super::{GrantTrigger, PathRule};
+use super::{CompiledPathRule, GrantTrigger, PathRule};
 use crate::infra::platform::path_starts_with;
 
 /// 会话级临时授权（write/edit/bash）。
@@ -95,7 +95,7 @@ impl SessionGrants {
 /// 会话级运行时 path_rules（deny / readonly）。
 #[derive(Debug, Clone, Default)]
 pub struct SessionPathRules {
-    inner: Arc<Mutex<Vec<PathRule>>>,
+    inner: Arc<Mutex<Vec<CompiledPathRule>>>,
 }
 
 impl SessionPathRules {
@@ -106,15 +106,16 @@ impl SessionPathRules {
     /// 添加一条运行时规则。调用方负责先完成磁盘写入或确认这是临时规则。
     pub fn add(&self, rule: PathRule) {
         if let Ok(mut g) = self.inner.lock() {
-            g.push(rule);
+            g.push(CompiledPathRule::new(rule));
         }
     }
 
     /// 当前所有运行时规则快照，保留添加顺序。
     pub fn snapshot(&self) -> Vec<PathRule> {
-        match self.inner.lock() {
-            Ok(g) => g.clone(),
-            Err(_) => Vec::new(),
-        }
+        self.compiled().into_iter().map(|r| r.raw).collect()
+    }
+
+    pub fn compiled(&self) -> Vec<CompiledPathRule> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }

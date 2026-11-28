@@ -61,6 +61,31 @@ fn environment_home_paths_do_not_fall_back_to_the_service_home() {
     assert!(EnvironmentSnapshot::default().expand_home("~").is_err());
 }
 
+#[test]
+fn helper_discovery_uses_only_this_connections_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = if cfg!(windows) { "rg.exe" } else { "rg" };
+    for name in ["a", "b"] {
+        let bin = dir.path().join(name);
+        std::fs::create_dir(&bin).unwrap();
+        let rg = bin.join(program);
+        std::fs::write(&rg, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&rg, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let env = EnvironmentSnapshot::from_values([("PATH".into(), name.into())].into()).unwrap();
+        assert_eq!(env.find_executable(&["rg"], dir.path()), Some(rg));
+    }
+    for env in [
+        EnvironmentSnapshot::default(),
+        EnvironmentSnapshot::from_values([("PATH".into(), String::new())].into()).unwrap(),
+    ] {
+        assert_eq!(env.find_executable(&["rg"], &dir.path().join("a")), None);
+    }
+}
+
 #[cfg(windows)]
 #[test]
 fn environment_program_resolution_uses_child_path_pathext_and_never_service_fallback() {

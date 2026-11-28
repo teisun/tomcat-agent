@@ -381,21 +381,6 @@ export class SettingsFrameDriver {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 
-  /** Select the rendered option (selectOption semantics), not an OS popup or a host intent. */
-  async selectBuildMode(testId: string, mode: 'parallel'|'sequential'): Promise<void> {
-    const selected = await this.evaluate<boolean>(`(() => {
-      const node = document.querySelector(${JSON.stringify(`[data-testid="${testId}"]`)});
-      if (!(node instanceof HTMLSelectElement) || node.disabled || !node.getBoundingClientRect().width) return false;
-      const option = [...node.options].find(o => o.value === ${JSON.stringify(mode)} && !o.disabled);
-      if (!option) return false;
-      node.focus(); node.selectedIndex = option.index;
-      node.dispatchEvent(new Event('input', { bubbles: true }));
-      node.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    })()`);
-    if (!selected) throw Error('Rendered Build mode option unavailable');
-  }
-
   async focusAndPress(testId: string, key: "Enter" | "Escape"): Promise<void> {
     const focused = await this.evaluate<boolean>(`(() => { const button = [...document.querySelectorAll('button')].find(node => node.dataset.testid === ${JSON.stringify(testId)}); if (!button || button.disabled) return false; button.focus(); return document.activeElement === button; })()`);
     if (!focused) throw new Error(`Cannot focus Settings button ${testId}`);

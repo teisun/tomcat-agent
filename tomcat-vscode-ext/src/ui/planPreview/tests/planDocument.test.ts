@@ -30,9 +30,9 @@ Body paragraph.
 `;
 
 describe("parsePlanDocument", () => {
-  it("keeps Worker assignment after nested evidence", () => {
+  it("ignores old Worker assignment without losing the todo after nested evidence", () => {
     const doc = RUNTIME_PLAN.replace("  content: First task", "  content: First task\n  evidence:\n  - 'build: ok'\n  worker: Jerry");
-    expect(parsePlanDocument(doc).todos[0]).toEqual({ content: "First task", id: "t1", status: "pending", worker: "Jerry" });
+    expect(parsePlanDocument(doc).todos[0]).toEqual({ content: "First task", id: "t1", status: "pending" });
   });
   it("parses runtime frontmatter with four todo states, planId and state", () => {
     const parsed = parsePlanDocument(RUNTIME_PLAN);

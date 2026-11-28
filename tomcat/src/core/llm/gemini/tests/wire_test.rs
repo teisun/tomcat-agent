@@ -580,6 +580,47 @@ fn old_dictionary_is_not_read_and_first_call_gets_sentinel_even_if_later_call_is
 }
 
 #[test]
+fn gemini_request_preserves_the_model_specific_effort_ceiling() {
+    let entries = crate::core::llm::catalog::builtin_seed_entries(&Default::default());
+    for (model, requested, expected) in [
+        ("gemini-4-carbon", "xhigh", "high"),
+        ("gemini-4-carbon", "max", "high"),
+        ("gemini-4-neon", "xhigh", "xhigh"),
+        ("gemini-4-neon", "max", "xhigh"),
+        ("custom-gemini", "max", "max"),
+    ] {
+        let explicit = ["max".to_owned()];
+        let levels = entries
+            .iter()
+            .find(|m| m.request_model_name() == model)
+            .map(|m| m.supported_reasoning_levels.as_slice())
+            .unwrap_or(&explicit);
+        let body = build_request_body(
+            &ChatRequest {
+                model: model.into(),
+                ..Default::default()
+            },
+            &gemini_route_a(),
+            &ThinkingConfig {
+                enabled: true,
+                level: requested.into(),
+                ..Default::default()
+            },
+            levels,
+            true,
+            &Capabilities {
+                reasoning: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"]["thinkingLevel"], expected,
+            "{model}: {requested}"
+        );
+    }
+}
+
+#[test]
 fn thinking_config_clamps_to_model_supported_tiers_and_omits_budget() {
     let route = gemini_route_a();
     let req = ChatRequest {

@@ -150,7 +150,6 @@ fn review_prompt_uses_active_external_plan_path() {
         &external_path,
         &PlanFile {
             frontmatter: PlanFileFrontmatter {
-                build_mode: Default::default(),
                 plan_id: "external_path_plan".into(),
                 goal: "goal".into(),
                 state: PlanFileState::Planning,
@@ -162,7 +161,6 @@ fn review_prompt_uses_active_external_plan_path() {
                     id: "t1".into(),
                     content: "ship".into(),
                     status: TodoStatus::Pending,
-                    worker: None,
                     evidence: Vec::new(),
                     kind: Default::default(),
                 }],

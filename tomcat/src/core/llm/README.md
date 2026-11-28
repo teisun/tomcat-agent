@@ -49,7 +49,7 @@
 
 ### 1.3 `models.toml` 与内置模型
 
-- **常用预置的运行时事实源只有一份内嵌 `builtin_models.toml`**：OpenAI（`gpt-5.6` / `openai/gpt-6-astra` / `openai/gpt-6.1-sol`）、DeepSeek（`deepseek-v4-pro` / `deepseek-v4-flash`）、MiMo（`mimo/mimo-v2.6-pro`）、GLM（`glm-5.2`）、Kimi（`kimi-k2.7-code` / `kimi-k3`）、Anthropic Messages（`claude-fable-5` / `claude-opus-5` / `claude-sonnet-5` / `anthropic/claude-opus-5-5`）。从目录撤下的型号在用户 `models.toml` 里原样可用，只是不再随升级刷新
+- **常用预置的运行时事实源只有一份内嵌 `builtin_models.toml`**：OpenAI（`gpt-5.6` / `openai/gpt-6-astra` / `openai/gpt-6.1-sol`）、DeepSeek（`deepseek-v4-pro` / `deepseek-v4-flash`）、MiMo（`mimo/mimo-v2.6-pro`）、GLM（`glm-5.2`）、Kimi（`kimi-k2.7-code` / `kimi-k3`）、Google Gemini（`google/gemini-4-carbon` 最高 `high`，`google/gemini-4-neon` 最高 `xhigh`）、Anthropic Messages（`claude-fable-5` / `claude-opus-5` / `claude-sonnet-5` / `anthropic/claude-opus-5-5`）。从目录撤下的型号在用户 `models.toml` 里原样可用，只是不再随升级刷新
 - **`tomcat init` 会把这份内嵌预置原样 seed 到 `models.toml`**：这样用户能直接看 / 改 / 删，但不会再维护第二份手写模型清单
 - **同 id 覆盖内置，新 id 直接新增**
 - **新增用户条目必须显式写 `api` 和 `provider`**；不再按模型家族猜协议/厂商/能力

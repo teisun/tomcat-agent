@@ -116,7 +116,6 @@ export interface WebviewCheckpointMarker {
 }
 
 export interface WebviewTodo {
-  worker?: string;
   content: string;
   id: string;
   status: "cancelled" | "completed" | "in_progress" | "pending";
@@ -178,7 +177,6 @@ export interface WebviewToolDiffStat {
 }
 
 export interface WebviewPlanActivity {
-  buildMode?: import("../../src/shared/planPreviewProtocol").PlanBuildMode;
   applied?: number;
   checked?: number;
   completed?: number;
@@ -235,7 +233,6 @@ export interface WebviewPlanFileRef {
 }
 
 export interface WebviewPlanFileCard extends WebviewPlanFileRef {
-  buildMode?: import("../../src/shared/planPreviewProtocol").PlanBuildMode;
   id: string;
   overview?: string;
   title?: string;
@@ -448,7 +445,6 @@ export interface WebviewStateSnapshot {
   connectionFailure?: import("../../src/ui/webview/protocol").WebviewStateSnapshot["connectionFailure"];
   mediaRoots?: WebviewMediaRoot[];
   modelAdminSupported: boolean;
-  planBuildModeSupported?: boolean;
   slashCommands?: SharedSlashCommand[];
   ready: boolean;
   sessionViews: Record<string, WebviewSessionSnapshot>;
@@ -765,7 +761,6 @@ export type WebviewIntent =
         role?:import('../../src/shared/settingsProtocol').SubagentRole;
       };
     }
-  | { messageId: string; type: "setPlanBuildMode"; data: { sessionId: string; path: string; buildMode: import("../../src/shared/planPreviewProtocol").PlanBuildMode } }
   | {
       messageId: string;
       type: "setPlanMode";

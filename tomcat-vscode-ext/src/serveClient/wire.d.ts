@@ -9,8 +9,6 @@ export type AttachmentMode = "inline" | "reference";
 
 export type BackgroundKind = "subagent" | "shell";
 
-export type BuildMode = "parallel" | "sequential";
-
 export interface CacheThumbnailInput {
   sourceSha: string;
   thumbBase64: string;
@@ -372,7 +370,6 @@ export interface ServeTodoItem {
   evidence?: string[];
   id: string;
   status: string;
-  worker?: null | string;
 }
 export type ServeToolEvent = {
   command?: null | string;
@@ -615,12 +612,6 @@ export type ServeCommand = {
   context?: ConnectorContext;
   id?: null | string;
   type: "set_web_search_routing";
-} | {
-  buildMode: BuildMode;
-  id?: null | string;
-  planId: string;
-  sessionId: string;
-  type: "set_plan_build_mode";
 } | {
   checkpointId: string;
   dryRun?: boolean | null;

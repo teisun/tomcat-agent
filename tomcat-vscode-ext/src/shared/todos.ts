@@ -16,10 +16,6 @@ export function parseTodoStatus(value: unknown): WebviewTodo["status"] | null {
   }
 }
 
-export function isParallelPlan(todos: readonly {worker?: string}[] | undefined): boolean {
-  return todos?.some(todo => Boolean(todo.worker?.trim())) ?? false;
-}
-
 export function parseTodos(value: unknown): WebviewTodo[] {
   if (!Array.isArray(value)) {
     return [];
@@ -32,6 +28,6 @@ export function parseTodos(value: unknown): WebviewTodo[] {
     if (!status) {
       return [];
     }
-    return [{ content: entry.content, id: entry.id, status, ...(typeof entry.worker === "string" && entry.worker ? { worker: entry.worker } : {}) }];
+    return [{ content: entry.content, id: entry.id, status }];
   });
 }
