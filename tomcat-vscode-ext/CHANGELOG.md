@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.27
+
+- Long conversations use less extension memory. Switching back opens the latest page; scroll up to load earlier messages. New activity no longer replaces the page you are reading while you are scrolled up. Your saved history is unchanged.
+- Fix the conversation going blank if a background task finishes just as you switch to it. If a history refresh fails, you can retry loading earlier messages without switching away and back.
+- For integrations that read tool output, use `tool_execution_end.result`: `turn_end` no longer sends a second copy in `toolResults`. Updating a turn title no longer rewrites the saved conversation.
+- Platform-specific packages bundle CLI 0.2.8. If you use the pure extension, update your external CLI to 0.2.8. Let active tasks finish before restarting the shared service to use the new executable.
+
 ## 0.2.26
 
 - Run coding Workers in separate Git worktrees, follow or resume them from the main conversation, and choose a dedicated Worker model. This release includes the changes listed under 0.2.25, which was not published.

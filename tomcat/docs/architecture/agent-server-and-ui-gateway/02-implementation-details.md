@@ -286,7 +286,7 @@ prompt{params.attachments} ─► commands.rs 解析 ─► [text part + image/f
 #### 3.3.5 资源治理（见[多 Agent 风险与边界](../multi-agent.md#9-风险与边界)）
 
 - **会话数上限**：serve 进程 `serve.max_sessions`（默认与 `MAX_CONCURRENT_AGENTS=16` 对齐；注意该上限是「会话 + 所有子 Agent」总和，子 Agent 派发会占额）。
-- **空闲回收**：对标 codex 30min idle unload——空闲会话（无活跃 run 且无订阅）可配置 `serve.session_idle_unload_ms` 后 drop `ChatContext`（释放 scope 缓存/插件 VM）。MVP 可先不做自动回收，靠 `new_session`/显式 `close_session` 管理。
+- **空闲回收**：共享服务达到槽数上限时，按最近使用时间回收符合条件、无人查看的空闲槽；显式 `close_session` 也可释放。没有按时长卸载的配置。
 - **panic 隔离**：每会话 run 已由 `AgentRegistry::spawn_subagent_internal` 的 `tokio::spawn + JoinHandle` 模式覆盖子 Agent；serve 的会话 `run_task` 同样 `tokio::spawn` + `catch_unwind` 收口（对齐 R8），单会话 panic 仅转该会话 `error`（即 `agent_end{error}`，见 §7），不波及 writer/其它会话与主循环。
 
 **说人话（§3.3 总览）**：本期落地就是「把 `multi-agent.md` 维度A 那张规划表（`ChatContextRegistry`）真正建出来，并接到 serve 的命令/事件/中止三条线上」。核心一行不改：`AgentLoop` 多实例、`EventBus` 的 `sessionId` 信封、`AgentRegistry` 的登记与级联中止全是现成的。serve 只补「按 sessionId 选槽 + 同会话串行 + 单写者公平 demux」这层壳——这恰好是 codex `ThreadManager` 在做的事，只是换成 Tomcat 的对象名。

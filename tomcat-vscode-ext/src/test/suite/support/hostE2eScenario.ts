@@ -628,6 +628,7 @@ export async function getTomcatExtensionApi(): Promise<TomcatExtensionApi> {
 
   assert.ok(extension, "expected Tomcat extension to be discoverable");
   const exports = await extension.activate();
+  void exports.__testing; // Arm event observation before waiting for the panel.
   assert.ok(extension.isActive, "expected Tomcat extension to activate");
   await new Promise((resolve) => setTimeout(resolve, 2_000));
   return exports;
@@ -2257,7 +2258,6 @@ export async function assertWebviewStreamingFlow(
     sessionId,
     summaryTitle: "Used 1 tool",
     toolCallIds: ["streaming-context-tool-1"],
-    toolResults: [{}],
     turnIndex: 1,
     type: "turn_end",
   });
@@ -4330,6 +4330,10 @@ export async function assertTranscriptSwitchBackOrder(
     }),
   );
 
+  // The old page was released on exit. Read it back in the new visit, then
+  // verify ordering while busy and after idle without leaving the reading position.
+  await api.__testing.sendWebviewDomAction({ kind: "scrollToEdge", testId: "stream-container", edge: "top" });
+  await api.__testing.sendWebviewIntent(buildWebviewIntent({ type: "loadOlderHistory", messageId: "switch-order-reload-earlier", data: { sessionId: sessionA } }));
   const busyRestoredState = await waitForWebviewState(
     api,
     (state) => {
@@ -4490,6 +4494,71 @@ export async function assertWebviewReloadReplayFlow(
     await api.__testing.focusWebview();
     await captureTranscriptVisual("reload-replay");
   }
+}
+
+export async function assertLongConversationResidency(api: TomcatExtensionApi): Promise<void> {
+  const host = api.__testing;
+  await host.focusWebview(); await host.waitForWebviewReady();
+  const long = await createFreshWebviewSession(api, "memory-long");
+  const sample = (stage: string) => {
+    const timeline = host.getWebviewState().sessionViews[long].timeline;
+    return { stage, items: timeline.length, heapUsed: process.memoryUsage().heapUsed };
+  };
+  const marks = [sample("start")];
+  const text = "Long conversation memory fixture";
+  await host.sendWebviewIntent(buildWebviewIntent({ type: "prompt", messageId: "long-prompt", data: { sessionId: long, text } }));
+  await waitForEvent(api, { sessionId: long, type: "agent_idle" });
+  const switchTo = (sessionId: string) => host.sendWebviewIntent(buildWebviewIntent({ type: "switchSession", messageId: `visit-${sessionId}`, data: { sessionId } }));
+  await switchTo(long);
+  const longView = () => host.getWebviewState().sessionViews[long];
+  for (let i = 0; i < 10; i++) {
+    const before = longView().timeline.length;
+    await host.sendWebviewDomAction({ kind: "scrollToEdge", edge: "top", testId: "stream-container" });
+    await host.sendWebviewIntent(buildWebviewIntent({ type: "loadOlderHistory", messageId: `history-${i}`, data: { sessionId: long } }));
+    await waitFor(() => longView().timeline.length >= before + 80);
+    marks.push(sample(`page-${i + 1}`));
+  }
+  await host.sendWebviewDomAction({ kind: "scrollToEdge", edge: "bottom", testId: "stream-container" });
+  await host.sendWebviewDomAction({ kind: "setInputValue", testId: "composer-input", value: "Draft survives page release" });
+  await waitForWebviewState(api, s => s.sessionViews[long].composerDraft?.text === "Draft survives page release" ? true : undefined);
+  for (let i = 0; i < 10; i++) {
+    await createFreshWebviewSession(api, `other-${i}`);
+    assert.equal(longView().timeline.length, 0, "inactive idle history should be released");
+    marks.push(sample(`other-${i + 1}`));
+  }
+  const chat = await SettingsFrameDriver.connectFromEnvironment(".tc-shell");
+  try {
+    await chat.click("session-select");
+    const title = host.getWebviewState().sessions.find(s => s.sessionId === long)?.title ?? long;
+    const index = await chat.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(e => e.getAttribute('title') === ${JSON.stringify(title)})`);
+    assert.ok(index >= 0);
+    const start = performance.now();
+    await chat.click("session-option", index);
+    await chat.waitForSnapshot(s => s.text.includes("History row 959"), "latest page reached the renderer");
+    const clickToLatestMs = performance.now() - start;
+    marks.push(sample("returned"));
+    assert.ok(longView().timeline.length <= 80);
+    const childId = `${long}-child-worker-fixture`;
+    await host.injectServeEvent({ type: "background.updated", sessionId: long, row: { kind: "subagent", type: "worker", id: childId, description: "Inspect history", state: "running", activity: "Reading", startedAt: 42, revision: 1 } });
+    await chat.click("dock-subagent-toggle"); await chat.click("dock-child-title");
+    await chat.waitForSnapshot(s => s.text.includes("Worker fixture reply"), "read-only Worker history");
+    assert.equal(await chat.evaluate(`!!document.querySelector('[data-testid="readonly-child-view"] [contenteditable=true]')`), false);
+    await chat.click("child-back");
+    await waitFor(() => !host.getWebviewState().sessionViews[childId]);
+    await host.executeCommand("workbench.action.closeAuxiliaryBar"); await host.focusWebview();
+    await waitForWebviewDomSnapshot(api, d => d.activeSessionId === long && d.composerText === "Draft survives page release" ? true : undefined);
+    assert.deepEqual(host.getObservedWebviewErrors(), []);
+    const dir = requireEnv("TOMCAT_VSIX_VISUAL_ARTIFACTS_DIR");
+    await fs.writeFile(path.join(dir,"memory-journey.json"), JSON.stringify({ marks, clickToLatestMs }, null, 2));
+    if (process.env.TOMCAT_E2E_SCREENSHOT === "1") {
+      await host.executeCommand("workbench.action.maximizeAuxiliaryBar");
+      for (const [width,height,label] of [[1440,900,"desktop"],[390,844,"narrow"]] as const) {
+        await chat.setViewport(width,height);
+        await chat.waitForSnapshot(s => width === 390 ? s.viewport.width >= 300 && s.viewport.width <= width : s.viewport.width >= 1000, "visible chat viewport");
+        await chat.capture(path.join(dir,`memory-return-${label}.png`));
+      }
+    }
+  } finally { await chat.setViewport(1440,900); chat.close(); }
 }
 
 export async function assertWebviewGiantGroupLazyLoadFlow(

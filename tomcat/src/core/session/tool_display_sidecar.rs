@@ -288,16 +288,41 @@ fn read_tool_displays_for_calls_with_observer(
         return Ok(HashMap::new());
     }
     let path = tool_display_sidecar_path(transcript_path);
-    let mut file = match std::fs::File::open(&path) {
+    let mut found = HashMap::with_capacity(wanted.len());
+    visit_sidecar_reverse(&path, |line| {
+        match serde_json::from_slice::<ToolDisplaySidecarEntry>(line) {
+            Ok(entry) => {
+                if sidecar_entry_is_older_than_page(&entry, oldest_page_message_at, &path) {
+                    return false;
+                }
+                on_scanned(&entry);
+                if wanted.contains(&entry.tool_call_id) {
+                    found.entry(entry.tool_call_id).or_insert(entry.display);
+                }
+            }
+            Err(error) => {
+                warn!(sidecar = %path.display(), %error, "skipping malformed tool-display sidecar row")
+            }
+        }
+        found.len() < wanted.len()
+    })?;
+    Ok(found)
+}
+
+/// Stream lines newest first; `false` stops after the current row.
+pub(super) fn visit_sidecar_reverse(
+    path: &Path,
+    mut visit: impl FnMut(&[u8]) -> bool,
+) -> Result<(), AppError> {
+    let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashMap::new()),
-        Err(error) => return Err(AppError::Io(error)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
     };
     let mut pos = file.metadata().map_err(AppError::Io)?.len();
     let mut carry = Vec::new();
-    let mut found = HashMap::with_capacity(wanted.len());
 
-    while pos > 0 && found.len() < wanted.len() {
+    while pos > 0 {
         let read_len = REVERSE_CHUNK_BYTES.min(pos as usize);
         pos -= read_len as u64;
         file.seek(SeekFrom::Start(pos)).map_err(AppError::Io)?;
@@ -318,48 +343,18 @@ fn read_tool_displays_for_calls_with_observer(
             if line.is_empty() {
                 continue;
             }
-            match serde_json::from_slice::<ToolDisplaySidecarEntry>(line) {
-                Ok(entry) => {
-                    if sidecar_entry_is_older_than_page(&entry, oldest_page_message_at, &path) {
-                        return Ok(found);
-                    }
-                    on_scanned(&entry);
-                    if wanted.contains(&entry.tool_call_id) {
-                        found.entry(entry.tool_call_id).or_insert(entry.display);
-                        if found.len() == wanted.len() {
-                            break;
-                        }
-                    }
-                }
-                Err(error) => warn!(
-                    sidecar = %path.display(),
-                    error = %error,
-                    "skipping malformed tool-display sidecar row"
-                ),
+            if !visit(line) {
+                return Ok(());
             }
         }
         carry = chunk[..end].to_vec();
     }
     // The first JSONL row has no preceding newline. It remains in `carry` after the
     // reverse scan, including when the sidecar contains exactly one record.
-    if !carry.is_empty() && found.len() < wanted.len() {
-        match serde_json::from_slice::<ToolDisplaySidecarEntry>(&carry) {
-            Ok(entry) => {
-                if !sidecar_entry_is_older_than_page(&entry, oldest_page_message_at, &path) {
-                    on_scanned(&entry);
-                    if wanted.contains(&entry.tool_call_id) {
-                        found.entry(entry.tool_call_id).or_insert(entry.display);
-                    }
-                }
-            }
-            Err(error) => warn!(
-                sidecar = %path.display(),
-                error = %error,
-                "skipping malformed tool-display sidecar row"
-            ),
-        }
+    if !carry.is_empty() {
+        visit(&carry);
     }
-    Ok(found)
+    Ok(())
 }
 
 fn sidecar_entry_is_older_than_page(

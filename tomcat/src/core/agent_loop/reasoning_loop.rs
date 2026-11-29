@@ -271,7 +271,6 @@ pub(super) async fn run_reasoning_loop(
         agent.emit_event(AgentEvent::TurnEnd {
             turn_index,
             message: Message(serde_json::json!({})),
-            tool_results: dispatch.tool_results,
             assistant_message_id: dispatch.assistant_message_id,
             tool_call_ids,
             summary_title,

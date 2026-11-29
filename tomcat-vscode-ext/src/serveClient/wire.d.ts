@@ -1007,7 +1007,6 @@ export type WireEvent = ({
   message: Message;
   summaryTitle?: null | string;
   toolCallIds?: string[];
-  toolResults: Message[];
   turnIndex: number;
   type: "turn_end";
 } | {

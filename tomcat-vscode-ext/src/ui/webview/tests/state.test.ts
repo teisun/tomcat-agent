@@ -30,6 +30,17 @@ it('merges reviewer start, summary and task snapshots by child ID and revision r
   expect(session.timeline.filter(i=>i.type==='message' && i.reviewerChildId===id)).toMatchObject([{text:expect.stringContaining('looks good')}]);
 });
 
+it("rehydrates child report receipts without rendering private model input", () => {
+  const store = new WebviewStateStore(); store.setActiveSession("s1");
+  const signal = (id: string) => ({ type: "message", id, message: { role: "user", kind: "signal", name: "subagent_report_batch", content: "internal report body" } });
+  store.applyEvent({ type: "subagent_reports_received", sessionId: "s1", count: 2 });
+  store.resetHistory("s1", { sessionId: "s1", messages: [signal("second")] });
+  store.prependHistory("s1", { sessionId: "s1", messages: [signal("first")] });
+  const timeline = store.snapshot().sessionViews.s1.timeline;
+  expect(timeline).toMatchObject([{ type: "message", id: "first", kind: "notice", text: "Subagent reports received: 2" }]);
+  expect(JSON.stringify(timeline)).not.toContain("internal report body");
+});
+
 describe("paginated error recovery", () => {
   const errorCard = (store: WebviewStateStore, id = "long-error") =>
     store.snapshot().sessionViews.s1.timeline.find(item => item.id === id);
@@ -432,7 +443,7 @@ describe("WebviewStateStore wire routing", () => {
     store.applyEvent({ type: "auto_retry_start", sessionId: "s1", attempt: 3, maxAttempts: 10, delayMs: 0, errorMessage: "overloaded" });
     store.applyEvent({ type: "foreground_compaction_start", sessionId: "s1" });
     expect(store.snapshotSession("s1")?.compacting).toBe(true);
-    store.applyEvent({ type, sessionId: "s1", messages: [], message: {}, turnIndex: 1, toolCallIds: [], toolResults: [] } as never);
+    store.applyEvent({ type, sessionId: "s1", messages: [], message: {}, turnIndex: 1, toolCallIds: [] } as never);
     expect(store.snapshotSession("s1")?.requestRetry).toBeUndefined();
     expect(store.snapshotSession("s1")?.compacting).toBeUndefined();
   });
@@ -753,7 +764,6 @@ describe("WebviewStateStore wire routing", () => {
       message: {},
       sessionId: "s1",
       toolCallIds: [],
-      toolResults: [],
       turnIndex: 1,
       type: "turn_end",
     } as never);
@@ -819,7 +829,6 @@ describe("WebviewStateStore wire routing", () => {
       sessionId: "s1",
       summaryTitle: "Reviewed 2 files",
       toolCallIds: ["tc-1"],
-      toolResults: [{}],
       turnIndex: 0,
       message: {},
       type: "turn_end",
@@ -4747,7 +4756,6 @@ describe("checkpoint history replay", () => {
       message: {},
       sessionId: "s1",
       toolCallIds: [],
-      toolResults: [],
       turnIndex: 2,
       type: "turn_end",
     });

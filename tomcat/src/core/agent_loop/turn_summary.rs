@@ -39,7 +39,7 @@ pub(super) fn resolve_turn_summary_title(tool_calls: &[ToolCallInfo]) -> Option<
 /// - 不阻塞 `TurnEnd`
 /// - 仅对有 tool 的回合发起
 /// - 失败/超时/与规则占位相同都静默跳过
-/// - 成功时同时回写 transcript message `summary_title`，并发事件通知前端热更新
+/// - 成功时追加标题展示记录，并发事件通知前端热更新；不改写模型历史
 pub(super) fn maybe_spawn_turn_summary_update(
     agent: &AgentLoop,
     assistant_message_id: Option<&str>,
@@ -90,16 +90,12 @@ pub(super) fn maybe_spawn_turn_summary_update(
         if let (Some(session_manager), Some(message_id)) =
             (session_manager.as_ref(), assistant_message_id.as_deref())
         {
-            if let Err(error) = session_manager.rewrite_message_summary_title_in_session(
-                &session_id,
-                message_id,
-                &title,
-            ) {
+            if let Err(error) = session_manager.append_turn_title(&session_id, message_id, &title) {
                 warn!(
                     error = %error,
                     session_id = %session_id,
                     message_id = %message_id,
-                    "rewrite turn summary title failed"
+                    "append turn summary title failed"
                 );
             }
         }

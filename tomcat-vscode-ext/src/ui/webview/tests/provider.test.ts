@@ -1531,7 +1531,6 @@ describe("mutation diff stat injection", () => {
       message: {},
       sessionId: "s1",
       toolCallIds: ["tool-edit-err"],
-      toolResults: [{}],
       turnIndex: 0,
       type: "turn_end",
     });
@@ -2398,7 +2397,6 @@ describe("checkpoint intent handling", () => {
       message: {},
       sessionId: "s1",
       toolCallIds: [],
-      toolResults: [],
       turnIndex: 1,
       type: "turn_end",
     });

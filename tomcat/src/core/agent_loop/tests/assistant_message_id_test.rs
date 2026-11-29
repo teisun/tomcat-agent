@@ -47,6 +47,7 @@ fn capture_assistant_ids(event_bus: &Arc<DefaultEventBus>) -> AssistantIdCapture
     event_bus.on(
         wire::WIRE_TURN_END,
         Box::new(move |ctx: EventContext| {
+            assert!(ctx.payload.get("toolResults").is_none());
             if let Some(id) = ctx
                 .payload
                 .get("assistantMessageId")

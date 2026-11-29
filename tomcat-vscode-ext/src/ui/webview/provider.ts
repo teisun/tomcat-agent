@@ -569,6 +569,9 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
   private readonly contextSearch = new ContextSearchService();
   private readonly domSnapshots = new PendingMessageTracker<DomSnapshot>();
   private readonly historyFetchGen = new Map<string, number>();
+  private readonly openingSessions = new Map<string, number>();
+  private followingSession: string | null = null;
+  private idleRefresh: object | null = null;
   /**
    * Unsent composer state, owned by this extension.
    *
@@ -1027,7 +1030,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     // bootstrap then fails or requires a workspace, that delayed `ready` notification must
     // not erase the result. A reconnecting/failed notification still clears it, and a
     // successful retry restores ready through `bootstrapWithConnectionState`.
-    const panelStatus = this.stateStore.snapshot().connectionStatus;
+    const panelStatus = this.stateStore.view().connectionStatus;
     if (status === "ready" && (panelStatus === "degraded" || panelStatus === "workspace_required")) {
       return;
     }
@@ -1625,7 +1628,8 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       submittedRevision = this.draftStore.currentRevision(sessionId);
     }
 
-    this.stateStore.setActiveSession(sessionId);
+    this.setActiveSession(sessionId);
+    this.idleRefresh = null;
     if (options?.retrying) {
       this.stateStore.markLocalUserMessagePending(sessionId, userMessageId);
     } else {
@@ -2161,6 +2165,12 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       case "resyncSessionView":
         await this.postSessionView(intent.data.sessionId);
         return;
+      case "transcriptTail":
+        if (intent.data.sessionId === this.peekState().activeSessionId) {
+          this.followingSession = intent.data.following ? intent.data.sessionId : null;
+          if (!intent.data.following) this.idleRefresh = null;
+        }
+        return;
       case "loadOlderHistory":
         await this.loadOlderHistory(intent.data.sessionId);
         return;
@@ -2180,16 +2190,19 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         this.closedFileSessions.add(intent.data.sessionId);
         const closed = await this.sessionPool.release(intent.data.sessionId);
         if (closed) {
+          this.releaseHistory(intent.data.sessionId);
           this.messageQueue.release(intent.data.sessionId);
           await this.refreshSessions();
           const fallback = this.sessionPool.pickDefaultSession(this.currentStateToSessionList());
           if (fallback) {
-            await this.refreshSessionState(fallback, { trustBusy: true });
-            await this.refreshSessionHistory(fallback);
-            await this.refreshCheckpoints(fallback);
-            this.stateStore.setActiveSession(fallback);
+            await this.whileOpeningSession(fallback, async () => {
+              await this.refreshSessionState(fallback, { trustBusy: true });
+              await this.refreshSessionHistory(fallback);
+              await this.refreshCheckpoints(fallback);
+              this.setActiveSession(fallback);
+            });
           } else {
-            this.stateStore.setActiveSession(null);
+            this.setActiveSession(null);
           }
           await this.postState();
         }
@@ -3040,7 +3053,10 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       if (this.childView?.child === event.sessionId) await this.broadcastMutation(this.stateStore.applyEvent(event));
       return; // A child never owns a session slot, error recovery, draft or approvals.
     }
-    if (event.type === "agent_start" && event.sessionId) this.errorRecovery.cancel(event.sessionId);
+    if (event.type === "agent_start" && event.sessionId) {
+      if (event.sessionId === this.followingSession) this.idleRefresh = null;
+      this.errorRecovery.cancel(event.sessionId);
+    }
     if (event.sessionId && this.draftCoordinator.isRetired(event.sessionId)) return;
     if (event.type === "tool_execution_end" && event.sessionId && ["write", "edit", "hashline_edit"].includes(event.toolName)) {
       void this.refreshSessionFiles(event.sessionId);
@@ -3089,6 +3105,14 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         if (event.outcome !== "failed") this.errorRecovery.discardPending(event.sessionId);
         await this.refreshSessionHistory(event.sessionId);
         requiresSessionView = true;
+      } else if (event.type === "agent_idle") {
+        if (event.sessionId === this.peekState().activeSessionId) {
+          // Keep incoming agent events moving while the optional disk read is in flight.
+          void this.refreshIdleTail(event.sessionId).catch(error => console.warn("Tomcat idle history refresh failed", error));
+        } else if (!this.openingSessions.has(event.sessionId)) {
+          this.releaseHistory(event.sessionId);
+          requiresSessionView = true;
+        }
       }
     }
     await this.postEvent(event);
@@ -3203,13 +3227,13 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     if (target && this.sessionBlocked(target)) return null;
     if (!target) {
       const created = await this.sessionPool.createSession(this.deps.getDefaultCwd());
-      this.stateStore.setActiveSession(created);
+      this.setActiveSession(created);
       this.stateStore.applySessionOpen(await this.sessionPool.switchTo(created));
       await this.refreshSessions();
       return created;
     }
 
-    this.stateStore.setActiveSession(target);
+    this.setActiveSession(target);
     this.stateStore.applySessionOpen(await this.sessionPool.switchTo(target));
     return this.sessionBlocked(target) ? null : target;
   }
@@ -3740,7 +3764,51 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     this.stateStore.applySessionState(state, { trustBusy: options.trustBusy ?? true });
   }
 
+  // An opening view already owns its incoming history, even before it becomes active.
+  private async whileOpeningSession<T>(sessionId: string, run: () => Promise<T>): Promise<T> {
+    this.openingSessions.set(sessionId, (this.openingSessions.get(sessionId) ?? 0) + 1);
+    try {
+      return await run();
+    } finally {
+      const remaining = this.openingSessions.get(sessionId)! - 1;
+      if (remaining === 0) this.openingSessions.delete(sessionId);
+      else this.openingSessions.set(sessionId, remaining);
+    }
+  }
+
+  private releaseHistory(sessionId: string): void {
+    if (this.followingSession === sessionId) {
+      this.followingSession = null;
+      this.idleRefresh = null;
+    }
+    this.bumpHistoryFetchGen(sessionId);
+    this.stateStore.resetHistory(sessionId, null);
+  }
+
+  private setActiveSession(sessionId: string | null): void {
+    const previous = this.peekState().activeSessionId;
+    if (previous && previous !== sessionId) this.releaseHistory(previous);
+    this.stateStore.setActiveSession(sessionId);
+  }
+
+  private async refreshIdleTail(sessionId: string): Promise<void> {
+    if (this.followingSession !== sessionId || this.peekState().sessionViews[sessionId]?.historyLoading || !this.deps.sessionRouter.getMessages) return;
+    const request = this.idleRefresh = {};
+    const gen = this.currentHistoryFetchGen(sessionId);
+    const page = await this.deps.sessionRouter.getMessages(sessionId, {
+      attachmentMode: HISTORY_ATTACHMENT_MODE, limit: HISTORY_PAGE_ENTRIES,
+    });
+    if (!page || page.sessionId !== sessionId || this.disposed || this.idleRefresh !== request
+        || this.currentHistoryFetchGen(sessionId) !== gen || this.peekState().activeSessionId !== sessionId
+        || this.followingSession !== sessionId || this.peekState().sessionViews[sessionId]?.busy) return;
+    this.stateStore.resetHistory(sessionId, page);
+    await this.postSessionView(sessionId);
+  }
+
   private bumpHistoryFetchGen(sessionId: string): number {
+    if (this.peekState().sessionViews[sessionId]?.historyLoading) {
+      this.stateStore.setHistoryLoading(sessionId, false);
+    }
     const next = (this.historyFetchGen.get(sessionId) ?? 0) + 1;
     this.historyFetchGen.set(sessionId, next);
     return next;
@@ -3757,7 +3825,9 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     if (typeof this.deps.sessionRouter.getMessages !== "function") {
       return;
     }
+    const clearedLoading = this.peekState().sessionViews[sessionId]?.historyLoading === true;
     const fetchGen = this.bumpHistoryFetchGen(sessionId);
+    if (clearedLoading) await this.postSessionView(sessionId);
     let history;
     try {
       history = await this.deps.sessionRouter.getMessages(sessionId, {
@@ -3856,26 +3926,23 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       return;
     }
     const fetchGen = this.currentHistoryFetchGen(sessionId);
+    this.idleRefresh = null;
     this.stateStore.setHistoryLoading(sessionId, true);
-    await this.postState();
+    await this.postSessionView(sessionId);
     const history = await this.deps.sessionRouter.getMessages(sessionId, {
       attachmentMode: HISTORY_ATTACHMENT_MODE,
       cursor,
       limit: HISTORY_PAGE_ENTRIES,
     }).catch(() => null);
     if (this.draftCoordinator.isRetired(sessionId)) return;
-    if (this.currentHistoryFetchGen(sessionId) !== fetchGen) {
-      this.stateStore.setHistoryLoading(sessionId, false);
-      await this.postState();
-      return;
-    }
+    if (this.currentHistoryFetchGen(sessionId) !== fetchGen) return;
     if (!history || history.sessionId !== sessionId) {
       this.stateStore.setHistoryLoading(sessionId, false);
-      await this.postState();
+      await this.postSessionView(sessionId);
       return;
     }
     this.stateStore.prependHistory(sessionId, history);
-    await this.postState();
+    await this.postSessionView(sessionId);
   }
 
   /**
@@ -4534,11 +4601,13 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         console.warn(`Tomcat committed draft fork but could not refresh ${label}`, error);
       }
     };
-    await refresh("session state", () => this.refreshSessionState(sessionId, { trustBusy: true }));
-    await refresh("session history", () => this.refreshSessionHistory(sessionId));
-    await refresh("checkpoints", () => this.refreshCheckpoints(sessionId));
-    await refresh("session list", () => this.refreshSessions({ post: false }));
-    this.stateStore.setActiveSession(sessionId);
+    await this.whileOpeningSession(sessionId, async () => {
+      await refresh("session state", () => this.refreshSessionState(sessionId, { trustBusy: true }));
+      await refresh("session history", () => this.refreshSessionHistory(sessionId));
+      await refresh("checkpoints", () => this.refreshCheckpoints(sessionId));
+      await refresh("session list", () => this.refreshSessions({ post: false }));
+      this.setActiveSession(sessionId);
+    });
     await this.hydrateDraft(sessionId);
     await this.refreshInstructionCatalog(sessionId);
     await this.postState().catch(() => undefined);
@@ -4549,17 +4618,18 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     options: { strict?: boolean } = {},
   ): Promise<void> {
     if (this.sessionBlocked(sessionId)) return;
-    await this.ensureInitialized();
-    this.stateStore.applySessionOpen(await this.sessionPool.switchTo(sessionId));
-    await this.refreshSessionState(sessionId, {
-      strict: options.strict,
-      trustBusy: true,
+    const opened = await this.whileOpeningSession(sessionId, async () => {
+      await this.ensureInitialized();
+      this.stateStore.applySessionOpen(await this.sessionPool.switchTo(sessionId));
+      await this.refreshSessionState(sessionId, { strict: options.strict, trustBusy: true });
+      await this.refreshSessionHistory(sessionId, { strict: options.strict });
+      await this.refreshCheckpoints(sessionId, { strict: options.strict });
+      await this.refreshSessions({ post: false });
+      if (this.sessionBlocked(sessionId)) return false;
+      this.setActiveSession(sessionId);
+      return true;
     });
-    await this.refreshSessionHistory(sessionId, { strict: options.strict });
-    await this.refreshCheckpoints(sessionId, { strict: options.strict });
-    await this.refreshSessions({ post: false });
-    if (this.sessionBlocked(sessionId)) return;
-    this.stateStore.setActiveSession(sessionId);
+    if (!opened) return;
 
     // Hydrate composer draft from Rust backend (pending images/text/segments)
     await this.hydrateDraft(sessionId);
@@ -4574,17 +4644,6 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     const previous = this.peekState().activeSessionId;
     if (previous && this.messageQueue.view(previous).editingId) this.messageQueue.pause(previous);
     this.closedFileSessions.delete(sessionId);
-    await this.ensureInitialized();
-    this.stateStore.applySessionOpen(await this.sessionPool.switchTo(sessionId));
-    await this.refreshSessionState(sessionId, { trustBusy: true });
-    await this.refreshSessionHistory(sessionId);
-    await this.refreshCheckpoints(sessionId);
-    await this.refreshSessions({ post: false });
-    if (this.sessionBlocked(sessionId)) return;
-    this.stateStore.setActiveSession(sessionId);
-    // Hydrate draft for this session
-    await this.hydrateDraft(sessionId);
-    await this.refreshInstructionCatalog(sessionId);
-    await this.postState();
+    await this.selectSession(sessionId);
   }
 }

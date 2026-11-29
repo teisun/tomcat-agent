@@ -40,6 +40,7 @@ import {
   assertAutomaticErrorRecoveryCountdown,
   assertRequestRetryAndPaginatedResume,
   assertWebviewGiantGroupLazyLoadFlow,
+  assertLongConversationResidency,
   assertWebviewInterruptFlow,
   assertWebviewMultiSessionFlow,
   assertWebviewPlanToolUxFlow,
@@ -291,6 +292,11 @@ suite("Tomcat host E2E", () => {
   test("keeps transcript thinking and tool order stable after switching away and back", async () => {
     const api = await getTomcatExtensionApi();
     await assertTranscriptSwitchBackOrder(api);
+  });
+
+  test("releases ten history pages across ten session switches", async function () {
+    this.timeout(120_000);
+    await assertLongConversationResidency(await getTomcatExtensionApi());
   });
 
   test("lazy loads a giant historical tool group without rendering half a group", async () => {

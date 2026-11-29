@@ -217,15 +217,16 @@ fn late_title_rewrite_cannot_recreate_deleted_transcript() {
     let before = std::fs::read(&path).unwrap();
     let deletion = manager.begin_delete_session(&entry.session_id).unwrap();
     let error = manager
-        .rewrite_message_summary_title_in_session(&entry.session_id, "answer-1", "after")
+        .append_turn_title(&entry.session_id, "answer-1", "after")
         .unwrap_err();
     assert!(matches!(error, crate::AppError::Config(ref code) if code == "session_in_use"));
     assert_eq!(std::fs::read(&path).unwrap(), before);
     assert!(deletion.commit(None).unwrap().warnings.is_empty());
     assert!(manager
-        .rewrite_message_summary_title_in_session(&entry.session_id, "answer-1", "late",)
+        .append_turn_title(&entry.session_id, "answer-1", "late")
         .is_err());
     assert!(!path.exists());
+    assert!(!crate::core::session::turn_title_sidecar::path(&path).exists());
     assert!(!resume_index::resume_index_path(&path).exists());
 }
 
@@ -239,34 +240,34 @@ fn title_rewrite_after_release_preserves_existing_session_behavior() {
         serde_json::json!({"role": "assistant", "content": "answer", "summary_title": "before"}),
         "answer-1",
     ).unwrap();
-    assert_eq!(
-        manager
-            .rewrite_message_summary_title_in_session(&entry.session_id, "answer-1", "while-open",)
-            .unwrap(),
-        1
-    );
-    manager.release_session_usage();
-    assert_eq!(
-        manager
-            .rewrite_message_summary_title_in_session(&entry.session_id, "answer-1", "after-close",)
-            .unwrap(),
-        1
-    );
     let path = manager.transcript_path(&entry.session_id);
-    let raw = std::fs::read_to_string(&path).unwrap();
-    let message: serde_json::Value = raw
-        .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-        .find(|value| value["id"] == "answer-1")
+    let index = resume_index::resume_index_path(&path);
+    let before = (
+        std::fs::read(&path).unwrap(),
+        std::fs::read(&index).unwrap(),
+    );
+    manager
+        .append_turn_title(&entry.session_id, "answer-1", "while-open")
         .unwrap();
-    assert_eq!(message["message"]["summary_title"], "after-close");
-    assert!(resume_index::resume_index_path(&path).exists());
+    manager.release_session_usage();
+    manager
+        .append_turn_title(&entry.session_id, "answer-1", "after-close")
+        .unwrap();
+    assert_eq!(
+        (std::fs::read(&path).unwrap(), std::fs::read(index).unwrap()),
+        before
+    );
+    let mut page = manager.get_entries(8).unwrap();
+    crate::core::session::turn_title_sidecar::apply_page(&path, &mut page, None).unwrap();
+    assert!(page.iter().any(|row| matches!(row, transcript::TranscriptEntry::Message(m) if m.message["summary_title"] == "after-close")));
 }
 
 #[test]
 fn late_transcript_and_sidecar_writes_do_not_create_an_absent_owner() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("gone.jsonl");
+    assert!(crate::core::session::turn_title_sidecar::append(&path, "gone", "late").is_err());
+    assert!(!crate::core::session::turn_title_sidecar::path(&path).exists());
     assert!(transcript::append_line(&path, "{}").is_err());
     assert!(tool_display_sidecar::append_tool_display(
         &path,

@@ -298,7 +298,10 @@ pending id = E ─┼─ tool-call ──────► tool_dispatcher.rs    �
 | `assistantMessageId` | string | 条件必填 | `null` | 只要本轮形成 assistant transcript entry（text-only / tool-call / partial）就必须带 | 与最终 assistant `entry.id` 完全相等 | 这回合最后那条 assistant 叫啥。 |
 | `toolCallIds` | string[] | 否 | `[]` | `turn_end` | 仅承载本轮工具调用身份；**不是** transcript `entry.id` | 这回合调了哪些工具。 |
 | `summaryTitle` | string | 否 | `null` | `turn_end` | thinking/turn summary 标题；前端按 `assistantMessageId` 归组 | 给这轮思考块的标题。 |
-| `toolResults` | array | 是 | `[]` | `turn_end` | 既有字段，不变 | 这回合的工具结果摘要。 |
+
+工具正文由 `tool_execution_end.result` 发送，`turn_end` 不再复制正文。异步标题是展示数据：按 `assistantMessageId` 追加至 `<session>.turn_titles.jsonl`，主、子视图读页时取同一消息最后追加的标题；找不到则沿用主文件标题。与工具展示共用本页最早消息时间：倒读到写入时间早于该边界时停止；若没有有效页时间，则不用时间早停。时钟回拨可能使这一页显示主文件标题。删除会话同时删除标题文件。模型和恢复索引不读取此文件。
+
+主会话时间线仅是当前视图：贴底且本轮结束后重取最新一页；阅读旧页时不替换。切换会话后释放旧页，保留未完成的工具、审批和本地未确认消息。切回默认读最新页，之前的页可按游标再取；这不是删除磁盘历史。
 
 ### 4.3 UI 侧派生规则
 
@@ -361,8 +364,7 @@ pending id = E ─┼─ tool-call ──────► tool_dispatcher.rs    �
   "turnIndex": 7,
   "assistantMessageId": "1782635000123456_42",
   "toolCallIds": ["call_abc123"],
-  "summaryTitle": "Used 1 tool",
-  "toolResults": []
+  "summaryTitle": "Used 1 tool"
 }
 
 // 4) get_messages 返回的 assistant 历史条目 id 与上面完全一致

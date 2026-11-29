@@ -12,6 +12,7 @@ pub mod scope;
 pub(crate) mod store;
 pub(crate) mod subagent_transcript;
 pub(crate) mod tool_display_sidecar;
+pub(crate) mod turn_title_sidecar;
 pub(crate) mod usage_guard;
 pub(crate) mod user_message_sidecar;
 
@@ -44,10 +45,9 @@ pub use transcript::{
     append_entry, append_line, insert_entry_after_message_id,
     mark_message_entries_after_anchor_superseded,
     mark_tool_result_entries_by_tool_call_id_superseded, mark_trailing_user_messages_superseded,
-    read_entries_tail, read_header, rewrite_message_summary_titles_by_id,
-    rewrite_message_text_entries_by_id, write_header, BranchSummaryEntry, BranchSummaryTextEntry,
-    ErrorEntry, MessageEntry, MessageSummaryTitleRewrite, MessageTextRewrite, SessionHeader,
-    SessionOrigin, ThinkingTraceEntry, ToolResultsCompactedEntry, TranscriptEntry,
+    read_entries_tail, read_header, rewrite_message_text_entries_by_id, write_header,
+    BranchSummaryEntry, BranchSummaryTextEntry, ErrorEntry, MessageEntry, MessageTextRewrite,
+    SessionHeader, SessionOrigin, ThinkingTraceEntry, ToolResultsCompactedEntry, TranscriptEntry,
 };
 
 #[cfg(test)]

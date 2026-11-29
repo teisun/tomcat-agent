@@ -985,6 +985,31 @@ fn shared_runtime(max_sessions: usize) -> (Arc<runtime::ServeRuntime>, tempfile:
     (runtime, temp)
 }
 
+#[tokio::test]
+#[ignore = "manual isolated memory measurement"]
+async fn measure_idle_slots() {
+    let _key = install_test_api_key();
+    let (runtime, dir) = shared_runtime(16);
+    let (state, _) = connect(&runtime);
+    let slots: usize = std::env::var("TOMCAT_BENCH_SLOTS")
+        .unwrap()
+        .parse()
+        .unwrap();
+    for i in 0..slots {
+        new_shared(&state, dir.path(), &format!("new-{i}")).await;
+    }
+    assert_eq!(runtime.registry.len(), slots);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let rss = std::process::Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    println!(
+        "idle_slots={slots} process_rss_kib={}",
+        String::from_utf8_lossy(&rss.stdout).trim()
+    );
+}
+
 fn connect(runtime: &Arc<runtime::ServeRuntime>) -> (Arc<ServeState>, SharedWriterBuffer) {
     let (writer, buffer) = spawn_buffered_writer(&runtime.cfg.serve);
     let state = ServeState::connect_with_source(

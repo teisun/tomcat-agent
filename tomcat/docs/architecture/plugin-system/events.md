@@ -20,7 +20,7 @@ pub enum AgentEvent {
     AgentStart,
     AgentEnd { messages: Vec<Message>, error: Option<String> },
     TurnStart { #[serde(rename = "turnIndex")] turn_index: usize, timestamp: i64 },
-    TurnEnd { #[serde(rename = "turnIndex")] turn_index: usize, message: Message, #[serde(rename = "toolResults")] tool_results: Vec<Message> },
+    TurnEnd { #[serde(rename = "turnIndex")] turn_index: usize, message: Message, #[serde(rename = "toolCallIds")] tool_call_ids: Vec<String> },
     MessageStart { message: Message },
     MessageUpdate { message: Message, #[serde(rename = "assistantMessageEvent")] assistant_message_event: AssistantMessageEvent },
     MessageEnd { message: Message },

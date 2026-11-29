@@ -36,6 +36,24 @@ fn agent(config: AgentLoopConfig) -> AgentLoop {
 }
 
 #[test]
+#[ignore = "manual request / preheat snapshot measurement"]
+fn measure_context_copies() {
+    let count: usize = std::env::var("TOMCAT_BENCH_COPIES")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let agent = agent(AgentLoopConfig::default());
+    let source: Vec<_> = (0..256)
+        .map(|_| ChatMessage::user("x".repeat(64 * 1024)))
+        .collect();
+    let request = (count >= 1).then(|| assemble_request_messages(&source, &agent));
+    // Isolate the snapshot allocation in Preheat::try_start, not utility inference or serialization.
+    let snapshot = (count >= 2).then(|| source.as_slice().to_vec());
+    std::hint::black_box((&source, &request, &snapshot));
+    println!("payload_mib=16 extra_copies={count}");
+}
+
+#[test]
 fn system_prompt_only_appears_at_request_assembly() {
     let persistent = vec![ChatMessage::user("question")];
     let loop_ = agent(AgentLoopConfig {

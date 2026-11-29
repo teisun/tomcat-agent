@@ -689,6 +689,11 @@ export type WebviewIntent =
     }
   | {
       messageId: string;
+      type: "transcriptTail";
+      data: { sessionId: string; following: boolean };
+    }
+  | {
+      messageId: string;
       type: "loadOlderHistory";
       data: {
         sessionId: string;
@@ -1319,6 +1324,8 @@ export function isWebviewIntent(value: unknown): value is WebviewIntent {
         isString(value.data.sessionId)
         && (value.type !== "retryUserMessage" || isString(value.data.messageId))
       );
+    case "transcriptTail":
+      return isRecord(value.data) && isString(value.data.sessionId) && typeof value.data.following === "boolean";
     case "loadOlderHistory":
       return isRecord(value.data) && isString(value.data.sessionId);
     case "switchSession":

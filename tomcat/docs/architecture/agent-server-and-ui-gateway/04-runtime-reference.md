@@ -8,7 +8,6 @@
 | `TOMCAT_AGENT_ACTIVE`          | `1`                  | 标记当前已在 agent 会话内；拒绝嵌套变更类命令和 `serve --stdio/--ws`，但允许只导出 schema 后退出的 `serve --print-schema` | env（最高）    | 防止 agent 自己又开自己；纯类型生成不受影响。 |
 | `serve.transport`              | `stdio`/`ws`(Phase2) | serve 默认传输                                                     | config     | 默认走管道。           |
 | `serve.max_sessions`           | usize                | 单 serve 进程并发会话数上限（默认对齐 `MAX_CONCURRENT_AGENTS=16`，含子 Agent 占额） | config     | 一个进程最多开几个会话 tab。 |
-| `serve.session_idle_unload_ms` | u32                  | **预留字段，本期未接线**：未来空闲会话（无活跃 run/订阅）多久后回收 `ChatContext`，`0`=不回收（对标 codex 30min）    | config     | 先留配置名，本期还不会真的自动清。    |
 | `serve.delta_coalesce_ms`      | u32                  | delta 合并窗口（ms），`0`=不合并                                         | config     | 增量字攒多久发一批。       |
 | `serve.max_buffered_frames`    | usize                | writer **每会话**队列上限，超限丢可丢帧（lossless 帧不丢）                        | config     | 单个会话队列多长算「慢客户端」。 |
 | `serve.schema_out_dir`         | path                 | `--print-schema` 输出目录                                          | env/config | 类型文件吐到哪。         |

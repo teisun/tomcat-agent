@@ -1578,6 +1578,10 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
     resetKey: activeSession?.sessionId ?? null,
     userMessageCount,
   });
+  const readingSessionId = activeSession?.sessionId;
+  useEffect(() => {
+    if (readingSessionId) postIntent(vscodeApi, "transcriptTail", { sessionId: readingSessionId, following: !userHasScrolled });
+  }, [readingSessionId, userHasScrolled, vscodeApi]);
   const stickyUserMessageText =
     userMessages.find((message) => message.id === activeStickyMessageId)?.text ?? null;
 

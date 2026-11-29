@@ -257,7 +257,7 @@ async fn run_tool_calls_normalizes_persisted_invalid_arguments_and_keeps_preview
     .await
     .expect("invalid arguments should not abort dispatcher");
 
-    assert_eq!(dispatch.tool_results.len(), 1);
+    assert_eq!(dispatch.tool_results_completed, 1);
     assert_eq!(
         messages.len(),
         2,
@@ -636,7 +636,7 @@ async fn run_tool_calls_dispatches_registered_plugin_tool_through_registry() {
     .await
     .expect("plugin tool should execute through ToolRegistry");
 
-    assert_eq!(dispatch.tool_results.len(), 1);
+    assert_eq!(dispatch.tool_results_completed, 1);
     let tool_text = messages[1]
         .text_content()
         .expect("tool result text should be present");
@@ -727,7 +727,7 @@ pi.registerTool({
         0,
         "plugin tool execution must not bypass into primitive branches"
     );
-    assert_eq!(dispatch.tool_results.len(), 1);
+    assert_eq!(dispatch.tool_results_completed, 1);
     assert_eq!(
         messages[1].text_content(),
         Some("plugin says 7"),

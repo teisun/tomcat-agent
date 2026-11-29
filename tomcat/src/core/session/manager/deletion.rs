@@ -91,6 +91,7 @@ impl SessionDeletion<'_> {
             for path in [
                 &user_message_sidecar_path(&transcript),
                 &tool_display_sidecar_path(&transcript),
+                &crate::core::session::turn_title_sidecar::path(&transcript),
                 &preheat,
             ] {
                 // Remove the parent first, then serialize with each sidecar writer. A writer

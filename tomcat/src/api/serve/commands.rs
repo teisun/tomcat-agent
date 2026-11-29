@@ -802,7 +802,7 @@ pub(crate) async fn handle_command(
                 )?;
                 let next = encode_next_cursor(&page)?;
                 page.entries.retain_mut(super::child_view::public_entry);
-                attach_page_tool_displays(&path, &mut page.entries)?;
+                decorate_page(&path, &mut page.entries)?;
                 dereference_page_attachments(&slot, &mut page.entries);
                 Ok(
                     json!({"sessionId":child_id,"messages":page.entries,"hasMore":page.has_more,"nextCursor":next}),
@@ -899,7 +899,7 @@ pub(crate) async fn handle_command(
                     entry.message["rewindEligible"] = json!(eligible);
                 }
             }
-            attach_page_tool_displays(&path, &mut page.entries)?;
+            decorate_page(&path, &mut page.entries)?;
             match params.attachment_mode {
                 AttachmentMode::Inline => {
                     materialize_page_image_refs(&slot, &mut page.entries);
@@ -2949,10 +2949,8 @@ pub(crate) async fn handle_command(
     Ok(())
 }
 
-/// Join the UI-only sidecar only for tool results contained in this response page.
-/// The transcript remains the authoritative LLM history; the sidecar is a bounded
-/// rendering enhancement and never participates in model replay.
-fn attach_page_tool_displays(
+/// Overlay UI-only tool displays and titles on this page, never on model history.
+fn decorate_page(
     transcript_path: &std::path::Path,
     entries: &mut [TranscriptEntry],
 ) -> Result<(), AppError> {
@@ -2977,7 +2975,7 @@ fn attach_page_tool_displays(
         })
         .collect::<HashSet<_>>();
     let displays = read_tool_displays_for_calls(transcript_path, &wanted, oldest_page_message_at)?;
-    for entry in entries {
+    for entry in entries.iter_mut() {
         let TranscriptEntry::Message(message) = entry else {
             continue;
         };
@@ -2996,7 +2994,11 @@ fn attach_page_tool_displays(
         })?;
         object.insert("tool_display".to_string(), serde_json::to_value(display)?);
     }
-    Ok(())
+    crate::core::session::turn_title_sidecar::apply_page(
+        transcript_path,
+        entries,
+        oldest_page_message_at,
+    )
 }
 
 pub(super) async fn resolve_slot_or_error(

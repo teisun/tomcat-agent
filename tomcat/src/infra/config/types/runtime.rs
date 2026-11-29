@@ -16,9 +16,6 @@ pub struct ServeConfig {
     pub transport: ServeTransport,
     #[serde(default = "default_serve_max_sessions")]
     pub max_sessions: usize,
-    // TODO(next): implement idle ChatContext eviction before advertising this as live behavior.
-    #[serde(default)]
-    pub session_idle_unload_ms: u32,
     #[serde(default = "default_serve_delta_coalesce_ms")]
     pub delta_coalesce_ms: u32,
     #[serde(default = "default_serve_max_buffered_frames")]
@@ -44,7 +41,6 @@ impl Default for ServeConfig {
         Self {
             transport: ServeTransport::default(),
             max_sessions: default_serve_max_sessions(),
-            session_idle_unload_ms: 0,
             delta_coalesce_ms: default_serve_delta_coalesce_ms(),
             max_buffered_frames: default_serve_max_buffered_frames(),
             schema_out_dir: None,

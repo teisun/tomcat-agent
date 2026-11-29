@@ -2950,7 +2950,6 @@
         "type": "object",
         "required": [
           "message",
-          "toolResults",
           "turnIndex",
           "type"
         ],
@@ -2974,12 +2973,6 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
-          },
-          "toolResults": {
-            "type": "array",
-            "items": {
-              "$ref": "#/definitions/Message"
             }
           },
           "turnIndex": {
@@ -6186,7 +6179,6 @@
             "type": "object",
             "required": [
               "message",
-              "toolResults",
               "turnIndex",
               "type"
             ],
@@ -6210,12 +6202,6 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
-              },
-              "toolResults": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/definitions/Message"
                 }
               },
               "turnIndex": {

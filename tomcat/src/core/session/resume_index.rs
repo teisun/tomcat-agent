@@ -499,26 +499,6 @@ pub(crate) fn rebuild_resume_index(
     Ok((index, stats))
 }
 
-pub(crate) fn rebuild_resume_index_from_lines(
-    transcript_path: &Path,
-    lines: &[String],
-) -> Result<(ResumeIndex, ResumeIndexIoStats), AppError> {
-    let mut index = build_empty_index(transcript_path)?;
-    let mut stats = ResumeIndexIoStats {
-        max_live_bytes: lines.iter().map(String::len).max().unwrap_or_default(),
-        ..Default::default()
-    };
-    for line in lines.iter().skip(1) {
-        fold_resume_line(&mut index, &mut stats, line);
-    }
-    write_sidecar(transcript_path, &index)?;
-    #[cfg(test)]
-    LAST_INLINE_REBUILD_STATS.with(|slot| {
-        *slot.borrow_mut() = Some(stats);
-    });
-    Ok((index, stats))
-}
-
 fn validate_sidecar(
     index: &ResumeIndex,
     transcript_path: &Path,

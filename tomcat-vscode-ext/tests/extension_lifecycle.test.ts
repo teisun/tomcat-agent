@@ -84,6 +84,38 @@ describe("automatic CLI startup boundary", () => {
   });
 });
 
+it("subscribes the event recorder only on first test API access and releases it on shutdown", async () => {
+  native.reset();
+  vi.stubEnv(TEST_PATH_ENV, "/owned-fixture/tomcat");
+  vi.spyOn(installer, "installUserCli").mockResolvedValue();
+  const subscribe = vi.spyOn(TomcatMessenger.prototype, "onEvent");
+  const api = await activate(context());
+  const before = subscribe.mock.calls.length;
+  expect(before).toBe(1); // Only the production webview listener.
+  const businessListener = subscribe.mock.calls[0][0];
+  for (let i = 0; i < 50_000; i++) {
+    businessListener({ type: "tool_execution_end", sessionId: "s1", toolCallId: "one-card", toolName: "read", result: `${i}:` + "x".repeat(2048), isError: false });
+    // Drain the ordinary production delivery queue, not the GC or the history store.
+    if (i % 128 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const testing = api.__testing;
+  expect(testing.getObservedEvents()).toEqual([]);
+  expect(testing.getWebviewState().sessionViews.s1.timeline).toContainEqual(expect.objectContaining({ toolCallId: "one-card", summary: expect.stringContaining("49999:") }));
+  expect(api.__testing).toBe(testing);
+  expect(subscribe.mock.calls).toHaveLength(before + 1);
+  const listener = subscribe.mock.calls[before][0];
+  const subscription = subscribe.mock.results[before].value;
+  const dispose = vi.spyOn(subscription, "dispose");
+  const event = { type: "agent_start", sessionId: "s1" } as const;
+  listener(event);
+  expect(await testing.waitForEvent({ type: event.type })).toBe(event);
+  expect(testing.getObservedEvents()).toEqual([event]);
+  await deactivate();
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(testing.getObservedEvents()).toEqual([]);
+}, 30_000); // Exercise 50k deliveries without imposing a machine-speed threshold.
+
 describe("extension draft shutdown", () => {
   it.each([
     { inFlight: false, fail: false },

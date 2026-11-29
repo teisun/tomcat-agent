@@ -467,8 +467,6 @@ pub enum AgentEvent {
         #[serde(rename = "turnIndex")]
         turn_index: usize,
         message: Message,
-        #[serde(rename = "toolResults")]
-        tool_results: Vec<Message>,
         #[serde(rename = "assistantMessageId", skip_serializing_if = "Option::is_none")]
         assistant_message_id: Option<String>,
         #[serde(rename = "toolCallIds", skip_serializing_if = "Vec::is_empty", default)]

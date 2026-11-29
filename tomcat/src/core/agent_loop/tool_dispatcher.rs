@@ -23,7 +23,7 @@ use crate::core::llm::{
 };
 use crate::core::session::manager::INTERRUPTED_TOOL_RESULT_TEXT;
 use crate::infra::error::AppError;
-use crate::infra::events::{AgentEvent, ContentBlock, ExtensionEvent, Message, ToolOutput};
+use crate::infra::events::{AgentEvent, ContentBlock, ExtensionEvent, ToolOutput};
 
 use super::steering_injection::inject_steering_messages;
 use super::tool_exec;
@@ -137,7 +137,6 @@ fn append_steered_tool_result(
     agent: &mut AgentLoop,
     messages: &mut Vec<ChatMessage>,
     tc: &ToolCallInfo,
-    tool_results: &mut Vec<Message>,
 ) -> Result<(), LoopError> {
     let steered_text =
         "[Tool call skipped because a steering message superseded the remaining tool batch.]"
@@ -175,7 +174,6 @@ fn append_steered_tool_result(
     agent
         .push_message(messages, ChatMessage::tool(&tc.id, &steered_text))
         .map_err(LoopError::Fatal)?;
-    tool_results.push(Message(serde_json::json!({ "content": steered_text })));
     Ok(())
 }
 
@@ -213,7 +211,7 @@ fn emit_interrupted_tool_events(agent: &mut AgentLoop, tc: &ToolCallInfo, args: 
     });
 }
 
-/// 逐个派工具执行、发事件、塞结果回 `messages`；返回 `(tool_results, steered)`。
+/// 逐个派工具执行、发事件、塞结果回 `messages`；返回完成计数与 steering 状态。
 ///
 /// ## 参数语义（**严禁混淆**，混淆即 T-017 类 token 水位漂移的孪生 bug）
 ///
@@ -397,7 +395,7 @@ pub(super) async fn run_tool_calls_with_usage(
         }
     }
 
-    let mut tool_results: Vec<Message> = Vec::new();
+    let mut tool_results_completed = 0;
     let mut steered = false;
 
     // ── 3. block_tool_calls 短路 ──
@@ -411,12 +409,12 @@ pub(super) async fn run_tool_calls_with_usage(
             agent
                 .push_message(messages, ChatMessage::tool(&tc.id, &blocked_msg))
                 .map_err(LoopError::Fatal)?;
-            tool_results.push(Message(serde_json::json!({ "content": blocked_msg })));
+            tool_results_completed += 1;
         }
         agent.block_tool_calls = false;
         return Ok(DispatchOutcome {
             assistant_message_id,
-            tool_results,
+            tool_results_completed,
             steered,
         });
     }
@@ -626,16 +624,15 @@ pub(super) async fn run_tool_calls_with_usage(
         agent
             .push_message(messages, tool_message)
             .map_err(LoopError::Fatal)?;
-        tool_results.push(Message(
-            serde_json::json!({ "content": model_text.clone() }),
-        ));
+        tool_results_completed += 1;
 
         // Steering may preempt remaining work, never the tool-result protocol. Close the
         // remaining calls with explicit skipped results, then inject steering after this loop.
         if !agent.steering_queue.lock().is_empty() {
             steered = true;
             for skipped_tc in &tool_calls[tool_index + 1..] {
-                append_steered_tool_result(agent, messages, skipped_tc, &mut tool_results)?;
+                append_steered_tool_result(agent, messages, skipped_tc)?;
+                tool_results_completed += 1;
             }
             break;
         }
@@ -649,19 +646,20 @@ pub(super) async fn run_tool_calls_with_usage(
         );
     }
 
+    let outcome = DispatchOutcome {
+        assistant_message_id,
+        tool_results_completed,
+        steered,
+    };
     if let Some(plan_runtime) = agent.config.plan_runtime.as_ref() {
         plan_runtime.write_transcript_custom(tool_parallelism_event(
             tool_calls.len(),
-            tool_results.len(),
+            outcome.tool_results_completed,
             steered,
         ));
     }
 
-    Ok(DispatchOutcome {
-        assistant_message_id,
-        tool_results,
-        steered,
-    })
+    Ok(outcome)
 }
 
 #[cfg(test)]

@@ -2462,6 +2462,135 @@ describe("webview provider integration", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["switchSession", "history"], ["switchSession", "checkpoints"],
+    ["closeSession", "history"], ["closeSession", "checkpoints"],
+  ] as const)("T-A1: %s keeps the incoming page when idle arrives during %s", async (route, phase) => {
+    const a = "session-1", b = "session-2";
+    const started = deferred<void>(), resume = deferred<void>();
+    let fallback = false;
+    async function pause(id: string | undefined, stage: string) {
+      if (id === b && stage === phase) { started.resolve(); await resume.promise; }
+    }
+    const { provider } = buildProvider({
+      listSessionsImpl: async () => ({ scope: "disk", activeSessionId: fallback ? b : a,
+        sessions: [a, b].map(id => ({ sessionId: id, busy: false, isCurrent: id === (fallback ? b : a), updatedAt: 1 })) }),
+      getMessagesImpl: async (id = a) => {
+        await pause(id, "history");
+        return { sessionId: id, messages: [{ type: "message", id: `row-${id}`, message: { role: "user", content: `latest-${id}` } }] };
+      },
+      listCheckpointsImpl: async (id = a) => { await pause(id, "checkpoints"); return { sessionId: id, checkpoints: [] }; },
+    });
+    try {
+      await provider.dispatchTestIntent({ type: "ready", messageId: "ready" });
+      fallback = route === "closeSession";
+      const opening = provider.dispatchTestIntent({ type: route, messageId: "open-b", data: { sessionId: fallback ? a : b } });
+      await started.promise;
+      expect(provider.currentState().activeSessionId).toBe(a);
+      await (provider as unknown as BroadcastInternals).handleServeEvent({ type: "agent_idle", sessionId: b, outcome: "completed" });
+      resume.resolve();
+      await opening;
+      expect(provider.currentState().activeSessionId).toBe(b);
+      expect(provider.currentState().sessionViews[b].timeline).toContainEqual(expect.objectContaining({ text: `latest-${b}` }));
+    } finally { resume.resolve(); provider.dispose(); }
+  });
+
+  it("T-A2: a failed switch no longer protects background history from idle", async () => {
+    const { provider, sessionRouter } = buildProvider();
+    try {
+      await provider.dispatchTestIntent({ type: "ready", messageId: "ready" });
+      vi.spyOn(sessionRouter, "listSessions").mockRejectedValueOnce(new Error("list failed"));
+      const b = "session-2";
+      await expect(provider.dispatchTestIntent({ type: "switchSession", messageId: "switch", data: { sessionId: b } })).rejects.toThrow("list failed");
+      expect(provider.currentState().activeSessionId).not.toBe(b);
+      expect(provider.currentState().sessionViews[b].timeline.length).toBeGreaterThan(0);
+      await (provider as unknown as BroadcastInternals).handleServeEvent({ type: "agent_idle", sessionId: b, outcome: "completed" });
+      expect(provider.currentState().sessionViews[b].timeline).toEqual([]);
+    } finally { provider.dispose(); }
+  });
+
+  it.each(["apply", "scroll", "new turn"] as const)("only resets the followed idle page while it is still current (%s)", async (race) => {
+    const pending = deferred<SessionHistoryPayload>();
+    const requested = deferred<void>();
+    let reads = 0;
+    const row = (id: string) => ({ id, type: "message", message: { role: "user", content: id } });
+    const { provider } = buildProvider({ getMessagesImpl: async (sessionId) => {
+      if (++reads === 1) return { sessionId, messages: [row("old")] };
+      requested.resolve();
+      return pending.promise;
+    } });
+    const id = "session-1";
+    const tail = (following: boolean) => provider.dispatchTestIntent({ type: "transcriptTail", messageId: "tail", data: { sessionId: id, following } });
+    const host = provider as unknown as { handleServeEvent(e: Record<string, unknown>): Promise<void> };
+    await provider.dispatchTestIntent({ type: "ready", messageId: "ready" });
+    await tail(false);
+    await host.handleServeEvent({ type: "agent_idle", sessionId: id, outcome: "completed" });
+    expect(reads).toBe(1);
+    await tail(true);
+    await host.handleServeEvent({ type: "agent_idle", sessionId: id, outcome: "completed" });
+    await requested.promise;
+    if (race === "scroll") await tail(false);
+    if (race === "new turn") await host.handleServeEvent({ type: "agent_start", sessionId: id });
+    pending.resolve({ sessionId: id, messages: [row("latest")] });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const texts = provider.currentState().sessionViews[id].timeline.flatMap(item => item.type === "message" ? [item.text] : []);
+    expect(texts).toContain(race === "apply" ? "latest" : "old");
+    expect(texts).not.toContain(race === "apply" ? "old" : "latest");
+    provider.dispose();
+  });
+
+  it.each(["failed refresh", "concurrent refresh", "switch away/back"] as const)("T-B1/T-B2: releases only the invalidated page loader (%s)", async race => {
+    const id = "session-1";
+    const latest = { sessionId: id, messages: [], hasMore: true, nextCursor: "older" };
+    const pending = [deferred<SessionHistoryPayload>(), deferred<SessionHistoryPayload>()];
+    const requested = [deferred<void>(), deferred<void>()];
+    const refreshing = deferred<void>(), failRefresh = deferred<void>();
+    let pageIndex = 0, shouldFail = false;
+    const { provider, postedFrames } = await prepareBroadcastProvider({ getMessagesImpl: async (sessionId = id, params) => {
+      if (params?.cursor) {
+        const i = pageIndex++;
+        requested[i].resolve();
+        return pending[i].promise;
+      }
+      if (shouldFail) { refreshing.resolve(); await failRefresh.promise; throw new Error("refresh failed"); }
+      return { ...latest, sessionId };
+    } });
+    const load = () => provider.dispatchTestIntent({ type: "loadOlderHistory", messageId: "page", data: { sessionId: id } });
+    const loading = () => replayFrames(postedFrames).sessionViews[id].historyLoading;
+    try {
+      const first = load();
+      await requested[0].promise;
+      expect(loading()).toBe(true);
+      let failure: Promise<unknown> | undefined;
+      if (race === "switch away/back") {
+        for (const sessionId of ["session-2", id]) {
+          await provider.dispatchTestIntent({ type: "switchSession", messageId: "switch", data: { sessionId } });
+        }
+      } else {
+        shouldFail = true;
+        const host = provider as unknown as { refreshSessionHistory(id: string, options: { strict: boolean }): Promise<void> };
+        failure = expect(host.refreshSessionHistory(id, { strict: true })).rejects.toThrow("refresh failed");
+        await refreshing.promise;
+      }
+      expect(loading()).toBe(false); // The renderer saw the reset without a successful latest page.
+      if (race === "failed refresh") {
+        failRefresh.resolve(); await failure;
+        pending[0].resolve(latest); await first;
+        expect(loading()).toBe(false);
+      }
+      const second = load();
+      await requested[1].promise;
+      if (race !== "failed refresh") {
+        failRefresh.resolve(); await failure;
+        pending[0].resolve(latest); await first;
+      }
+      expect(loading()).toBe(true);
+      expect(provider.currentState().sessionViews[id].historyLoading).toBe(true);
+      pending[1].resolve({ sessionId: id, messages: [], hasMore: false }); await second;
+      expect(loading()).toBe(false);
+    } finally { failRefresh.resolve(); for (const p of pending) p.resolve(latest); provider.dispose(); }
+  });
+
   it("drops stale older-history pages after a newer session refresh rebuilds the view", async () => {
     const olderResponse = deferred<SessionHistoryPayload>();
     let sessionALatestCalls = 0;
@@ -2671,7 +2800,7 @@ describe("webview provider integration", () => {
     ).toBe(false);
   });
 
-  it("keeps older loaded user history ahead of the live tail when switching back to a busy session", async () => {
+  it("releases older pages on switch, keeps the live tail, and can still page back", async () => {
     const olderMessages = Array.from({ length: 5 }, (_, index) => ({
       id: `older-user-${index + 1}`,
       message: { content: `ghost prompt ${index + 1}`, role: "user" },
@@ -2766,12 +2895,12 @@ describe("webview provider integration", () => {
     const texts = (provider.currentState().sessionViews["session-1"]?.timeline ?? []).flatMap((item) =>
       item.type === "message" ? [item.text] : [],
     );
-    const lastOlderIndex = texts.lastIndexOf("ghost prompt 5");
-    const liveTailIndex = texts.lastIndexOf("still streaming");
-    expect(texts.slice(0, 5)).toEqual(olderMessages.map((entry) => entry.message.content));
-    expect(lastOlderIndex).toBeGreaterThanOrEqual(0);
-    expect(liveTailIndex).toBe(texts.length - 1);
-    expect(lastOlderIndex).toBeLessThan(liveTailIndex);
+    expect(texts).not.toContain("ghost prompt 5");
+    expect(texts.at(-1)).toBe("still streaming");
+    await provider.dispatchTestIntent({ type: "loadOlderHistory", messageId: "older-again", data: { sessionId: "session-1" } });
+    const restored = provider.currentState().sessionViews["session-1"].timeline.flatMap(item => item.type === "message" ? [item.text] : []);
+    expect(restored.slice(0, 5)).toEqual(olderMessages.map(entry => entry.message.content));
+    expect(restored.at(-1)).toBe("still streaming");
   });
 
   it("routes live events into their own session bucket while another session stays visible", async () => {
@@ -4082,7 +4211,6 @@ describe("webview provider integration", () => {
       message: {},
       sessionId: "session-1",
       toolCallIds: [],
-      toolResults: [],
       turnIndex: 1,
       type: "turn_end",
     });

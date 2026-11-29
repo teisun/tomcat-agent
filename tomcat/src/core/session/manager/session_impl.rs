@@ -28,10 +28,9 @@ use crate::core::session::transcript::{
     mark_message_entries_after_anchor_superseded,
     mark_tool_result_entries_by_tool_call_id_superseded, mark_trailing_user_messages_superseded,
     mark_user_message_entry_superseded_by_id, read_entries_tail, read_entries_tail_before,
-    read_header, rewrite_message_summary_titles_by_id, write_header, BranchSummaryEntry,
-    CustomEntry, ErrorEntry, LabelEntry, MessageEntry, MessageSummaryTitleRewrite,
-    ModelChangeEntry, SessionHeader, SessionInfoEntry, SyncLevel, ThinkingLevelChangeEntry,
-    ThinkingTraceEntry, TranscriptEntry, TranscriptPage,
+    read_header, write_header, BranchSummaryEntry, CustomEntry, ErrorEntry, LabelEntry,
+    MessageEntry, ModelChangeEntry, SessionHeader, SessionInfoEntry, SyncLevel,
+    ThinkingLevelChangeEntry, ThinkingTraceEntry, TranscriptEntry, TranscriptPage,
 };
 use crate::core::session::usage_guard::SessionUsageGuard;
 use crate::infra::error::AppError;
@@ -85,7 +84,9 @@ fn is_session_transcript_path(path: &Path) -> bool {
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| {
-                name.ends_with(".user_messages.jsonl") || name.ends_with(".tool_display.jsonl")
+                name.ends_with(".user_messages.jsonl")
+                    || name.ends_with(".tool_display.jsonl")
+                    || name.ends_with(".turn_titles.jsonl")
             })
 }
 
@@ -1476,51 +1477,58 @@ impl SessionManager {
         let path = self
             .current_transcript_path()?
             .ok_or_else(|| AppError::Config("rewind_target_stale".into()))?;
-        let lines = crate::core::session::transcript::transcript_lines(&path)?;
-        Self::rewind_target_in_lines(&lines, message_id).map(|(_, entry, turns)| (entry, turns))
+        Self::scan_rewind_target(&path, message_id, None).map(|(_, entry, turns)| (entry, turns))
     }
 
-    fn rewind_target_in_lines(
-        lines: &[String],
+    fn scan_rewind_target(
+        path: &Path,
         message_id: &str,
+        replacement: Option<&serde_json::Value>,
     ) -> Result<(usize, MessageEntry, Vec<String>), AppError> {
-        let index = crate::core::session::transcript::message_line_index(lines, message_id)?;
-        let TranscriptEntry::Message(entry) = serde_json::from_str(&lines[index])? else {
-            unreachable!()
-        };
-        if entry
-            .message
-            .get("superseded")
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
+        let mut target = None;
+        let mut turns = Vec::new();
+        let mut chain = Vec::new();
+        for (index, line) in BufReader::new(std::fs::File::open(path)?)
+            .lines()
+            .enumerate()
+            .skip(1)
         {
-            return Err(AppError::Config("rewind_target_stale".into()));
+            let Ok(TranscriptEntry::Message(mut entry)) = serde_json::from_str(&line?) else {
+                continue;
+            };
+            if target.is_none() && entry.id.as_deref() == Some(message_id) {
+                if entry.message["superseded"] == true {
+                    return Err(AppError::Config("rewind_target_stale".into()));
+                }
+                if !Self::is_rewind_candidate(&entry)
+                    || validate_append_message(&entry.message, &chain).is_err()
+                {
+                    return Err(AppError::Config("rewind_target_ineligible".into()));
+                }
+                if let Some(message) = replacement {
+                    validate_append_message(message, &chain).map_err(|reason| {
+                        AppError::Config(format!("rewind_target_ineligible: {reason}"))
+                    })?;
+                }
+                turns.push(message_id.to_owned());
+                target = Some((index, entry));
+            } else if target.is_some() {
+                turns.extend(entry.id);
+            } else if entry.message["superseded"] != true {
+                if entry.message["role"] != "tool" {
+                    chain.clear();
+                }
+                if let Some(obj) = entry.message.as_object_mut() {
+                    obj.retain(|key, _| {
+                        matches!(key.as_str(), "role" | "tool_call_id" | "tool_calls")
+                    });
+                }
+                chain.push(entry.message);
+            }
         }
-        if !Self::is_rewind_candidate(&entry) {
-            return Err(AppError::Config("rewind_target_ineligible".into()));
-        }
-        // A usable cut must not strand a tool declaration in the retained prefix.
-        // Check before stop/file restoration, not only during the final JSONL commit.
-        let prefix: Vec<TranscriptEntry> = lines[1..index]
-            .iter()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect();
-        if validate_append_message(
-            &entry.message,
-            &collect_recent_chat_messages_from_tail(&prefix),
-        )
-        .is_err()
-        {
-            return Err(AppError::Config("rewind_target_ineligible".into()));
-        }
-        let turns = lines[index..]
-            .iter()
-            .filter_map(|line| match serde_json::from_str::<TranscriptEntry>(line) {
-                Ok(TranscriptEntry::Message(e)) => e.id,
-                _ => None,
-            })
-            .collect();
-        Ok((index, entry, turns))
+        target
+            .map(|(i, e)| (i, e, turns))
+            .ok_or_else(|| AppError::Config("rewind_target_stale".into()))
     }
 
     /// Like Retry, but permits an earlier live input and supplies new content.
@@ -1544,16 +1552,8 @@ impl SessionManager {
             .current_transcript_path()?
             .ok_or_else(|| AppError::Config("rewind_target_stale".into()))?;
         self.with_transcript_lock(&path, || {
-            let lines = crate::core::session::transcript::transcript_lines(&path)?;
-            let (index, target, turns) = Self::rewind_target_in_lines(&lines, message_id)?;
-            let prefix: Vec<TranscriptEntry> = lines[1..index]
-                .iter()
-                .filter_map(|l| serde_json::from_str(l).ok())
-                .collect();
-            validate_append_message(&message, &collect_recent_chat_messages_from_tail(&prefix))
-                .map_err(|reason| {
-                    AppError::Config(format!("rewind_target_ineligible: {reason}"))
-                })?;
+            let (index, target, turns) =
+                Self::scan_rewind_target(&path, message_id, Some(&message))?;
             let id = generate_entry_id();
             let entry = TranscriptEntry::Message(MessageEntry {
                 id: Some(id.clone()),
@@ -1561,9 +1561,7 @@ impl SessionManager {
                 timestamp: iso_ts_now()?,
                 message,
             });
-            crate::core::session::transcript::replace_user_message_suffix(
-                &path, lines, index, &entry,
-            )?;
+            crate::core::session::transcript::replace_user_message_suffix(&path, index, &entry)?;
             if files_restored {
                 crate::core::checkpoint::file_baselines::discard_turns(&path, &turns);
                 if let Ok(timestamp) = chrono::DateTime::parse_from_rfc3339(&target.timestamp) {
@@ -1738,26 +1736,19 @@ impl SessionManager {
         })
     }
 
-    /// 按 `message.id` 重写指定 session transcript 中 assistant message 的 `summary_title`。
-    ///
-    /// 用于异步 utility 标题生成完成后，覆盖先前持久化的规则占位标题。
-    pub fn rewrite_message_summary_title_in_session(
+    /// Publish the asynchronous UI title without touching transcript or resume index.
+    pub fn append_turn_title(
         &self,
         session_id: &str,
         message_id: &str,
         summary_title: &str,
-    ) -> Result<usize, AppError> {
+    ) -> Result<(), AppError> {
         let _usage = SessionUsageGuard::shared(&self.sessions_dir, session_id)?;
-        let path = self.transcript_path(session_id);
-        self.with_transcript_lock(&path, || {
-            rewrite_message_summary_titles_by_id(
-                &path,
-                &[MessageSummaryTitleRewrite {
-                    message_id: message_id.to_string(),
-                    summary_title: summary_title.to_string(),
-                }],
-            )
-        })
+        super::super::turn_title_sidecar::append(
+            &self.transcript_path(session_id),
+            message_id,
+            summary_title,
+        )
     }
 
     /// 追加 model_change。

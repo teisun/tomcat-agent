@@ -154,9 +154,6 @@ fn public_event(payload: &Value) -> Option<Value> {
             {
                 obj.retain(|k, _| matches!(k.as_str(), "kind" | "delta"));
             }
-            if let Some(results) = p.get_mut("toolResults").and_then(Value::as_array_mut) {
-                results.retain_mut(public_message);
-            }
         }
         "agent_end" => {
             p["messages"] = serde_json::json!([]);

@@ -2036,7 +2036,8 @@ describe("Tomcat webview App", () => {
     act(() => {
       fireEvent.scroll(stream);
     });
-    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage.mock.calls.filter(([m]) => m?.type === "loadOlderHistory")).toHaveLength(1);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "transcriptTail", data: { sessionId: "s1", following: false } }));
 
     await emitState({
       channel: "state",

@@ -99,7 +99,7 @@
 
 | 字段 / 类型             | 出现在哪些事件                                                                      | 当前 Rust 类型                                                  | schema 出法     | 理由                                            |
 | ------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------ | --------------------------------------------- |
-| `Message`           | `agent_end.messages`、`turn_end.{message,toolResults}`、`message_*.message`     | `struct Message(serde_json::Value)`                         | **开放对象**     | Rust 里本就是 `Value`，无精确结构可出                      |
+| `Message`           | `agent_end.messages`、`turn_end.message`、`message_*.message`     | `struct Message(serde_json::Value)`                         | **开放对象**     | Rust 里本就是 `Value`，无精确结构可出                      |
 | `ToolOutput`        | `tool_execution_update.partialResult`、`tool_execution_end.result`            | `struct ToolOutput(serde_json::Value)`                      | **开放对象**     | 同上                                            |
 | `args` / `argsPreview` | `tool_execution_start.args`、`tool_call_streaming.argsPreview`、`tool_execution_update.args` | `serde_json::Value`                                         | **开放对象**     | 工具入参形状因工具而异，本就不定型                             |
 | `AssistantMessageEvent` | `message_update.assistantMessageEvent`                                       | `struct AssistantMessageEvent(serde_json::Value)`（形状见源码注释：`kind`/`delta`/`source?`/`signature?`） | **开放对象** | Rust 里本就是 `Value` 包装；UI 按源码注释约定的形状自行解析 |

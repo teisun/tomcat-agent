@@ -1,10 +1,11 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-11-29 08:33 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-11-29 23:05 +0800 | ACTIVE | develop | - |
 
-### 发版准备：CLI 0.2.7 / EXT 0.2.26
+### 发版准备：CLI 0.2.8 / EXT 0.2.27（未发布）
 
-- `cli-v0.2.6` 已发布，`ext-v0.2.25` 未打标签。新版本修正 Worker 释放名额时仍受继承句柄影响的问题；平台包固定内置 CLI 0.2.7。以上一公开扩展 `ext-v0.2.22` 为基线，变更见 [CHANGELOG](../../tomcat-vscode-ext/CHANGELOG.md#0226)。
+- **DONE**：长会话不再重复保留工具正文，切出时释放已加载的旧页；修复切回会话时页面偶尔变空、刷新失败后翻页一直加载的问题。磁盘历史仍可回看。见[实测报告](../../tomcat/docs/reports/long-session-memory.md)。
+- CLI 与插件内置 CLI 从 `0.2.7` 升至 `0.2.8`，插件从 `0.2.26` 升至 `0.2.27`。版本一致性检查通过。以已公开的 `ext-v0.2.26` 为基线核对[本版更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0227)；未再次递增版本，未重跑本地测试。
 
 ### 上一发布候选：CLI 0.2.6 / EXT 0.2.25
 
@@ -86,6 +87,8 @@ Multica 保存模型/强度 → 下次新建或续接 → ACP 先模型、后强
 
 ### INTERFACE：当前接口与兼容边界
 
+- 长会话：`turn_end` 不再携带 `toolResults`，工具正文由 `tool_execution_end.result` 提供。异步标题仅在读页时合入展示，不参与模型回放。
+
 - **子 Agent**：`dispatch_agent` 的后台票据只返回 `id/type/description`，调用方用 `id` 取回完整报告，不再读取重复的 `childSessionId`；主 Agent 通过 `subagent_list`、`subagent_output`、`subagent_stop` 管理任务。Serve 按 `kind + id` 推送任务行，`view_child` 校验父子归属；角色模型在下次派发时生效。见[多 Agent 协议](../../tomcat/docs/architecture/multi-agent.md#4-协议与行为)。
 
 - **预热压缩（2026-11-22）**：Serve 新增 `foreground_compaction_start` / `foreground_compaction_end`，扩展在等待后台摘要或执行前台压缩时显示「Context 压缩中」，纯后台预热不触发。保留原 `auto_compaction_*` 事件；OpenAI Chat Completions 的 `chat_collect` 改为流式收集，只交付完整响应，调用方仍一次收到结果。
@@ -100,6 +103,8 @@ Multica 保存模型/强度 → 下次新建或续接 → ACP 先模型、后强
 - 普通提示词保存成功后发布 `session.user_message { sessionId, userMessageId, message }`，正文复用 reference 历史投影，先于回执与新轮输出；ACP 不回显本通知。CLI 与扩展需配套升级，旧端仍沿用既有行为；不扩展 steer/retry/rewind 的跨端同步。
 
 ### BLOCKED：部署与交付边界
+
+- CLI `0.2.8` / EXT `0.2.27` 本地升版无阻塞；尚未打包、安装或发布。
 
 - **子 Agent**：本次本地提交无阻塞，未发布、未测覆盖率。控制连接断开会停止所属任务，旁观窗口关闭只退订；服务重启可查看记录，不恢复执行。
 

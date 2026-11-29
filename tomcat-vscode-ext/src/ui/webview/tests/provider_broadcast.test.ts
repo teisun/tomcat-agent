@@ -177,7 +177,6 @@ describe("provider broadcast frames", () => {
       message: {},
       sessionId: "s1",
       toolCallIds: [],
-      toolResults: [],
       turnIndex: 0,
       type: "turn_end",
     });

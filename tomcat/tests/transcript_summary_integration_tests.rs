@@ -771,38 +771,44 @@ async fn turn_summary_updated_persists_summary_title_into_assistant_message() {
         "run_chat_turn 应 Completed，实际: {outcome:?}"
     );
 
+    let path = ctx
+        .session_runtime
+        .session
+        .current_transcript_path()
+        .unwrap()
+        .unwrap();
+    let owner = ctx
+        .session_runtime
+        .session
+        .get_entries(32)
+        .unwrap()
+        .into_iter()
+        .find_map(|entry| match entry {
+            tomcat::TranscriptEntry::Message(m)
+                if m.message["tool_calls"]
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty()) =>
+            {
+                m.id
+            }
+            _ => None,
+        })
+        .unwrap();
+    let sidecar = path.with_extension("turn_titles.jsonl");
     let persisted = tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {
-            let entries = ctx.session_runtime.session.get_entries(32).unwrap();
-            let found = entries.iter().find_map(|entry| match entry {
-                tomcat::TranscriptEntry::Message(message_entry) => {
-                    let role = message_entry
-                        .message
-                        .get("role")
-                        .and_then(|v| v.as_str());
-                    let has_tool_calls = message_entry
-                        .message
-                        .get("tool_calls")
-                        .and_then(|v| v.as_array())
-                        .is_some_and(|arr| !arr.is_empty());
-                    let summary_title = message_entry
-                        .message
-                        .get("summary_title")
-                        .and_then(|v| v.as_str());
-                    if role == Some("assistant") && has_tool_calls {
-                        summary_title.map(str::to_string)
-                    } else {
-                        None
-                    }
+            if let Ok(rows) = std::fs::read_to_string(&sidecar) {
+                if let Some(title) = rows
+                    .lines()
+                    .filter_map(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+                    .find_map(|r| {
+                        (r["messageId"] == owner)
+                            .then(|| r["summaryTitle"].as_str().map(str::to_owned))
+                            .flatten()
+                    })
+                {
+                    break title;
                 }
-                _ => None,
-            });
-            match found {
-                Some(title) if title == "Reviewed requested file" => break title,
-                Some(title) => {
-                    info!(target: "test", phase = "poll", "assistant summary_title currently = {:?}", title);
-                }
-                None => {}
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }

@@ -107,6 +107,25 @@ async fn spawn_then_read_then_stop_then_list() {
 }
 
 #[tokio::test]
+#[ignore = "manual foreground result read measurement"]
+async fn measure_foreground_log_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let reg = BashTaskRegistry::new(dir.path().into());
+    let ticket = reg.spawn("echo ok".into(), None).await.unwrap();
+    reg.wait_for_finish(&ticket.task_id).await.unwrap();
+    let mib: u64 = std::env::var("TOMCAT_BENCH_MIB").unwrap().parse().unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&ticket.log_path)
+        .unwrap()
+        .set_len(mib << 20)
+        .unwrap();
+    let read = reg.read_output(&ticket.task_id, None).await.unwrap();
+    println!("log_mib={mib} returned_bytes={}", read.content.len());
+    assert_eq!(read.content.len() as u64, mib << 20);
+}
+
+#[tokio::test]
 async fn natural_finish_marks_finished_with_exit_code() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg = BashTaskRegistry::new(dir.path().join("tool-results"));

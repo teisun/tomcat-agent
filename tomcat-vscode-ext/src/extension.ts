@@ -600,26 +600,9 @@ export async function activate(
   await vscode.commands.executeCommand("setContext", "tomcat.chatView.rebuilding", false);
   const output = vscode.window.createOutputChannel("Tomcat");
   const ide = new VsCodeIde();
-  const observedEvents: ServeEvent[] = [];
   const observedFileOpens: Array<{ line?: number; path: string }> = [];
   const promptHistory: PromptRecord[] = [];
-  const eventWaiters = new Set<{
-    filter: ObservedEventFilter;
-    reject(error: Error): void;
-    resolve(event: ServeEvent): void;
-    timeout: NodeJS.Timeout;
-  }>();
-  const recordObservedEvent = (event: ServeEvent) => {
-    observedEvents.push(event);
-    for (const waiter of [...eventWaiters]) {
-      if (!matchesObservedEvent(event, waiter.filter)) {
-        continue;
-      }
-      clearTimeout(waiter.timeout);
-      eventWaiters.delete(waiter);
-      waiter.resolve(event);
-    }
-  };
+  let disposeEventProbe: (() => void) | undefined;
   const rawShowFile = ide.showFile.bind(ide);
   ide.showFile = async (displayPath: string, line?: number) => {
     await rawShowFile(displayPath, line);
@@ -1066,9 +1049,6 @@ export async function activate(
   const stderrSubscription = messenger.onStderr((chunk) => {
     appendOutput(output, "stderr", chunk);
   });
-  const observedEventSubscription = messenger.onEvent((event) => {
-    recordObservedEvent(event);
-  });
   const frameErrorSubscription = messenger.onFrameError((error) => {
     appendOutput(output, "frame", error.message);
   });
@@ -1299,26 +1279,47 @@ export async function activate(
   disposeRuntime = () => {
     askQuestionHandler.dispose();
     confirmationHandler.dispose();
-    observedEventSubscription.dispose();
+    disposeEventProbe?.();
     stderrSubscription.dispose();
     frameErrorSubscription.dispose();
     exitLoggingSubscription.dispose();
     projectTrustRefresh.dispose();
     supervisorStateSubscription.dispose();
     settingsPanel.dispose();
-    for (const waiter of [...eventWaiters]) {
-      clearTimeout(waiter.timeout);
-      waiter.reject(new Error("Tomcat extension is shutting down"));
-      eventWaiters.delete(waiter);
-    }
     supervisor.dispose();
     webviewProvider.dispose();
     ide.dispose();
     return webviewProvider.flushDrafts();
   };
 
-  const api: TomcatExtensionApi = {
-    __testing: {
+  function createTestingApi(): TomcatExtensionApi["__testing"] {
+    const observedEvents: ServeEvent[] = [];
+    const eventWaiters = new Set<{
+      filter: ObservedEventFilter;
+      reject(error: Error): void;
+      resolve(event: ServeEvent): void;
+      timeout: NodeJS.Timeout;
+    }>();
+    const recordObservedEvent = (event: ServeEvent) => {
+      observedEvents.push(event);
+      for (const waiter of eventWaiters) {
+        if (!matchesObservedEvent(event, waiter.filter)) continue;
+        clearTimeout(waiter.timeout);
+        eventWaiters.delete(waiter);
+        waiter.resolve(event);
+      }
+    };
+    const subscription = messenger.onEvent(recordObservedEvent);
+    disposeEventProbe = () => {
+      subscription.dispose();
+      observedEvents.length = 0;
+      for (const waiter of eventWaiters) {
+        clearTimeout(waiter.timeout);
+        waiter.reject(new Error("Tomcat extension is shutting down"));
+      }
+      eventWaiters.clear();
+    };
+    return {
       captureImagePreviewDom: async () => {
         const panel = ImagePreviewPanel.getCurrent();
         if (!panel?.isVisible) {
@@ -1497,10 +1498,11 @@ export async function activate(
       waitForWebviewReady: async (timeoutMs = 15_000) => {
         await webviewProvider.waitUntilReady(timeoutMs);
       },
-    },
-  };
+    };
+  }
 
-  return api;
+  let testing: TomcatExtensionApi["__testing"] | undefined;
+  return { get __testing() { return testing ??= createTestingApi(); } };
 }
 
 export async function deactivate(): Promise<void> {

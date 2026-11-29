@@ -375,6 +375,12 @@ function isToolMediaEntry(entry: unknown): boolean {
     && entry.message.role === "user" && entry.message.kind === "tool_media";
 }
 
+function isChildReportSignal(entry: unknown): entry is { id: string } {
+  return isRecord(entry) && entry.type === "message" && typeof entry.id === "string" &&
+    isRecord(entry.message) && entry.message.role === "user" && entry.message.kind === "signal" &&
+    typeof entry.message.name === "string" && entry.message.name.startsWith("subagent_report_");
+}
+
 function systemNoteTitle(message: Record<string, unknown>): string | null {
   switch (message.kind) {
     case "nudge":
@@ -2973,6 +2979,17 @@ export class WebviewStateStore {
     this.appendLatestHistory(sessionId, history);
   }
 
+  resetHistory(sessionId: string, page: SessionHistoryPayload | null): void {
+    const runtime = this.ensureRuntime(sessionId);
+    runtime.historyEntries = page?.messages ?? [];
+    runtime.oldestHistoryCursor = page?.nextCursor ?? null;
+    runtime.hasMoreHistory = !!page?.hasMore && !!runtime.oldestHistoryCursor;
+    runtime.historyLoading = false;
+    const session = this.ensureSession(sessionId);
+    if (page?.backgroundTasks?.length) session.backgroundTasks = mergeTasks(session.backgroundTasks, page.backgroundTasks);
+    this.rebuildHistoryTimeline(sessionId, true);
+  }
+
   hydrateHistory(sessionId: string, history: SessionHistoryPayload): void {
     this.appendLatestHistory(sessionId, history);
   }
@@ -3754,7 +3771,7 @@ export class WebviewStateStore {
     return created;
   }
 
-  private rebuildHistoryTimeline(sessionId: string): void {
+  private rebuildHistoryTimeline(sessionId: string, releaseOldPage = false): void {
     const session = this.ensureSession(sessionId);
     const runtime = this.ensureRuntime(sessionId);
     const renderableEntries = trimLeadingHistoryEntries(
@@ -3772,7 +3789,16 @@ export class WebviewStateStore {
       runtime.dismissedErrorIds,
     );
     const historySession = createEmptySession(sessionId);
-    for (const entry of renderableEntries) {
+    for (let i = 0; i < renderableEntries.length; i++) {
+      const entry = renderableEntries[i];
+      // Match the live receipt: show the count, not internal model input. A page
+      // boundary can split a run; prepending the previous page recomputes it.
+      if (isChildReportSignal(entry)) {
+        const first = i;
+        while (isChildReportSignal(renderableEntries[i + 1])) i++;
+        pushMessage(historySession, "notice", t("child.reportsReceived", { count: i - first + 1 }), entry.id);
+        continue;
+      }
       applyHistoryEntry(
         historySession,
         entry,
@@ -3806,7 +3832,7 @@ export class WebviewStateStore {
     const existingKeys = new Set(
       historySession.timeline.map((item) => timelineEntityKey(item)),
     );
-    const optimisticTailKeys = collectOptimisticTailKeys(
+    const optimisticTailKeys = releaseOldPage ? new Set<string>() : collectOptimisticTailKeys(
       session,
       runtime,
       existingKeys,

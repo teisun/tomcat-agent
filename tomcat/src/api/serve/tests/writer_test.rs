@@ -214,6 +214,41 @@ async fn serve_writer_single_drain_orders_frames() {
 }
 
 #[test]
+#[ignore = "manual blocked-consumer payload measurement"]
+fn measure_slow_writer() {
+    let mut buffers = HashMap::new();
+    let mut order = VecDeque::new();
+    let mut globals = VecDeque::new();
+    for _ in 0..128 {
+        let frame = OutFrame::Event(
+            serde_json::json!({"sessionId":"s", "type":"tool_execution_end", "result":"x".repeat(128*1024)}),
+        );
+        super::super::writer::enqueue_frame(
+            frame,
+            &mut buffers,
+            &mut order,
+            &mut globals,
+            WriterConfig {
+                delta_coalesce_ms: 0,
+                max_buffered_frames: 64,
+            },
+        );
+    }
+    let queued: usize = buffers["s"]
+        .frames
+        .iter()
+        .filter_map(|item| match &item.frame {
+            OutFrame::Event(e) => e["result"].as_str().map(str::len),
+            _ => None,
+        })
+        .sum();
+    println!(
+        "undrained_terminal_frames={} result_bytes={queued}",
+        buffers["s"].frames.len()
+    );
+}
+
+#[test]
 fn writer_keeps_replay_separate_and_never_merges_different_assistant_ids() {
     let replay = OutFrame::Event(serde_json::json!({
         "type":"message_update", "sessionId":"s", "assistantMessageId":"a",

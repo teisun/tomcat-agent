@@ -608,6 +608,11 @@ export type WebviewIntent =
     }
   | {
       messageId: string;
+      type: "transcriptTail";
+      data: { sessionId: string; following: boolean };
+    }
+  | {
+      messageId: string;
       type: "loadOlderHistory";
       data: {
         sessionId: string;

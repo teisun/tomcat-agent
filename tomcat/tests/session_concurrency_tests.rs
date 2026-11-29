@@ -53,12 +53,9 @@ fn session_process_worker() {
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(
-                manager
-                    .rewrite_message_summary_title_in_session(&id, &message_id, "after")
-                    .unwrap(),
-                1
-            );
+            manager
+                .append_turn_title(&id, &message_id, "after")
+                .unwrap();
         }
         std::fs::write(ready.with_extension("done"), b"done").unwrap();
     } else {
@@ -244,11 +241,13 @@ fn assert_transcript_write_survives_rewrite(mode: &str) {
             TranscriptEntry::Custom(custom) if custom.extra["customType"] == "cross_process_append")),
             "an acknowledged cross-process append was lost by atomic rename");
     } else {
-        assert!(
-            entries.iter().any(|entry| matches!(entry,
-            TranscriptEntry::Message(message) if message.message["summary_title"] == "after")),
-            "an acknowledged cross-process title rewrite was overwritten by an older snapshot"
-        );
+        assert!(entries.iter().any(|entry| matches!(entry,
+            TranscriptEntry::Message(message) if message.message["summary_title"] == "before")));
+        let row: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(path.with_extension("turn_titles.jsonl")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(row["summaryTitle"], "after");
     }
 }
 

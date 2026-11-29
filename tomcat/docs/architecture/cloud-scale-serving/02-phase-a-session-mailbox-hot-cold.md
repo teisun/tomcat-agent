@@ -465,7 +465,7 @@ Phase A 不新增新命令类型，但会升级出站事件 envelope，并把慢
 ## 10. 历史决策 / 跨文档修订
 
 1. 本册只负责单机收口，不抢 `03` 的 gateway / storage trait 叙事，也不抢 `04` 的多租户 / cluster 叙事。
-2. `session_idle_unload_ms` 在现状配置里已存在但尚未生效；Phase A 明确把它从“占位字段”提升为真实行为。
+2. 当前配置已删除 `session_idle_unload_ms` 占位字段；Phase A 实现空闲会话卸载时，再连同实际行为一起引入该字段。
 3. `EventBus` 在本册被重新定位为“本地 hook 总线”，这不是否定既有设计，而是把它放回更适合的职责边界。
 
 **说人话**：Phase A 结束后，Tomcat 仍然是本地 sidecar，但它已经不再是那种“只要会话多一点就结构上不成立”的 sidecar。

@@ -268,7 +268,6 @@ pub(super) async fn finalize_turn_after_text_with_usage(
     agent.emit_event(AgentEvent::TurnEnd {
         turn_index,
         message: Message(serde_json::json!({})),
-        tool_results: vec![],
         assistant_message_id: Some(assistant_message_id),
         tool_call_ids: vec![],
         summary_title: None,

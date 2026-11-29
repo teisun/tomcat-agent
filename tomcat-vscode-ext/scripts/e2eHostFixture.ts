@@ -1597,6 +1597,11 @@ function handlePrompt(frame) {
     frame.params && typeof frame.params.userMessageId === "string"
       ? frame.params.userMessageId
       : null;
+  if (text === "Long conversation memory fixture") {
+    for (let i = 0; i < 960; i++) {
+      recordHistoryMessage(sessionId, i % 2 ? "assistant" : "user", "History row " + i, "fixture-row-" + i);
+    }
+  }
   if (text.includes("switch back order")) {
     seedTranscriptSwitchBackHistory(sessionId);
   }
@@ -1825,6 +1830,8 @@ function handlePrompt(frame) {
     recordHistoryAssistantWithTools(sessionId,"",[mediaTool],"Read image");
     recordHistoryToolResult(sessionId,mediaTool);
     session.history.push({ id:"kind-tool-media", type:"message", message:{role:"user",kind:"tool_media",content:[{type:"input_image",mime_type:"image/png",image_b64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9p8qAAAAAASUVORK5CYII="}]} });
+    // The tool declaration and the final answer are separate assistant messages.
+    clearPendingAssistantMessageId(sessionId);
     emitMessageDelta(sessionId, "message kinds recorded");
     recordHistoryMessage(sessionId, "assistant", "message kinds recorded");
     emitContextMetrics(sessionId, 0.36);
@@ -1912,7 +1919,6 @@ function handlePrompt(frame) {
     emitTurnEnd(sessionId, {
       message: {},
       summaryTitle: "Built-in tool icons",
-      toolResults: [],
       turnIndex: 1,
     });
     emitContextMetrics(sessionId, 0.31);
@@ -1948,7 +1954,6 @@ function handlePrompt(frame) {
     emitTurnEnd(sessionId, {
       message: {},
       summaryTitle: "Giant history tool group",
-      toolResults: [],
       turnIndex: 1,
     });
     emitContextMetrics(sessionId, 0.34);
@@ -1969,7 +1974,7 @@ function handlePrompt(frame) {
     const tools = buildCompactDiffTools();
     emitMessageDelta(sessionId, "I changed isolated lines in two 300-line files.");
     for (const tool of tools) emitCompletedTool(sessionId, tool);
-    emitTurnEnd(sessionId, { message: {}, summaryTitle: "Compact diff preview", toolResults: [], turnIndex: 1 });
+    emitTurnEnd(sessionId, { message: {}, summaryTitle: "Compact diff preview", turnIndex: 1 });
     recordHistoryAssistantWithTools(sessionId, "I changed isolated lines in two 300-line files.", tools, "Compact diff preview");
     for (const tool of tools) recordHistoryToolResult(sessionId, tool);
     finishTurn(sessionId, null);
@@ -1995,7 +2000,6 @@ function handlePrompt(frame) {
     emitTurnEnd(sessionId, {
       message: {},
       summaryTitle: "Edit display replay",
-      toolResults: [],
       turnIndex: 1,
     });
     emitContextMetrics(sessionId, 0.35);
@@ -2111,7 +2115,6 @@ function handlePrompt(frame) {
     emitTurnEnd(sessionId, {
       message: {},
       summaryTitle: "Reviewed 1 file",
-      toolResults: [],
       turnIndex: 1,
     });
     const transcriptTools = [readTool, bashTool, webSearchTool, createPlanTool];
@@ -2184,7 +2187,6 @@ function handlePrompt(frame) {
     emitTurnEnd(sessionId, {
       message: {},
       summaryTitle: "Creating plan",
-      toolResults: [],
       turnIndex: 1,
     });
     const completePlanTool = () => {
@@ -2411,7 +2413,6 @@ function handleControlResponse(frame) {
     emitTurnEnd(sessionId, {
       message: {},
       summaryTitle: "Asked question",
-      toolResults: [],
       turnIndex: 1,
     });
     recordHistoryToolResult(sessionId, tool);
@@ -2704,6 +2705,14 @@ function handleCommand(frame) {
       });
       break;
     }
+    case "view_child": {
+      const valid = frame.sessionId === activeSessionId && frame.childId === activeSessionId + "-child-worker-fixture";
+      send({ id: frame.id, type: "response", sessionId: frame.sessionId, success: valid, ...(valid ? {payload: {sessionId: frame.childId, hasMore: false, messages: [{type: "message", id: "worker-reply", message: {role: "assistant", content: "Worker fixture reply"}}]}} : {error: "unknown_child"}) });
+      break;
+    }
+    case "close_child_view":
+      send({ id: frame.id, type: "response", sessionId: frame.sessionId, success: true });
+      break;
     case "get_messages": {
       const sessionId = frame.sessionId || activeSessionId;
       const session = ensureSession(sessionId);
