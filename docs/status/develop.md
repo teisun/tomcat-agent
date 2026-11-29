@@ -1,6 +1,13 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-11-24 02:54 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-11-29 08:33 +0800 | ACTIVE | develop | - |
+
+### 本地合并：`feature/parallel-workers`（2026-11-29，未推送）
+
+- 合前 `D0=af2b12e0701ad342e47fc4a44c9d7f45dd0f4dae`，tree `4eb2eaab50a899218200e6ba0173544b7136b16e`。`git merge --ff-only` 将本地 develop 快进到已验收的 `S=M=347d73f513cb5bd4ea2801037691a1dffb377743`，保留原 28 个提交及 1 个修复提交；交付净差异 207 个文件。
+- 两端代码 tree 均为 `58652aed5b384431e7f81e174c3447dbb1befb85`，`git diff S M` 为空。复核了计划派工、独立工作树与权限、停止与续接、报告送达、搜索以及 Serve/扩展的模型目录和 UI；合入没有引入新差异，未重复跑快门禁。本条验收记录单独提交。
+- Rust：库测试首轮 3594 通过、1 失败、7 忽略，调整超时测试的子进程寿命后单项通过；并行集成 400/400，串行首轮 99/100，修正旧数据测试的预置数量后单项通过；真模型 profile 29/29。扩展：集成 288 通过、1 跳过，隔离安装 24 通过，VSIX 验证退出 0。最终修复的 Worker 续接、队列、分页、倒计时另做定向验证。两次最初的全门禁命令中止，以上为分阶段完成与补验结果，不是一次性全绿。
+- [修复及任务日志索引](feature-parallel-workers.md#本地集成验收2026-11-29)；原始命令日志位于 `~/.tomcat/agents/main/tool-results/bash-<任务ID>.log`。最终宽窄屏浏览器夹具截图、ARIA 和 console：`.agents/shots/local-merge-countdown/final-*`（任务 `1795912383469-u8w3vg`）。未做 Android 实机、新付费 Worker 对照试验或跨平台发布验收；未改任务看板，未升版、安装到用户环境或发布。
 
 ### 已发布：CLI 0.2.3 / EXT 0.2.22
 
