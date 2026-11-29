@@ -719,7 +719,7 @@ describe("PlanPreviewEditorProvider active-panel + native controls", () => {
     await resolveEditor(provider, PLAN_TEXT, docPath);
 
     await provider.runBuildForActive();
-    expect(deps.buildPlan).toHaveBeenCalledWith("/workspace/plans/sample.plan.md");
+    expect(deps.buildPlan).toHaveBeenCalledWith(path.resolve(docPath));
   });
 
   it("clears the active plan when the panel loses focus", async () => {
