@@ -165,7 +165,10 @@ export class MessageQueue {
       if (this.sessions.get(id) !== s || s.inFlight?.serial !== attempt.serial) return false;
       if (!response.success) {
         if (item) item.status = "queued";
-        if (response.error !== "not_running") {
+        if (!explicit && response.error === "busy") {
+          // A report turn won admission. Keep the head queued until that turn goes idle.
+          if (s.phase === "starting") s.phase = "running";
+        } else if (response.error !== "not_running") {
           s.paused = true; s.pauseVersion++;
           this.driver.failed(id, response.error ?? "Unable to send message");
         }

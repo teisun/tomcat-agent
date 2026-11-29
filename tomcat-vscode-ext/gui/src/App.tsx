@@ -2483,7 +2483,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
     setPendingRestoreDialog(null);
   };
 
-  useHistoryPagination({
+  const loadEarlier = useHistoryPagination({
     streamRef, sessionId: activeSession?.sessionId, hasMore: activeSession?.hasMoreHistory,
     loading: activeSession?.historyLoading, itemCount: activeTimeline.length, oldestItemId: oldestTimelineItemId,
     request: sessionId => postIntent(vscodeApi, 'loadOlderHistory', {sessionId}),
@@ -2719,7 +2719,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
               <span className="tc-history-loader" data-testid="history-loader">
                 {t("chat.loadingHistory")}
               </span>
-            ) : null}
+            ) : loadEarlier ? <button type="button" className="tc-link-button" onClick={loadEarlier}>{t('chat.loadEarlier')}</button> : null}
           </div>
           {stickyUserMessageText ? (
             <StickyUserPrompt text={stickyUserMessageText} />

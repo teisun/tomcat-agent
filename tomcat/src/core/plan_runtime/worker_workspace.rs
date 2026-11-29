@@ -92,9 +92,17 @@ where
         .map_err(|e| format!("git in {}: {e}", cwd.display()))
 }
 impl WorkerWorkspace {
-    /// Resolve HEAD once: the recorded baseline is exactly what worktree add uses,
-    /// even if the source checkout changes branch before the command completes.
-    pub fn prepare(root: &Path, target: &Path, id: &str) -> Result<Self, String> {
+    pub(super) fn repository_root(target: &Path) -> Result<PathBuf, String> {
+        let cwd = if target.is_file() {
+            target.parent().ok_or("invalid repository path")?
+        } else {
+            target
+        };
+        canonicalize(git(cwd, ["rev-parse", "--show-toplevel"])?).map_err(|e| e.to_string())
+    }
+
+    /// Resolve HEAD only after the caller has authorized the repository root.
+    pub fn prepare(root: &Path, repo: PathBuf, id: &str) -> Result<Self, String> {
         if id.is_empty()
             || !id
                 .bytes()
@@ -102,13 +110,6 @@ impl WorkerWorkspace {
         {
             return Err("invalid Worker id".into());
         }
-        let cwd = if target.is_file() {
-            target.parent().ok_or("invalid repository path")?
-        } else {
-            target
-        };
-        let repo =
-            canonicalize(git(cwd, ["rev-parse", "--show-toplevel"])?).map_err(|e| e.to_string())?;
         let base_commit = git(&repo, ["rev-parse", "--verify", "HEAD^{commit}"])?;
         let hash = format!("{:x}", Sha256::digest(repo.as_os_str().as_encoded_bytes()));
         // The storage root may not exist on first dispatch. Canonicalize the existing

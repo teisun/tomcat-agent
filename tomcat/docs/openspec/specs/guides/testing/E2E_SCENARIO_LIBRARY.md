@@ -472,7 +472,7 @@
 | 编号 | 验收 | 用例名 | 用户意图 | 操作序列 | 必须断言 |
 | ---- | ---- | ------ | -------- | -------- | -------- |
 | E2E-PLAN-RL-002 | 自动（需 `NICKMJIANG_API_KEY`） | `inprocess_full_plan_path_with_real_llm`（[`tests/plan_real_llm_inprocess_tests.rs`](../../../../tests/plan_real_llm_inprocess_tests.rs)） | 进程内驱动 `ChatContext` + `run_chat_turn`，让真实主 LLM 和 planner reviewer 完成一个最小计划 | 进入 Plan → 真 LLM 创建恰好两个 todo（一个 work、一个最终 acceptance）→ `build_plan` 绑定新 session → 真 LLM 创建并验证 `counter.py` → 将 acceptance 置为进行中，加载 `verify` skill 并完成计划 | 磁盘 `frontmatter.state == Completed`；`t1` 为 completed 的 `kind=work`；`t2` 为 completed 的唯一 `kind=acceptance`；`counter.py` 输出 `0\n`；`PlanRuntime::mode() == Chat`；transcript 有 `plan.review` 和 `load_skill`，不出现已删除 runtime gate 的 `plan.code_review` / `plan.verify` 事件；完成盘 session_id 对应本次 session |
-| E2E-WORKER-RL-001 | 手动启用的真模型探针 | `worker_decision_probes`（`tomcat/tests/worker_real_llm_probe_tests.rs`） | P1 普通实现、P2 查代码、P3 显式 Worker、P4 小任务计划、P5 固定端口 | 每题独立运行 3 次。P3 先执行技能加载，第一次派工通过真实参数校验后取消，不启动 Worker；P4/P5 第一次 create_plan 在一次性 HOME 落盘后取消并保留文件 | 每题 3/3；每次独立留存决定、模型和推理强度。详见 `tomcat/docs/agents/worker-field-trials.md`。 |
+| E2E-WORKER-RL-001 | 手动启用的真模型探针 | `worker_decision_probes`（`tomcat/tests/worker_real_llm_probe_tests.rs`） | P1 普通实现、P2 查代码、P3 显式 Worker、P4 小任务计划 | 每题独立运行 3 次。P3 先执行技能加载，第一次派工通过真实参数校验后取消，不启动 Worker；P4 第一次 create_plan 在一次性 HOME 落盘后取消并保留文件 | 每题 3/3；每次独立留存决定、模型和推理强度。详见 `tomcat/docs/agents/worker-field-trials.md`。 |
 
 > **planner reviewer**：`create_plan` 仍会通过真实 reviewer 提供计划建议，事件为 `plan.review`。最终交付不再由 runtime review/verify gate 决定，而由最后一个 acceptance todo 触发的 verify skill 驱动。
 

@@ -237,6 +237,8 @@ impl Workers {
                 }
             };
             let resume_identity = resume_id.zip(saved.as_ref().map(|s| s.revision));
+            // The dispatch card uses its original call ID; resume cards use the child ID.
+            let dispatch_call = saved.as_ref().and_then(|s| s.dispatch_call.clone());
             let target = if let Some(s) = &saved {
                 s.workspace.repo.clone()
             } else if let Some(repo) = repo {
@@ -291,15 +293,21 @@ impl Workers {
                         names,
                     });
                     // Authorize the source before running repository plumbing; explicit repo is not an access grant.
-                    let path = deps
-                        .primitive
-                        .authorize_write_path(
-                            target.to_str().ok_or("non-UTF-8 repository path")?,
-                            "worker",
-                        )
-                        .await
-                        .map_err(|e| e.to_string())?;
-                    let mut w = WorkerWorkspace::prepare(&root, &path, &id)?;
+                    let repo = tokio::select! {
+                        biased;
+                        _ = token.cancelled() => return Err("Worker stopped during setup".into()),
+                        result = async {
+                            let path = deps.primitive.authorize_write_path(
+                                target.to_str().ok_or("non-UTF-8 repository path")?, "worker",
+                            ).await.map_err(|e| e.to_string())?;
+                            let repo = WorkerWorkspace::repository_root(&path)?;
+                            deps.primitive.authorize_write_path(
+                                repo.to_str().ok_or("non-UTF-8 repository root")?, "worker",
+                            ).await.map_err(|e| e.to_string())?;
+                            Ok::<_, String>(repo)
+                        } => result?,
+                    };
+                    let mut w = WorkerWorkspace::prepare(&root, repo, &id)?;
                     if let Some(s) = &saved {
                         if w.repo != s.workspace.repo
                             || w.branch != s.workspace.branch
@@ -309,13 +317,6 @@ impl Workers {
                         }
                         w.base_commit = s.workspace.base_commit.clone();
                     }
-                    deps.primitive
-                        .authorize_write_path(
-                            w.repo.to_str().ok_or("non-UTF-8 repository root")?,
-                            "worker",
-                        )
-                        .await
-                        .map_err(|e| e.to_string())?;
                     let s = WorkerSlot::reserve(&root)?;
                     let number = s.number.to_string();
                     let base = match deps.primitive.child_environment() {
@@ -526,7 +527,13 @@ impl Workers {
                 })
             };
             registry
-                .start_worker(&parent, tool_call, &title, resume_identity, job)
+                .start_worker(
+                    &parent,
+                    dispatch_call.as_deref().unwrap_or(tool_call),
+                    &title,
+                    resume_identity,
+                    job,
+                )
                 .map_err(|e| e.to_string())?;
             rx.await
                 .map_err(|_| "Worker stopped before its ticket was ready".to_string())?

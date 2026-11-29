@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 const MAX_BOOTSTRAP_FILL_REQUESTS = 4;
 const TOP_HISTORY_THRESHOLD_PX = 24;
@@ -19,6 +19,7 @@ export function useHistoryPagination({streamRef, sessionId, hasMore, loading, it
   const attempts = useRef(0);
   const fromTop = useRef(false);
   const bootstrap = useRef(0);
+  const [needsManualPage, setNeedsManualPage] = useState(false);
   useEffect(() => { bootstrap.current = 0; }, [sessionId]);
   useEffect(() => {
     attempts.current = 0;
@@ -27,12 +28,16 @@ export function useHistoryPagination({streamRef, sessionId, hasMore, loading, it
 
   useEffect(() => {
     const stream = streamRef.current;
+    setNeedsManualPage(false);
     if (!stream || !sessionId || !hasMore || loading) return;
     if (fromTop.current) {
       if (attempts.current >= MAX_BOOTSTRAP_FILL_REQUESTS) return;
       attempts.current++;
-    } else if (!itemCount || stream.scrollHeight < stream.clientHeight * 0.9) {
-      if (bootstrap.current >= MAX_BOOTSTRAP_FILL_REQUESTS) return;
+    } else if (!itemCount || (stream.clientHeight > 0 && stream.scrollHeight <= stream.clientHeight)) {
+      if (bootstrap.current >= MAX_BOOTSTRAP_FILL_REQUESTS) {
+        setNeedsManualPage(true);
+        return;
+      }
       bootstrap.current++;
     } else {
       bootstrap.current = 0;
@@ -52,4 +57,6 @@ export function useHistoryPagination({streamRef, sessionId, hasMore, loading, it
     stream.addEventListener('scroll', onScroll);
     return () => stream.removeEventListener('scroll', onScroll);
   }, [streamRef, sessionId, hasMore, loading]);
+
+  return needsManualPage && sessionId && hasMore && !loading ? () => send.current(sessionId) : undefined;
 }

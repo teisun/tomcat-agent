@@ -24,7 +24,7 @@ export function ChildConversation({row, view, pending, back, older, openFile}: P
     contentMounted: !!view, latestUserMessageId: users.at(-1)?.id ?? null,
     oldestItemKey: oldestItemId, resetKey: row.id, userMessageCount: users.length,
   });
-  useHistoryPagination({streamRef, sessionId: row.id, hasMore: view?.hasMoreHistory, loading: view?.historyLoading,
+  const loadEarlier = useHistoryPagination({streamRef, sessionId: row.id, hasMore: view?.hasMoreHistory, loading: view?.historyLoading,
     itemCount: timeline.length, oldestItemId, request: older});
   return <main className="tc-shell" data-testid="readonly-child-view">
     <header className="tc-child-header">
@@ -38,7 +38,7 @@ export function ChildConversation({row, view, pending, back, older, openFile}: P
       <h2 ref={title} tabIndex={-1} title={row.description}>{row.description}</h2>
     </header>
     <div className="tc-stream-shell"><section className="tc-stream" ref={streamRef}>
-      <div className="tc-history-loader-slot">{(!view || view.historyLoading) && <span role="status" className="tc-history-loader">{t('chat.loadingHistory')}</span>}</div>
+      <div className="tc-history-loader-slot">{(!view || view.historyLoading) && <span role="status" className="tc-history-loader">{t('chat.loadingHistory')}</span>}{loadEarlier && <button type="button" className="tc-link-button" onClick={loadEarlier}>{t('chat.loadEarlier')}</button>}</div>
       {view && <TranscriptView readOnly busy={row.state === 'running'} timeline={timeline} transcriptRef={transcriptRef}
         bottomSpacerHeight={bottomSpacerHeight} canBuildPlan={false} onOpenFile={openFile} onOpenPlanFile={openFile}
         onAnswer={noop} onBuildPlan={noop} onApprovalDraftChange={noop} onSetBuildModel={noop}

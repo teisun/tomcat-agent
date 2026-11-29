@@ -355,7 +355,7 @@ fn legacy_data_directories_remain_usable_after_upgrade() {
             );
         } else {
             let ids = model_ids(&models);
-            assert_eq!(ids.len(), 13, "{ids:?}");
+            assert_eq!(ids.len(), 15, "{ids:?}");
             for retired in RETIRED_BUILTINS {
                 assert!(!ids.iter().any(|id| id == retired), "{retired}: {ids:?}");
             }

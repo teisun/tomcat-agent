@@ -259,7 +259,7 @@ tomcat init
 
 三步流程如下：
 
-1. **[1/3] 环境初始化**：先确保 `~/.tomcat/models.toml` 含由内嵌 `builtin_models.toml` 预置源释放出的受管预置条目（共 13 项，见下文 [models.toml](#modelstoml--增删模型与-mimo-token-plan)），再加载模型 catalog 进入交互式选模；随后写入 `~/.tomcat/tomcat.config.toml`（若尚不存在）、创建目录结构、释放内嵌资源（modules 等）、在当前二进制来自本地构建时创建稳定的 `~/.local/bin/tomcat` 命令入口、清理旧的 tomcat 注入过的 `target/*` PATH 垃圾，然后把稳定行 `export PATH="$HOME/.local/bin:$PATH"` 追加到正确的启动文件（zsh 写 `~/.zprofile` + `~/.zshrc`；bash 写 `~/.bashrc`，并保持 `~/.bash_profile` 同时 source `.profile` 与 `.bashrc`；其它 shell 写 `~/.profile`）
+1. **[1/3] 环境初始化**：先确保 `~/.tomcat/models.toml` 含由内嵌 `builtin_models.toml` 预置源释放出的受管预置条目（共 15 项，见下文 [models.toml](#modelstoml--增删模型与-mimo-token-plan)），再加载模型 catalog 进入交互式选模；随后写入 `~/.tomcat/tomcat.config.toml`（若尚不存在）、创建目录结构、释放内嵌资源（modules 等）、在当前二进制来自本地构建时创建稳定的 `~/.local/bin/tomcat` 命令入口、清理旧的 tomcat 注入过的 `target/*` PATH 垃圾，然后把稳定行 `export PATH="$HOME/.local/bin:$PATH"` 追加到正确的启动文件（zsh 写 `~/.zprofile` + `~/.zshrc`；bash 写 `~/.bashrc`，并保持 `~/.bash_profile` 同时 source `.profile` 与 `.bashrc`；其它 shell 写 `~/.profile`）
 2. **[2/3] 资源检查**：与 `tomcat doctor` 相同的检查项（配置合法、内嵌资源、资源版本等），**不包含** `.env` 权限与 `OPENAI_API_KEY` 环境变量提示
 3. **[3/3] API Key 配置**：先按你在向导里选中的默认模型提示对应的凭证变量（例如 `OPENAI_API_KEY` / `OPENAI_GATEWAY_API_KEY` / `DEEPSEEK_API_KEY` / `MIMO_API_KEY` / `ANTHROPIC_API_KEY`），再可选顺手补其它 provider 的 key。可回车跳过；**跳过不会写入空 Key**。后续可再次运行 `tomcat init`、自行编辑 `~/.tomcat/assets/.env`，或直接执行 `tomcat model key set`
 
@@ -301,7 +301,7 @@ tomcat init
 `tomcat init` 会生成 `~/.tomcat/models.toml`（**模型清单**）。这是「增删模型」的唯一入口：
 
 - **启动自动加载**：`tomcat code` / `tomcat claw` 等启动路径会合并「内置模型表 + `models.toml`」，**同 id 覆盖内置、新 id 新增**，无需改代码、无需重新编译。
-- **运行时单源、文件里可见可改**：常用预置的运行时事实源只有一份内嵌 `builtin_models.toml`：OpenAI Responses（`gpt-5.6` / `openai/gpt-6-astra` / `openai/gpt-6.1-sol`）、DeepSeek（`deepseek-v4-pro` / `deepseek-v4-flash`）、MiMo（`mimo/mimo-v2.6-pro`）、GLM（`glm-5.2`）、Kimi（`kimi-k2.7-code` / `kimi-k3`）以及 Anthropic Messages（`claude-fable-5` / `claude-opus-5` / `claude-sonnet-5` / `anthropic/claude-opus-5-5`）。`tomcat init` 会把这份内嵌预置原样释放到 `models.toml`，所以你既能直接看到 / 编辑 / 删除这些 seed 条目，也不会再维护第二份手写真相。
+- **运行时单源、文件里可见可改**：常用预置的运行时事实源只有一份内嵌 `builtin_models.toml`：OpenAI Responses（`gpt-5.6` / `openai/gpt-6-astra` / `openai/gpt-6.1-sol`）、DeepSeek（`deepseek-v4-pro` / `deepseek-v4-flash`）、MiMo（`mimo/mimo-v2.6-pro`）、GLM（`glm-5.2`）、Kimi（`kimi-k2.7-code` / `kimi-k3`）、Gemini（`google/gemini-4-carbon` / `google/gemini-4-neon`，共用 `GEMINI_API_KEY`）以及 Anthropic Messages（`claude-fable-5` / `claude-opus-5` / `claude-sonnet-5` / `anthropic/claude-opus-5-5`）。`tomcat init` 会把这份内嵌预置原样释放到 `models.toml`，所以你既能直接看到 / 编辑 / 删除这些 seed 条目，也不会再维护第二份手写真相。
 - **幂等生成**：`models.toml` 不存在则按受管预置清单创建；已存在但缺受管预置条目则**仅追加缺失项**；已齐全则原样不动——**绝不覆盖你已有的条目或注释**。重复 `tomcat init` 安全。
 - **下架的预置照常用你的副本**：`gpt-5.2/5.4/5.5`、`utility-flash`、`mimo-v2.5-pro`、`claude-opus-4-8/4-7/4-6` 与 `claude-sonnet-4-6` 不再内置。升级从不改写已存在的 `models.toml`，所以早先 `init` 写下的副本继续可用，在设置页里和你自己加的型号一样显示。没有副本时（例如只装了 VS Code 插件），仍指向已下架预置的默认模型或会话会提示你重选。内置已删、只剩部分字段的旧覆盖条目会被跳过，并逐条给出诊断，不会让整个目录加载失败。
 - **再加一个模型**：复制现有 `[[models]]` 段，显式填写 `api` / `provider` / `base_url`；`api_key_env` 可选，不写时默认推断成 `<PROVIDER>_API_KEY`。

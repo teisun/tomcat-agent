@@ -638,6 +638,13 @@ async fn exercise_worker_history(
         .await
         .unwrap();
     assert_eq!(fourth["id"], first["id"]);
+    let row = fx
+        .registry
+        .child_rows("parent-binding")
+        .into_iter()
+        .find(|r| id == &r.id)
+        .unwrap();
+    assert_eq!(row.tool_call_id.as_deref(), Some("first-job"));
     assert_eq!(fourth["baseCommit"], integrated);
     let _ = report(rt, &followups).await;
     let reqs = requests.lock();

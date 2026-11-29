@@ -26,6 +26,8 @@ pub(super) struct SavedWorker {
     #[serde(skip)]
     pub revision: u64,
     #[serde(skip)]
+    pub dispatch_call: Option<String>,
+    #[serde(skip)]
     path: PathBuf,
 }
 impl SavedWorker {
@@ -43,6 +45,7 @@ impl SavedWorker {
         let mut before = None;
         let mut revision = 0;
         let mut last_head = None;
+        let mut dispatch_call = None;
         let mut saved: Self = 'pages: loop {
             let page = read_entries_tail_before(&path, 64, before).map_err(|e| e.to_string())?;
             for entry in page.entries.into_iter().rev() {
@@ -54,6 +57,7 @@ impl SavedWorker {
                     && revision == 0
                 {
                     revision = c.extra["row"]["revision"].as_u64().unwrap_or(0);
+                    dispatch_call = c.extra["row"]["toolCallId"].as_str().map(str::to_owned);
                     last_head = c.extra["headCommit"]
                         .as_str()
                         .map(str::to_owned)
@@ -78,6 +82,7 @@ impl SavedWorker {
             }
         };
         saved.revision = revision;
+        saved.dispatch_call = dispatch_call;
         saved.last_head = last_head;
         saved.path = path;
         Ok(saved)

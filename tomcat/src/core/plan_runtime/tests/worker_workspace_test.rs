@@ -29,7 +29,8 @@ fn worker_owns_one_branch_and_never_discards_dirty_files() {
     fs::create_dir(&subdir).unwrap();
     fs::write(repo.join("pending"), "source only").unwrap();
     let root = temp.path().join("workers");
-    let mut w = WorkerWorkspace::prepare(&root, &subdir, "parent-child-worker-a1b2").unwrap();
+    let discovered = WorkerWorkspace::repository_root(&subdir).unwrap();
+    let mut w = WorkerWorkspace::prepare(&root, discovered, "parent-child-worker-a1b2").unwrap();
     assert_eq!(w.base_commit, git(&repo, ["rev-parse", "HEAD"]).unwrap());
     assert_eq!(w.repo, canonicalize(&repo).unwrap());
     w.create().unwrap();
@@ -83,8 +84,8 @@ fn worker_owns_one_branch_and_never_discards_dirty_files() {
     w.reopen(Some(head)).unwrap();
     assert_eq!(w.base_commit, head);
     assert_eq!(git(&w.worktree_path, ["rev-parse", "HEAD"]).unwrap(), head);
-    assert!(WorkerWorkspace::prepare(&root, temp.path(), "not-a-repo").is_err());
-    assert!(WorkerWorkspace::prepare(&root, &repo, "../escape").is_err());
+    assert!(WorkerWorkspace::repository_root(temp.path()).is_err());
+    assert!(WorkerWorkspace::prepare(&root, repo, "../escape").is_err());
 }
 
 #[test]

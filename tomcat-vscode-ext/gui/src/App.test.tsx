@@ -2235,6 +2235,8 @@ describe("Tomcat webview App", () => {
       ([message]) => message?.type === "loadOlderHistory",
     );
     expect(loadOlderCalls).toHaveLength(4);
+    fireEvent.click(screen.getByRole('button', {name: 'Load earlier messages'}));
+    expect(postMessage.mock.calls.filter(([m]) => m?.type === 'loadOlderHistory')).toHaveLength(5);
   });
 
   it("hides the subtle history loader when loading finishes", async () => {

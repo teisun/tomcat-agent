@@ -373,6 +373,7 @@ export const en = {
   "chat.ready": "Ready to chat",
   "chat.readyDescription": "Ask below, switch models, or enter plan mode.",
   "chat.loadingHistory": "Loading earlier…",
+  "chat.loadEarlier": "Load earlier messages",
   "chat.degraded": "Connected, but initial data could not be loaded.",
   "chat.failed": "Unable to connect to Tomcat.",
   "chat.jumpLatest": "Jump to latest",

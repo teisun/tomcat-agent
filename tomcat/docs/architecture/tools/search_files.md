@@ -389,7 +389,7 @@ SearchFilesStats
 | 正则方言 | ripgrep / Rust regex 生态 | Rust `regex` crate（**非 rg 超集**） |
 | 不支持的正则 | rg 报错 | `regex::Error` → warning + 空命中，**不 panic、不 Err、不超时** |
 | `.gitignore` | fd/rg 默认尊重 | **`ignore` crate 默认遵守** |
-| 权限 / deny | gate + 结果过滤 | `filter_entry` 阶段剪枝（拒绝目录直接不递归）+ 叶子复检 |
+| 权限 / deny | 先检查搜索范围（含 Worker 源仓映射）；若可能与禁读规则相交，不启动 rg/fd，改走 Tier2 | 遍历时剪枝，打开内容前复检权限、校验文件句柄 |
 | 大文件 / 二进制 | rg 流式跳过 | > 5 MiB 或前 8 KiB 含 NUL → 跳过 + warning |
 | 墙钟 | rg 自身控制 | 默认 10s；`PI_SEARCH_TIER2_DEADLINE_MS=<ms>` 可覆盖；超时 `truncated=true` + warning；优先收窄 `path/glob/file_type`，不要先把默认值无限放大 |
 | 输出结构 | `SearchFilesOutput` | **同一结构**，`warnings` 标 `implementation=tier2 rust-fallback` |

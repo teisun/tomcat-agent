@@ -217,7 +217,7 @@ function ApprovalCardComponent({
         </h3>
         {countdown !== null && <div className="tc-approval-card__timer">
           <span>{t("question.autoSelectIn", {time: countdown})}</span>{" "}
-          <button type="button" className="tc-link-button" onClick={onCancelAutoSelect}>{t("question.cancelAutoSelect")}</button>
+          <button type="button" className="tc-link-button" data-testid="approval-cancel-auto" onClick={onCancelAutoSelect}>{t("question.cancelAutoSelect")}</button>
         </div>}
         {isPendingPanel ? (
           <div className="tc-approval-card__navigation">

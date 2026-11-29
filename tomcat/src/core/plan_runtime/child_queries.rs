@@ -100,6 +100,11 @@ impl PlanRuntime {
         let tail = read_entries_tail(&path, 1).map_err(|e| e.to_string())?;
         if let Some(TranscriptEntry::Custom(entry)) = tail.last() {
             if entry.extra["event"] == "subagent.finished" && entry.extra["row"]["id"] == id {
+                if let Some(current) = row {
+                    if entry.extra["row"]["revision"].as_u64() != Some(current.revision) {
+                        return Err("child transcript unavailable for the current run".into());
+                    }
+                }
                 let state = &entry.extra["row"]["state"];
                 let mut result = json!({"id":id,"state":state});
                 if matches!(state.as_str(), Some("completed" | "failed")) {

@@ -161,6 +161,7 @@ export function reconcileSessionSnapshot(
     previous.sessionFiles === sessionFiles &&
     previous.backgroundTasks === backgroundTasks &&
     previous.messageQueue === messageQueue &&
+    deepEqual(previous.questionDeadlines, next.questionDeadlines) &&
     previous.errorRecovery === errorRecovery &&
     previous.requestRetry === requestRetry &&
     previous.compacting === next.compacting &&

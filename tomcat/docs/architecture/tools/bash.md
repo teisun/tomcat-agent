@@ -37,8 +37,8 @@ LLM 调用 bash
 
 ### 2.2 task 工具
 
-- `task_output(task_id, since, max_bytes, block, wait_ms)`：从字节游标读取增量；`block=true` 时最多等待 `wait_ms`，返回 `finished`、`wakeReason` 与 `next_offset`。等待到期是非终态，可继续读取；
-- `task_list`：列出 running / finished / stopped 任务及元信息；
+- `task_output(task_id, since, max_bytes, block, wait_ms)`：从字节游标读取增量；`block=true` 时最多等待 `wait_ms`，返回 `finished`、`wakeReason` 与 `next_offset`。`message_arrived` 表示有新消息，`wait_window_elapsed` 表示观察窗口到期，两者均不代表进程退出；
+- `task_list`：返回 `{tasks, omittedFinished}`，列出全部活跃任务及最近十个已结束任务，并给出省略数；
 - `task_stop`：终止任务所属 process group，随后 wait/reap，避免只杀 shell 而遗留孙进程。
 
 ```text

@@ -99,6 +99,14 @@ describe("stateReconcile", () => {
     }
   });
 
+  it("clears a cancelled question deadline without a timeline change", () => {
+    const previous = snapshot();
+    const view = previous.sessionViews.s1;
+    view.questionDeadlines = { question: 12345 };
+    const next = mergeSessionViewSnapshot(previous, { sessionId: "s1", view: { ...view, questionDeadlines: {} } });
+    expect(next.sessionViews.s1.questionDeadlines).toEqual({});
+  });
+
   it("publishes and removes only the session-level countdown, preserving timeline references and patches", () => {
     const previous = snapshot();
     const next = snapshot();

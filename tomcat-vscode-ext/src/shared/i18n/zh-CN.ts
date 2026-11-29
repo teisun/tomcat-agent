@@ -374,6 +374,7 @@ export const zhCN = {
   "chat.ready": "可以开始对话了",
   "chat.readyDescription": "在下方输入问题，也可切换模型或进入 Plan 模式。",
   "chat.loadingHistory": "正在加载较早的消息…",
+  "chat.loadEarlier": "加载更早的消息",
   "chat.degraded": "已连接，但初始数据加载失败。",
   "chat.failed": "无法连接到 Tomcat。",
   "chat.jumpLatest": "跳到最新消息",

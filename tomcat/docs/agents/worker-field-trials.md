@@ -8,7 +8,7 @@
 
 ```text
 真实待办（每题两个候选）→ 用户选题 → 锁定基线和验收命令 → 在隔离的 VS Code 安装被测版
-→ 五条探针各三次 → 任务 1 并行/串行 → 任务 2、3、4 → 取数、逐项判定
+→ 当前四条探针各三次（历史版本另有 P5）→ 任务 1 并行/串行 → 任务 2、3、4 → 取数、逐项判定
 ```
 
 每次用独立克隆、独立父会话。按用户最新授权，由 Agent 在隔离 VS Code 中安装和操作，使用独立 HOME、用户配置和扩展目录；不安装到日常环境、不重启用户共享服务。下文剧本的「用户」操作由试验驱动执行，不替产品跳过提问或审批。记录开发构建的 CLI 与扩展版本、提交 SHA、`tomcat.path`、实际模型标识和推理强度。基线主 Agent 和 Worker 都使用 nickmjiang GPT‑6.2 Sol。若用 Astra 诊断，单列结果，不替换 Sol 基线。
@@ -23,7 +23,7 @@
 node scripts/run-worker-probes.mjs "$PROBE_BIN" "$NEW_OUTPUT" "$TRIAL_MODELS_TOML"
 ```
 
-基线的推理强度为 `high`。`baseline.json` 记录配置，`P1-1.json` 等文件分别记录决定与中止证据。不达标时可在脚本命令末尾加 `1` 至 `5` 只复跑对应题；Astra 诊断另设目录并指定 `TOMCAT_WORKER_PROBE_MODEL=nickmjiang/gpt-6.2-astra`。
+基线的推理强度为 `high`。`baseline.json` 记录配置，`P1-1.json` 等文件分别记录决定与中止证据。不达标时可在脚本命令末尾加 `1` 至 `4` 只复跑对应题；Astra 诊断另设目录并指定 `TOMCAT_WORKER_PROBE_MODEL=nickmjiang/gpt-6.2-astra`。
 
 ## 已选题目（1A、2A、3A、4A）
 

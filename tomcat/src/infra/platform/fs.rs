@@ -163,13 +163,16 @@ pub(crate) fn handle_at_path(file: &File, path: &Path) -> io::Result<bool> {
         .is_ok_and(|s| s.to_bytes() == path.as_os_str().as_bytes()))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) fn handle_at_path(file: &File, path: &Path) -> io::Result<bool> {
     use std::os::fd::AsRawFd;
     Ok(std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))? == path)
 }
 
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+#[cfg(all(
+    unix,
+    not(any(target_os = "linux", target_os = "android", target_os = "macos"))
+))]
 pub(crate) fn handle_at_path(_: &File, _: &Path) -> io::Result<bool> {
     Err(io::Error::other(
         "cannot verify file handle on this platform",

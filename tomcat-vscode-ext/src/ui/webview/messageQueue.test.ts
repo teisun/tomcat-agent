@@ -132,6 +132,17 @@ describe("MessageQueue: volatile content and one send lane", () => {
     expect(f.send).toHaveBeenCalledTimes(1); expect(f.send.mock.calls[0][2].text).toBe("edited");
   });
 
+  it("retries a queued prompt after a report turn wins admission", async () => {
+    const f = fixture(); f.queue.enqueue("s", content("A"));
+    f.send.mockResolvedValueOnce({success: false, error: "busy"});
+    f.idle(); await flush();
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect(f.queue.view("s").paused).toBe(false);
+    f.queue.start("s"); f.idle(); await flush();
+    expect(f.confirmed).toHaveBeenCalledTimes(1);
+    expect(f.queue.view("s").items).toEqual([]);
+  });
+
   it("a duplicate idle during the next pending RPC never dispatches a second queued turn", async () => {
     const f = fixture(), ack = deferred<{ success: boolean }>();
     f.send.mockImplementationOnce(() => ack.promise);

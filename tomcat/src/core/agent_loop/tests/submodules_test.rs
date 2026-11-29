@@ -1943,7 +1943,8 @@ async fn task_output_block_true_releases_claim_on_timeout() {
     let start_tc = ToolCallInfo {
         id: "bg-rel".into(),
         name: "bash".into(),
-        arguments: r#"{"command":"sleep 5","run_in_background":true}"#.into(),
+        // The wait is clamped to five seconds. Keep the child alive until the test stops it.
+        arguments: r#"{"command":"sleep 60","run_in_background":true}"#.into(),
     };
     let (start_msg, _, _) = execute_tool(&primitive, &None, &registry_opt, None, &start_tc).await;
     let ticket: serde_json::Value = serde_json::from_str(&start_msg).unwrap();

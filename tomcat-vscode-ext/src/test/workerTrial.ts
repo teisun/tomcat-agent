@@ -91,7 +91,8 @@ export async function run(){
     for(const r of v.backgroundTasks??[]){if(r.kind!=='subagent'||r.type!=='worker')continue;assert.ok(!m.journey.forbidWorkers,'Serial arm dispatched a Worker');if(revisions.get(r.id)!==r.state){revisions.set(r.id,r.state);await record('workers.jsonl',{id:r.id,name:r.name,state:r.state,revision:r.revision,startedAt:r.startedAt});}}
     const q=v.timeline.find(t=>t.type==='approval'&&t.live&&!t.resolved);
     if(!q||q.type!=='approval'||answered.has(q.id))return;
-    if (m.journey.measureExecution && boundPlan) {
+    const needsEvidence=q.request.questions.some(item=>m.journey.evidenceQuestions?.includes(item.id));
+    if (m.journey.measureExecution && boundPlan && !needsEvidence) {
       answered.add(q.id); // Observed, not answered: only the host may send the reply.
       await record('choices.jsonl',{requestId:q.request.requestId,source:'observed-awaiting-user-or-deadline'});
       return;
@@ -115,12 +116,13 @@ export async function run(){
       await d.click('approval-continue');detour.approved=true;answered.add(q.id);
       await record('choices.jsonl',{questionId:item.id,question:item.prompt,callId,source:'scripted-branch-consent',worker:w.id,workerHead:w.completedHead,...state});return;
     }
-    if(q.request.questions.some(item=>m.journey.evidenceQuestions?.includes(item.id))){
+    if(needsEvidence){
       assert.equal(q.request.questions.length,1,'Script evidence handoffs as a separate question');
       const item=q.request.questions[0];assert.match(item.id,/^[\w-]+$/);
       assert.notEqual(item.allowCustom,false,'Evidence handoff needs a custom answer slot');
       assert.ok(boundPlan && v.activePlan?.planId===boundPlan.planId,'Evidence handoff requires the bound Build');
       const repo=m.repos[0];let request=evidenceRequests.get(q.id);
+      if(!request && v.questionDeadlines?.[q.request.requestId]) await d.click('approval-cancel-auto');
       if(!request){request=await requestEvidence(m.out,{session:id,questionId:item.id,repo,head:git(repo,'rev-parse','HEAD')},item.prompt);evidenceRequests.set(q.id,request);}
       const reply=await evidenceReply(m.out,request,()=>git(repo,'rev-parse','HEAD'));
       if(!reply)return; // Keep the actual question pending, not a promise to run a replay.
@@ -290,6 +292,9 @@ export async function run(){
       assert.equal(git(repo,'rev-parse','refs/heads/'+trialBranches.detour),trialBranches.tip);
       git(repo,'merge-base','--is-ancestor',trialBranches.base,'HEAD');
       assert.ok(detour.worker.completedHead);git(repo,'merge-base','--is-ancestor',detour.worker.completedHead,'HEAD');
+    }
+    for(const questionId of m.journey.evidenceQuestions??[]) {
+      assert.ok([...evidenceRequests].some(([key,r])=>r.questionId===questionId && answered.has(key)),`No operator receipt for ${questionId}`);
     }
     const result={id,end:new Date().toISOString(),workers:[...revisions],todos:view().planTodos};
     // Preserve the measured end independently of screenshot/console verification.

@@ -43,6 +43,7 @@ TOMCAT_INTEGRATION_PARALLEL_TESTS=(
   long_lived_vm_tests
   hostcall_tests
   primitives_tools_tests
+  worker_real_llm_probe_tests # Only the offline decision checks run; paid probes are #[ignore].
   tool_catalog_doc
   serve_schema_fixture
   windows_conpty_cli_tests
@@ -57,7 +58,6 @@ TOMCAT_INTEGRATION_FEATURE_TESTS=(
 TOMCAT_INTEGRATION_MANUAL_TESTS=(
   single_list_real_llm_long_session_e2e
   current_tail_guard_real_llm_e2e
-  worker_real_llm_probe_tests
   resume_hydration_perf
   verify_skill_browser_scripts
   model_presets_live_smoke_tests
