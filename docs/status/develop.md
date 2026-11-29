@@ -2,10 +2,14 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Tomcat Agent | 2026-11-29 08:33 +0800 | ACTIVE | develop | - |
 
-### 发版准备：CLI 0.2.6 / EXT 0.2.25
+### 发版准备：CLI 0.2.7 / EXT 0.2.26
+
+- `cli-v0.2.6` 已发布，`ext-v0.2.25` 未打标签。新版本修正 Worker 释放名额时仍受继承句柄影响的问题；平台包固定内置 CLI 0.2.7。以上一公开扩展 `ext-v0.2.22` 为基线，变更见 [CHANGELOG](../../tomcat-vscode-ext/CHANGELOG.md#0226)。
+
+### 上一发布候选：CLI 0.2.6 / EXT 0.2.25
 
 - 上一公开扩展是 `ext-v0.2.22`；`0.2.23`、`0.2.24` 不是公开发布基线。新版平台 VSIX 固定内置 CLI `0.2.6`，用户可见变化见 [CHANGELOG](../../tomcat-vscode-ext/CHANGELOG.md#0225)。
-- 本条记录版本与发布范围；实际发布以 GitHub 上的 `cli-v0.2.6`、`ext-v0.2.25` 及其各自的 `SHA256SUMS` 和平台包为准。
+- [CLI 0.2.6](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.2.6) 已公开四个平台包和 `SHA256SUMS`；扩展因分支 CI 失败未发布。
 
 ### 本地合并：`feature/parallel-workers`（2026-11-29，合并时未推送）
 

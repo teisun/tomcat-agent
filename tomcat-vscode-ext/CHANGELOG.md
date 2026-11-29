@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.26
+
+- Run coding Workers in separate Git worktrees, follow or resume them from the main conversation, and choose a dedicated Worker model. This release includes the changes listed under 0.2.25, which was not published.
+- Fix a Worker slot briefly appearing busy after its Worker finished when another process still held a copy of the lock handle. The next Worker can reuse that slot immediately.
+- Platform-specific packages bundle CLI 0.2.7. If you use the pure extension, update your external CLI to 0.2.7. Let active tasks finish before restarting the shared service to pick up the new executable.
+
 ## 0.2.25
 
 - Ask Tomcat to split implementation across Workers. Each Worker develops, tests and commits on its own Git branch and worktree. The main agent reviews and integrates the results. **Build** still starts the saved plan without automatically dispatching Workers.
