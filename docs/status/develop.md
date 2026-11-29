@@ -2,7 +2,12 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Tomcat Agent | 2026-11-29 08:33 +0800 | ACTIVE | develop | - |
 
-### 本地合并：`feature/parallel-workers`（2026-11-29，未推送）
+### 发版准备：CLI 0.2.6 / EXT 0.2.25
+
+- 上一公开扩展是 `ext-v0.2.22`；`0.2.23`、`0.2.24` 不是公开发布基线。新版平台 VSIX 固定内置 CLI `0.2.6`，用户可见变化见 [CHANGELOG](../../tomcat-vscode-ext/CHANGELOG.md#0225)。
+- 本条记录版本与发布范围；实际发布以 GitHub 上的 `cli-v0.2.6`、`ext-v0.2.25` 及其各自的 `SHA256SUMS` 和平台包为准。
+
+### 本地合并：`feature/parallel-workers`（2026-11-29，合并时未推送）
 
 - 合前 `D0=af2b12e0701ad342e47fc4a44c9d7f45dd0f4dae`，tree `4eb2eaab50a899218200e6ba0173544b7136b16e`。`git merge --ff-only` 将本地 develop 快进到已验收的 `S=M=347d73f513cb5bd4ea2801037691a1dffb377743`，保留原 28 个提交及 1 个修复提交；交付净差异 207 个文件。
 - 两端代码 tree 均为 `58652aed5b384431e7f81e174c3447dbb1befb85`，`git diff S M` 为空。复核了计划派工、独立工作树与权限、停止与续接、报告送达、搜索以及 Serve/扩展的模型目录和 UI；合入没有引入新差异，未重复跑快门禁。本条验收记录单独提交。

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.25
+
+- Ask Tomcat to split implementation across Workers. Each Worker develops, tests and commits on its own Git branch and worktree. The main agent reviews and integrates the results. **Build** still starts the saved plan without automatically dispatching Workers.
+- Follow Workers in the **Subagents** dock, stop one without stopping its siblings, or ask the main agent to resume it. Set a separate Worker model under **Settings → Subagents**. Queued messages stay queued when a Worker report arrives first.
+- Scroll up to read earlier messages in the main or child conversation. If there is too little history to scroll, use **Load earlier messages**. For questions with timed recommendations, cancel automatic selection to keep the question open and answer it yourself.
+- File search can use VS Code's bundled `rg` when it is not on your PATH. Searches in Worker worktrees respect the source repository's denied paths, including when `rg` is unavailable.
+- Choose the Gemini 4 Carbon and Neon presets with `GEMINI_API_KEY`. Carbon supports reasoning effort up to `high`; Neon also supports `xhigh`.
+- Platform-specific packages bundle CLI 0.2.6. For the pure extension, update your external CLI to 0.2.6. Let active tasks finish before restarting a shared service to pick up the new executable; restarting stops its tasks.
+
 ## 0.2.22
 
 - Run read-only Explorer investigations in parallel. Background investigations report back automatically, so the main conversation can continue without polling. Reports are delivered in full, and late reports cannot reopen a stopped turn even if cleanup times out.
