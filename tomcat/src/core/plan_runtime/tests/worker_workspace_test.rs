@@ -99,6 +99,8 @@ fn worker_slot_leases_are_exclusive_and_recycle() {
         .map(|_| WorkerSlot::reserve(&root).unwrap())
         .collect();
     assert!(WorkerSlot::reserve(&root).is_err());
+    // Hold a duplicate of the file description, as a forked child does before exec.
+    let _inherited = one.lock.try_clone().unwrap();
     drop(one);
     assert_eq!(WorkerSlot::reserve(&root).unwrap().number, 1);
 }

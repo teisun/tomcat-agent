@@ -14,7 +14,13 @@ use std::{
 /// The file is intentionally not unlinked: close releases the lease even on process exit.
 pub(crate) struct WorkerSlot {
     pub number: u8,
-    _lock: fs::File,
+    lock: fs::File,
+}
+impl Drop for WorkerSlot {
+    fn drop(&mut self) {
+        // A forked process can still hold this file description until exec.
+        let _ = FileExt::unlock(&self.lock);
+    }
 }
 impl WorkerSlot {
     pub fn reserve(root: &Path) -> Result<Self, String> {
@@ -29,12 +35,7 @@ impl WorkerSlot {
                 .open(dir.join(format!("{number:02}.lock")))
                 .map_err(|e| e.to_string())?;
             match FileExt::try_lock_exclusive(&lock) {
-                Ok(()) => {
-                    return Ok(Self {
-                        number,
-                        _lock: lock,
-                    })
-                }
+                Ok(()) => return Ok(Self { number, lock }),
                 Err(e) if crate::infra::platform::is_lock_contended(&e) => continue,
                 Err(e) => return Err(format!("cannot reserve Worker slot: {e}")),
             }

@@ -200,6 +200,7 @@ fn drive(planned: bool) {
     let fx = setup_serve_fixture(&model.base_url);
     let root = &fx.workspace;
     git(root, &["init", "-q"]);
+    git(root, &["config", "core.autocrlf", "false"]);
     git(root, &["config", "user.name", "Trial"]);
     git(root, &["config", "user.email", "trial@example.invalid"]);
     fs::write(root.join("shared.txt"), "initial\n").unwrap();

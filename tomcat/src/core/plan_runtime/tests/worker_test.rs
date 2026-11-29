@@ -670,5 +670,6 @@ async fn exercise_worker_history(
     }
     assert!(history
         .iter()
-        .any(|m| m.contains(first["todosPath"].as_str().unwrap())));
+        .filter_map(|m| serde_json::from_str::<Value>(m).ok())
+        .any(|result| result["todos_path"] == first["todosPath"]));
 }

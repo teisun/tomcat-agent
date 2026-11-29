@@ -81,8 +81,14 @@ async fn spawn_then_read_then_stop_then_list() {
 
     // stop 后，list 中状态应为 Stopped。
     reg.stop(&ticket.task_id).await.expect("stop");
-    // 给 wait 任务一点点时间让 child reap 完成（status 不会被覆盖）。
-    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    // Stop requests termination; status is final only after the output drains.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        reg.wait_for_finish(&ticket.task_id),
+    )
+    .await
+    .expect("stop did not finish")
+    .expect("task");
     let infos = reg.list();
     assert_eq!(infos.len(), 1);
     assert_eq!(
