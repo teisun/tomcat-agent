@@ -24,7 +24,11 @@ async function agentsScreenshot(f:Fixture) {
     const body=page.locator('body');
     try {
       const news=page.getByRole('dialog',{name:/What's new/});
-      await page.addLocatorHandler(news,()=>news.getByRole('button',{name:'Close',exact:true}).click());
+      // Release notes appear asynchronously on a fresh local profile. Dismiss
+      // them before opening the picker: closing a modal also closes its menu.
+      await news.waitFor({state:'visible',timeout:12000});
+      await news.getByRole('button',{name:'Close',exact:true}).click();
+      await news.waitFor({state:'hidden'});
       await page.getByRole('navigation').getByRole('button',{name:'Agents',exact:true}).click({timeout:15000});
       await page.getByText('Tomcat AI Agent',{exact:true}).first().waitFor({state:'visible',timeout:15000});
       // Exercise the public Agents picker, not just its underlying CLI action.
@@ -44,7 +48,11 @@ async function agentsScreenshot(f:Fixture) {
   } finally {await browser.close();}
 }
 export async function vscodeAcceptance(f:Fixture) {
-  await agentsScreenshot(f);
+  let agentsFailure: unknown;
+  try { await agentsScreenshot(f); } catch (error) { agentsFailure=error; }
+  // Keep independent installed-extension evidence even on an upstream UI error.
+  // Reestablish its initial fixture selection without declaring the UI passed.
+  if(agentsFailure) await f.mp('tomcat','fixture-a/vendor/alpha');
   const ext=path.join(repo,'tomcat-vscode-ext'), harness=path.join(ext,'e2e-harness');
   const user=path.join(f.home,'u'), extensions=path.join(f.home,'e');
   const vsix=path.join(f.artifacts,'tomcat.vsix');
@@ -68,7 +76,7 @@ export async function vscodeAcceptance(f:Fixture) {
   } catch(e){failure=e;}
   const captures=f.captures(); await f.receipt('vscode-requests',captures);
   const usage=await f.mp('usage','--csv','all');await f.receipt('vscode-usage',usage);
-  if(failure) throw failure;
+  if(failure || agentsFailure) throw new AggregateError([agentsFailure,failure].filter(Boolean),'Magpie/VS Code visual acceptance failed');
   assert.deepEqual(captures.map(r=>r.model),['vendor/alpha','beta','original']);
   for(const id of ['fixture-a/vendor/alpha','fixture-b/beta']) assert.ok(usage.includes(`,tomcat,${id},`));
 }
