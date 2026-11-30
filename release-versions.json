@@ -1,7 +1,7 @@
 {
-  "cli": "0.2.10",
+  "cli": "0.2.11",
   "extension": {
-    "version": "0.2.29",
-    "bundledCli": "0.2.10"
+    "version": "0.2.30",
+    "bundledCli": "0.2.11"
   }
 }

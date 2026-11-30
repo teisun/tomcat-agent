@@ -1,8 +1,10 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-11-30 18:02 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-11-30 18:03 +0800 | ACTIVE | develop | - |
 
-### 子 Agent 模型选择器与设置页样式
+### 发布候选：CLI 0.2.11 / EXT 0.2.30
+
+- 以上一公开扩展 `ext-v0.2.29` 为基线，本版包含 `54ff068e` 的设置页调整。平台 VSIX 内置 CLI `0.2.11`；CLI 无功能改动。见 [0.2.30 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0230)。
 
 - **DONE**：「继承主会话模型」在下拉列表中显示为主标签，仍可按该文案搜索。调整设置输入框圆角、下拉焦点边框与子 Agent 设置直达链接的焦点提示。
 - **INTERFACE**：保存规则不变，选择继承仍清除该角色的模型覆盖；无协议或配置变更。

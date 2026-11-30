@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.30
+
+- In subagent model settings, **Inherit main conversation model** is now the main label of a searchable option. Selecting it still clears the role’s model override.
+- Refine the look of settings fields and model pickers. When a link opens a subagent settings section, the title indicates keyboard focus instead of outlining the whole section.
+- Platform-specific packages bundle CLI 0.2.11. This CLI patch has no functional changes. If you use the pure extension, update your external CLI to 0.2.11. Let active tasks finish before restarting the shared service.
+
 ## 0.2.29
 
 - The plan’s **Build** button stays readable while disabled: a spinner marks a running plan and a checkmark marks a completed one. The spinner stays still if you prefer reduced motion. Build and Resume work as before.
