@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.28
+
+- Keep a plan tab open across a reconnect or an edit and resend in chat. **Add to Tomcat Chat** puts the selected lines in the current session’s draft without sending them. If the sidebar is still loading, Tomcat won’t add the selection to an old draft.
+- **Resume** no longer queues a disconnected click for later. If the session is busy, Tomcat tells you to try again; if deletion starts during confirmation, it won’t switch models or start the plan.
+- Subagents can do other work while a shell command runs. They wait for their own background commands before reporting completion, without spending model turns on the wait. The subagent view shows when one is waiting; stopping it also cleans up its shell processes.
+- Platform-specific packages bundle CLI 0.2.9. If you use the pure extension, update your external CLI to 0.2.9. Let active tasks finish before restarting the shared service to use the new executable.
+
 ## 0.2.27
 
 - Long conversations use less extension memory. Switching back opens the latest page; scroll up to load earlier messages. New activity no longer replaces the page you are reading while you are scrolled up. Your saved history is unchanged.

@@ -1,8 +1,10 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-11-30 15:04 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-11-30 15:05 +0800 | ACTIVE | develop | - |
 
-### 后台 Shell 与计划预览恢复
+### 发版准备：CLI 0.2.9 / EXT 0.2.28
+
+- 以实际发布的 `ext-v0.2.27` 为基线，本版包含 `4cab01ee` 的后台 Shell 与计划预览修复。[0.2.28 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0228) 随发布提交打包；平台包固定内置 CLI `0.2.9`。
 
 - **DONE**：子 Agent 可在后台构建或测试时做独立工作；收尾时等待自己的 Shell 结果，不为等待调用模型。停止子任务会清理其进程树；主会话仍可保留开发服务器。
 - **INTERFACE**：显式后台与超时转后台均返回 `nextActions`。重连后原计划标签可继续 Add / Resume；断线点击不补执行，等待期间侧栏重建不会将选区写入旧草稿。
