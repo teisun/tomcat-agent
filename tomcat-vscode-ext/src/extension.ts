@@ -605,7 +605,8 @@ export function reopenerForHostRestart(settingsPanel: Pick<SettingsPanel, "revea
     // Panel tabs can report VS Code's internal "mainThreadWebview-" prefix.
     if (input instanceof vscode.TabInputWebview &&
         (input.viewType === SETTINGS_VIEW_TYPE || input.viewType === `mainThreadWebview-${SETTINGS_VIEW_TYPE}`)) {
-      return async () => settingsPanel.reveal("general");
+      const column = tab.group.viewColumn;
+      return async () => settingsPanel.reveal("general", undefined, column);
     }
     return undefined;
   };

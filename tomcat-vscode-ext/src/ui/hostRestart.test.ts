@@ -132,15 +132,20 @@ describe("reopenStaleTabs", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it("closes the inherited settings panel before revealing General", async () => {
-    const settings = add(makeGroup(1), new vscode.TabInputWebview("mainThreadWebview-tomcat.settings"));
-    const close = vi.spyOn(groups, "close");
+  it("restores General in the inherited settings tab's column even if its group disappears", async () => {
+    const split = makeGroup(2);
+    const settings = add(split, new vscode.TabInputWebview("mainThreadWebview-tomcat.settings"));
+    const close = vi.spyOn(groups, "close").mockImplementation(async () => {
+      (groups.all as vscode.TabGroup[]).pop();
+      split.viewColumn = 1;
+      return true;
+    });
     const reveal = vi.fn();
     start(reveal);
     expect(close).toHaveBeenCalledExactlyOnceWith(settings, true);
     expect(reveal).not.toHaveBeenCalled();
     await settle();
-    expect(reveal).toHaveBeenCalledExactlyOnceWith("general");
+    expect(reveal).toHaveBeenCalledExactlyOnceWith("general", undefined, 2);
   });
 
   it("does not reopen if VS Code declined to close the old tab", async () => {

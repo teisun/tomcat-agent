@@ -493,11 +493,15 @@ export class SettingsPanel implements vscode.Disposable {
     this.panel = undefined;
   }
 
-  reveal(route: SettingsRoute = "models", role?:import('../../shared/settingsProtocol').SubagentRole): void {
+  reveal(
+    route: SettingsRoute = "models",
+    role?: import("../../shared/settingsProtocol").SubagentRole,
+    viewColumn = vscode.ViewColumn.Active,
+  ): void {
     this.state.focusRole = role && route==='subagents' ? {role,revision:(this.state.focusRole?.revision ?? 0)+1} : undefined;
     this.setRoute(route);
     if (this.panel) {
-      this.panel.reveal(vscode.ViewColumn.Active, this.shouldPreserveFocus());
+      this.panel.reveal(viewColumn, this.shouldPreserveFocus());
       void this.refreshState();
       return;
     }
@@ -507,7 +511,7 @@ export class SettingsPanel implements vscode.Disposable {
       `Tomcat ${t("settings.title")}`,
       {
         preserveFocus: this.shouldPreserveFocus(),
-        viewColumn: vscode.ViewColumn.Active,
+        viewColumn,
       },
       {
         enableScripts: true,
