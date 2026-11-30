@@ -138,10 +138,11 @@ function parseModelView(value: WireModelView): SettingsModelView {
     keyPresent: value.keyPresent === true,
     maxOutputTokens:
       typeof value.maxOutputTokens === "number" ? value.maxOutputTokens : null,
-    keySource: value.keySource === "saved" || value.keySource === "environment" ? value.keySource : null,
+    keySource: value.keySource === "saved" || value.keySource === "environment" || value.keySource === "managed"
+      ? value.keySource : null,
     modelName: value.modelName ?? null,
     provider: value.provider,
-    source: value.source === "user" ? "user" : "builtin",
+    source: value.source === "managed" || value.source === "user" ? value.source : "builtin",
     supportedReasoningLevels: parseStringArray(value.supportedReasoningLevels),
     supportedSpeeds: value.supportedSpeeds ?? [],
     thinkingFormat: value.thinkingFormat ?? null,

@@ -290,6 +290,21 @@ describe("settings panel model management flow", () => {
     } finally { panel.dispose(); }
   });
 
+  it("retains externally managed model and key sources across the Serve-to-panel boundary", async () => {
+    const sources = ["managed", "future-source"];
+    const { panel } = createPanel({ messenger: { sendListModels: async () => ({
+      success: true, payload: { models: sources.map(source => ({ id: source, source, keySource: source, keyPresent: true,
+        api: "openai", provider: "external", apiKeyEnv: "" })) },
+    }) } });
+    try {
+      await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "ready", data: { route: "models" } });
+      expect(panel.__testingSnapshot().state.models).toMatchObject([
+        { id: "managed", source: "managed", keySource: "managed" },
+        { id: "future-source", source: "builtin", keySource: null },
+      ]);
+    } finally { panel.dispose(); }
+  });
+
   it("sets a listed model as default without rewriting it, then reports one sentence", async () => {
     const order: string[] = [];
     let defaultModelId = "gpt-5.4";
