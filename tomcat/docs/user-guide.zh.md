@@ -434,6 +434,12 @@ capabilities = { vision = true, files = true, tools = true, reasoning = true }
 - 切回官方：改回 `gpt-5.6`
 - `provider = "openai-gateway"` 默认会把 key 推断成 `OPENAI_GATEWAY_API_KEY`
 
+### 在 Magpie 的 Agents 页选模型
+
+使用包含受管模型支持的 Tomcat 构建，至少启动一次 CLI 或扩展。然后从仓库根执行 `magpie plugin add ./tomcat-magpie-plugin`，在 **Agents → Tomcat AI Agent** 选择模型。仅安装不改 Tomcat；连接才写 `~/.tomcat/models.d/magpie.json` 和 `llm.default_model`。用 `magpie tomcat default` 断开。独立 CLI 重开生效；共享 Serve 用 `list_models` 刷新，`tomcat serve models` 只作离线诊断。
+
+实测平台：macOS 26.3.1 x86_64、Magpie 0.1.5183、Tomcat CLI 0.2.11 加本改动、扩展 0.2.30、VS Code 1.147.0。重新打开 **Tomcat 设置 → 模型** 可刷新运行中的服务，未固定模型的新会话随后使用所选路由。[插件说明和手配示例](../../tomcat-magpie-plugin/README.zh.md)另列出原版 CLI 用法、回环限制、自定义 `work_dir` 和卸载方式。Tomcat 拒绝编辑或删除受管模型定义。
+
 ### 旧配置迁移
 
 `tomcat.config.toml` 以及合并的 `TOMCAT__*` 环境变量中，不认识或已删除的键会被忽略；启动时用一条警告日志列出路径，不改写文件。已知键的值类型错误或越界仍会报错。以后改变配置项的类型或含义时应使用新键名，使旧键仍可安全忽略。

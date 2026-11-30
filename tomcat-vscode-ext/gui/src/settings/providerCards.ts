@@ -45,7 +45,9 @@ export function buildProviderCards(input: {
 }): ProviderCardsResult {
   const groups = new Map<string, SettingsModelView[]>();
   for (const model of input.models) {
-    const slot = model.apiKeyEnv.trim();
+    // External credentials have no environment slot. Keep these cards apart
+    // from editable providers, including user providers with the same name.
+    const slot = model.source === "managed" ? `managed:${model.provider}` : model.apiKeyEnv.trim();
     const group = groups.get(slot);
     if (group) group.push(model);
     else groups.set(slot, [model]);
@@ -104,6 +106,7 @@ export function buildProviderCards(input: {
 
 /** The variable name is shown only when the user must remove it outside Tomcat. */
 export function keyStatusLabel(card: ProviderCard, t: Translator): string {
+  if (card.anchor.source === "managed") return t("models.managed");
   if (!card.keyPresent) return t("models.card.keyMissing");
   return card.keySource === "environment"
     ? t("models.card.keyEnv", { name: card.keyEnv })

@@ -177,6 +177,8 @@
   "model.description.google/gemini-4-neon": "Gemini 4 Neon：上下文最高 1M，最多输出 65,536 个 token，推理强度最高 xhigh。",
   "model.fieldRequired": "模型 `{id}` 的 {field} 不能为空。",
   "model.reloadFailed": "模型 `{id}` 写入后未能重新加载。",
+  "term.model.managed": "外部管理",
+  "model.managedReadOnly": "模型 `{id}` 由外部程序管理，请在该程序中断开或修改。",
   "model.builtinDelete": "模型 `{id}` 是内置模型，不能删除；如需自定义请覆盖或仅配置 API Key。",
   "model.notFound": "模型 `{id}` 不存在。",
   "model.selectionsCleared": "{count} 个会话选择 ({path})",

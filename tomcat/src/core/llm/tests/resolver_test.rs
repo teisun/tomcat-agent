@@ -18,6 +18,47 @@ fn model_prefs(path: &std::path::Path) -> Arc<ModelPrefsStore> {
     )
 }
 
+#[test]
+fn managed_calls_bind_a_fragment_key_to_the_same_catalog_as_the_endpoint() {
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path().join("models.d");
+    std::fs::create_dir(&dir).unwrap();
+    let write = |key| {
+        std::fs::write(dir.join("source.json"), serde_json::json!({"provider":"outside", "api":"openai", "api_key":key, "base_url":"http://127.0.0.1:1", "models":[{"id":"external/chat", "model_name":"provider/nested/chat"}]}).to_string()).unwrap()
+    };
+    write("first");
+    let mut cfg = AppConfig::default();
+    cfg.storage.work_dir = Some(work.path().to_string_lossy().into());
+    cfg.llm.default_model = "external/chat".into();
+    cfg.llm.title_model = Some("external/chat".into());
+    cfg.subagents.explorer = Some(Default::default());
+    cfg.subagents.explorer.as_mut().unwrap().model = Some("external/chat".into());
+    let catalog = SharedModelCatalog::load(&cfg).unwrap();
+    let resolver = DefaultLlmResolver::new(cfg.clone(), catalog.clone(), model_prefs(work.path()));
+    let first = resolver.resolve(LlmScene::Main, None).unwrap();
+    assert_eq!(first.key_source, "managed");
+    assert_eq!(first.model, "provider/nested/chat");
+    assert!(resolver.model_ready(None));
+    write("second");
+    catalog.reload(&cfg).unwrap();
+    let next = resolver.resolve(LlmScene::Main, None).unwrap();
+    assert!(!Arc::ptr_eq(&first.provider_impl, &next.provider_impl));
+    std::fs::write(dir.join("source.json"), "{}").unwrap();
+    catalog.reload(&cfg).unwrap();
+    let role = resolver.subagent_model(crate::infra::config::ModelRole::Explorer, "gpt-5.6");
+    assert_eq!(role, "external/chat");
+    assert!(matches!(
+        resolver.resolve(LlmScene::Main, Some(&role)),
+        Err(crate::AppError::ModelUnavailable { model_id, .. }) if model_id == role
+    ));
+    for scene in [LlmScene::Main, LlmScene::Title] {
+        assert!(matches!(
+            resolver.resolve(scene, None),
+            Err(crate::AppError::ModelUnavailable { .. })
+        ));
+    }
+}
+
 fn limit_test_entry(
     api: &str,
     context_window: Option<u32>,

@@ -36,6 +36,7 @@ use super::Speed;
 pub enum ModelSource {
     Builtin,
     User,
+    Managed,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -151,7 +152,13 @@ pub struct ProviderKeyView {
 
 impl ModelView {
     fn from_entry(catalog: &ModelCatalog, entry: ModelEntry) -> Self {
-        let api_key_env = inferred_api_key_env(&entry);
+        let (api_key_env, key_source) = if catalog.is_managed(&entry.id) {
+            (String::new(), Some(KeySource::Managed))
+        } else {
+            let slot = inferred_api_key_env(&entry);
+            let source = key_source_for_env(&slot);
+            (slot, source)
+        };
         Self {
             id: entry.id.clone(),
             model_name: entry.model_name.clone(),
@@ -173,13 +180,15 @@ impl ModelView {
             supported_reasoning_levels: entry.supported_reasoning_levels.clone(),
             supported_speeds: entry.supported_speeds.clone(),
             selected_speed: entry.resolve_speed(Speed::Standard),
-            source: if catalog.is_builtin_seed(&entry.id) {
+            source: if catalog.is_managed(&entry.id) {
+                ModelSource::Managed
+            } else if catalog.is_builtin_seed(&entry.id) {
                 ModelSource::Builtin
             } else {
                 ModelSource::User
             },
-            key_present: key_present_for_env(&api_key_env),
-            key_source: key_source_for_env(&api_key_env),
+            key_present: key_source.is_some(),
+            key_source,
             api_key_env,
         }
     }
@@ -328,7 +337,7 @@ pub fn resolve_provider_key_env_name(catalog: &ModelCatalog, raw: &str) -> Strin
     if let Some(entry) = catalog
         .entries_in_merge_order()
         .into_iter()
-        .find(|entry| entry.provider == candidate)
+        .find(|entry| !catalog.is_managed(&entry.id) && entry.provider == candidate)
     {
         return inferred_api_key_env(&entry);
     }
@@ -345,6 +354,7 @@ pub fn upsert_user_model(
     let path = ModelCatalog::default_user_path(cfg)?;
     with_file_lock(&models_lock_path(&path), || {
         let mut file = load_user_models_file(&path)?;
+        reject_managed(&ModelCatalog::load_from_path(cfg, path.clone())?, &entry.id)?;
         upsert_user_model_entry(&mut file, model_entry_to_user_model(&entry));
         let rendered = render_user_models_file(&file)?;
         validate_and_write_models(cfg, &path, rendered.as_bytes())?;
@@ -384,7 +394,9 @@ pub fn upsert_user_models(
     let path = ModelCatalog::default_user_path(cfg)?;
     with_file_lock(&models_lock_path(&path), || {
         let mut file = load_user_models_file(&path)?;
+        let catalog = ModelCatalog::load_from_path(cfg, path.clone())?;
         for entry in &entries {
+            reject_managed(&catalog, &entry.id)?;
             upsert_user_model_entry(&mut file, model_entry_to_user_model(entry));
         }
         let rendered = render_user_models_file(&file)?;
@@ -442,6 +454,7 @@ pub fn remove_user_model_with_config_path(
     let path = ModelCatalog::default_user_path(cfg)?;
     with_file_lock(&models_lock_path(&path), || {
         let current = ModelCatalog::load_from_path(cfg, path.clone())?;
+        reject_managed(&current, trimmed)?;
         if !current.is_user_model(trimmed) {
             if current.lookup(trimmed).is_some() {
                 return Err(AppError::Config(tr(
@@ -471,7 +484,9 @@ pub fn remove_provider(
         let slot_entries = current
             .entries_in_merge_order()
             .into_iter()
-            .filter(|entry| inferred_api_key_env(entry) == key_env)
+            .filter(|entry| {
+                !current.is_managed(&entry.id) && inferred_api_key_env(entry) == key_env
+            })
             .collect::<Vec<_>>();
         let ids = slot_entries
             .iter()
@@ -669,7 +684,7 @@ pub(crate) fn clear_provider_key(cfg: &AppConfig, env_name: &str) -> Result<bool
         if catalog
             .entries_in_merge_order()
             .iter()
-            .any(|entry| inferred_api_key_env(entry) == env_name)
+            .any(|entry| !catalog.is_managed(&entry.id) && inferred_api_key_env(entry) == env_name)
         {
             return Err(AppError::Config(format!(
                 "{env_name} is used by a model; manage it in Settings → Models"
@@ -686,6 +701,14 @@ pub(crate) fn clear_provider_key(cfg: &AppConfig, env_name: &str) -> Result<bool
             Ok(removed)
         })
     })
+}
+
+fn reject_managed(catalog: &ModelCatalog, id: &str) -> Result<(), AppError> {
+    if catalog.is_managed(id) {
+        Err(AppError::Config(tr("model.managedReadOnly", &[("id", id)])))
+    } else {
+        Ok(())
+    }
 }
 
 fn normalize_optional(value: Option<String>) -> Option<String> {

@@ -67,14 +67,15 @@ pub(super) fn read(
         .map(|entry| {
             let (key_env, key_source) = entry
                 .key_status(&catalog, saved_keys)
-                .map(|(slot, source)| (Some(slot), source))
+                .map(|(slot, source)| ((!slot.is_empty()).then_some(slot), source))
                 .unwrap_or_default();
             let shared_model_ids = models
                 .iter()
                 .filter(|model| {
-                    key_env
-                        .as_ref()
-                        .is_some_and(|slot| &inferred_api_key_env(model) == slot)
+                    !catalog.is_managed(&model.id)
+                        && key_env
+                            .as_ref()
+                            .is_some_and(|slot| &inferred_api_key_env(model) == slot)
                 })
                 .map(|model| model.id.clone())
                 .collect();
@@ -86,7 +87,7 @@ pub(super) fn read(
                 key_env,
                 key_source,
                 shared_model_ids,
-                can_save_key: saved_keys,
+                can_save_key: saved_keys && key_source != Some(KeySource::Managed),
             }
         })
         .collect();

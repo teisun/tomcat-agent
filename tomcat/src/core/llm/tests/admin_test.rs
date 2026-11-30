@@ -33,6 +33,46 @@ fn model_prefs(path: &std::path::Path) -> Arc<ModelPrefsStore> {
     )
 }
 
+#[test]
+#[serial(env_lock)]
+fn managed_entries_are_selectable_but_not_writable_or_env_consumers() {
+    use crate::core::llm::{admin, auth::KeySource};
+    let (work, cfg) = temp_cfg();
+    let fragments = work.path().join("models.d");
+    fs::create_dir(&fragments).unwrap();
+    fs::write(fragments.join("one.json"),r#"{"provider":"external","api":"openai","base_url":"http://127.0.0.1:1","api_key":"unique-secret","models":[{"id":"external/demo"}]}"#).unwrap();
+    let cat = ModelCatalog::load(&cfg).unwrap();
+    let view = list_model_views(&cat)
+        .into_iter()
+        .find(|v| v.id == "external/demo")
+        .unwrap();
+    assert!(view.key_present && view.api_key_env.is_empty());
+    assert_eq!(view.source, ModelSource::Managed);
+    assert_eq!(view.key_source, Some(KeySource::Managed));
+    assert!(!serde_json::to_string(&view)
+        .unwrap()
+        .contains("unique-secret"));
+    let mut input = custom_claude_input();
+    input.id = view.id.clone();
+    assert!(upsert_user_model(&cfg, input.clone()).is_err());
+    assert!(admin::upsert_user_models(&cfg, vec![custom_claude_input(), input]).is_err());
+    assert!(remove_user_model(&cfg, &view.id).is_err());
+    assert!(!cat.user_path().exists());
+    let config = work.path().join("tomcat.config.toml");
+    fs::write(&config, "[llm]\n").unwrap();
+    assert!(admin::set_default_model(&cfg, &config, &view.id, false).unwrap());
+    admin::set_utility_model(&cfg, &config, &view.id).unwrap();
+    admin::set_provider_key(
+        &cfg,
+        ProviderKeyInput {
+            env_name: "EXTERNAL_API_KEY".into(),
+            value: "another-key".into(),
+        },
+    )
+    .unwrap();
+    assert!(admin::clear_provider_key(&cfg, "EXTERNAL_API_KEY").unwrap());
+}
+
 fn custom_claude_input() -> ModelEntryInput {
     ModelEntryInput {
         id: "custom-claude".to_string(),

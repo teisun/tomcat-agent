@@ -1,0 +1,12 @@
+{
+  "name": "tomcat-magpie-agent",
+  "version": "0.1.0",
+  "description": "Select Tomcat AI Agent's startup model in Magpie without taking over its user model catalog.",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/teisun/Tomcat.git", "directory": "tomcat-magpie-plugin" },
+  "type": "module",
+  "files": ["tomcat.agent.js", "README.md", "README.zh.md"],
+  "keywords": ["magpie", "magpie-agent", "tomcat"],
+  "scripts": { "test": "node --test" },
+  "magpie": { "agent": "./tomcat.agent.js" }
+}

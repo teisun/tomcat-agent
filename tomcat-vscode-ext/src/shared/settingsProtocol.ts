@@ -22,8 +22,8 @@ export interface SettingsModelCapabilities {
   vision: boolean;
 }
 
-export type SettingsModelSource = "builtin" | "user";
-export type SettingsKeySource = "saved" | "environment";
+export type SettingsModelSource = import("../serveClient/wire").ModelSource;
+export type SettingsKeySource = import("../serveClient/wire").KeySource;
 export type SettingsRemoteModelsFailure = "auth" | "format" | "network" | "timeout" | "unsupported" | "unknown";
 
 export interface SettingsModelView {

@@ -13,6 +13,7 @@ use super::{ModelKeySub, ModelSub};
 pub(crate) fn format_model_cli_line(view: &ModelView) -> String {
     let source = match view.source {
         crate::core::llm::ModelSource::Builtin => tr("term.model.builtin", &[]),
+        crate::core::llm::ModelSource::Managed => tr("term.model.managed", &[]),
         crate::core::llm::ModelSource::User => tr("term.model.user", &[]),
     };
     let readiness = if view.key_present {

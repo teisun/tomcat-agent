@@ -11,11 +11,20 @@ use crate::infra::error::AppError;
 
 use super::catalog::ModelEntry;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Credential {
     pub provider: String,
     pub env_name: String,
     pub value: String,
+}
+
+impl std::fmt::Debug for Credential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credential")
+            .field("provider", &self.provider)
+            .field("env_name", &self.env_name)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -36,6 +45,7 @@ struct ManagedCredentialState {
 pub enum KeySource {
     Saved,
     Environment,
+    Managed,
 }
 
 fn managed_credential_state() -> &'static RwLock<ManagedCredentialState> {

@@ -8,12 +8,14 @@ on:
     paths:
       - "tomcat/**"
       - "tomcat-vscode-ext/**"
+      - "tomcat-magpie-plugin/**"
       - "scripts/dev-install.*"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
       - "tomcat/**"
       - "tomcat-vscode-ext/**"
+      - "tomcat-magpie-plugin/**"
       - "scripts/dev-install.*"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
@@ -158,6 +160,10 @@ jobs:
             tomcat-vscode-ext/package-lock.json
             tomcat-vscode-ext/gui/package-lock.json
           node-version: 22
+
+      - name: Test Magpie Agent package (no dependencies)
+        working-directory: tomcat-magpie-plugin
+        run: node --test
 
       - name: Install dependencies
         run: |
