@@ -1,0 +1,9 @@
+{
+  "package": "@magpie-community/agent-tomcat",
+  "kind": "agent",
+  "name": "Tomcat AI Agent",
+  "summary": {
+    "en": "Pick Tomcat's new-session model in Agents and share Magpie's catalog without rewriting user models or keys.",
+    "zh": "在 Agents 中选择 Tomcat 的新会话模型，共用 Magpie 模型清单，不改写用户模型或密钥。"
+  }
+}

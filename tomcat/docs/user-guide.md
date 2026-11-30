@@ -434,6 +434,12 @@ capabilities = { vision = true, files = true, tools = true, reasoning = true }
 - Switch back to the official endpoint: change it back to `gpt-5.6`
 - `provider = "openai-gateway"` defaults to the key name `OPENAI_GATEWAY_API_KEY`
 
+### Choosing a model in Magpie
+
+Use a Tomcat build with managed model support and start the CLI or extension once. Run `magpie plugin add ./tomcat-magpie-plugin` from the repository root, then pick a model in **Agents → Tomcat AI Agent**. Installation alone leaves Tomcat untouched; connecting writes `~/.tomcat/models.d/magpie.json` and `llm.default_model`. Disconnect with `magpie tomcat default`. Start a fresh CLI or refresh the shared Serve catalog with `list_models`; `tomcat serve models` is an offline diagnostic.
+
+See the [plugin guide and manual alternative](../../tomcat-magpie-plugin/README.md) for versions, loopback scope, custom work directories, refresh and removal. Managed entries are read-only: Tomcat never writes the fragments.
+
 ### Legacy Config Migration
 
 Unknown or removed keys in `tomcat.config.toml` (and its `TOMCAT__*` environment layer) are ignored. Startup logs one warning listing their paths; it does not rewrite the file. Invalid values for known keys still fail validation. When a setting's type or meaning changes, a new key name must be used so the old key remains safely ignorable.

@@ -1,0 +1,3 @@
+# Proposed community submission (not sent)
+
+For a future authorized PR to **magpie-community/plugins**, copy this package's JS, both READMEs, tests, license and manifest into `packages/tomcat/`. Set the community package name to `@magpie-community/agent-tomcat` and its `repository.directory` to `packages/tomcat`. Append `registry-entry.json` to the community `registry.json`. Run `node --test` from the staged package and the community repository's current gates. Include the real release and routing evidence; distinguish any unverified UI behavior. Maintainers control approval, publishing and Discover visibility. The standalone name is not a published install target.
