@@ -53,6 +53,13 @@ describe("PlanActionStrip", () => {
     expect(props.onBuild).toHaveBeenCalledTimes(1);
   });
 
+  it.each([["executing", "Building"], ["completed", "Built"]] as const)("renders %s without inviting another build", (state, label) => {
+    renderStrip({ fileState: state });
+    const button = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(!!button.querySelector(".codicon-modifier-spin")).toBe(state === "executing");
+  });
+
   it("labels a pending plan action as Resume", () => {
     renderStrip({ fileState: "pending" });
     expect(screen.getByTestId("plan-build").textContent).toBe("Resume");

@@ -1323,6 +1323,31 @@ async fn inspector_task_controls_use_only_their_own_registry() {
     }
 }
 
+#[tokio::test]
+async fn background_promotion_returns_same_actions_as_an_explicit_ticket() {
+    use crate::core::tools::primitive::BashTaskRegistry;
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Arc::new(BashTaskRegistry::new(dir.path().to_owned()));
+    let primitive: Arc<dyn PrimitiveExecutor> = Arc::new(MockPrimitiveExecutor);
+    let mut actions = Vec::new();
+    for explicit in [true, false] {
+        let call = ToolCallInfo { id: format!("bash-{explicit}"), name: "bash".into(), arguments: serde_json::json!({"command":"sleep 30", "foreground_wait_ms":8000, "run_in_background":explicit}).to_string() };
+        let (text, err, _) =
+            execute_tool(&primitive, &None, &Some(registry.clone()), None, &call).await;
+        assert!(!err, "{text}");
+        let ticket: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let id = ticket["taskId"].as_str().unwrap();
+        assert_eq!(ticket["message"].is_string(), !explicit);
+        actions.push(ticket["nextActions"].to_string().replace(id, "<id>"));
+    }
+    registry.stop_all_running().await.unwrap();
+    assert!(registry.list().iter().all(|t| matches!(
+        t.status,
+        crate::core::tools::primitive::BashTaskStatus::Stopped
+    )));
+    assert_eq!(actions[0], actions[1]);
+}
+
 /// 起后台 → 拉输出 → stop → list：bash.md §2.4.4 验收的端到端路径，
 /// 在 tool_exec 层用真实 BashTaskRegistry 走通。
 #[tokio::test]
@@ -1347,6 +1372,11 @@ async fn tool_exec_bash_background_full_lifecycle() {
     assert!(ticket["logPath"].as_str().is_some());
     assert!(ticket["startedAtUnixMs"].as_u64().is_some());
     assert_eq!(ticket["state"], "running_in_background");
+    assert_eq!(
+        ticket["nextActions"][1]["arguments"],
+        serde_json::json!({"task_id":ticket["taskId"], "block":true,"wait_ms":300000})
+    );
+    assert!(ticket.get("message").is_none());
     let task_id = ticket["taskId"]
         .as_str()
         .expect("ticket 含 taskId")

@@ -8,9 +8,11 @@ export function PlanBuildButton({ state, disabled, testId, onBuild }: {
   onBuild(): void;
 }) {
   const t = useT();
+  const building = state === "executing";
+  const label = building ? "plan.building" : state === "completed" ? "plan.built" : state === "pending" ? "common.resume" : "plan.build";
   return (
-    <button className="tc-button tc-plan-build-button" data-testid={testId} disabled={disabled} onClick={onBuild} type="button">
-      {t(state === "pending" ? "common.resume" : "plan.build")}
+    <button className="tc-button tc-plan-build-button" data-testid={testId} aria-busy={building || undefined} disabled={disabled || building || state === "completed"} onClick={onBuild} type="button">
+      {t(label)}{building && <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />}
     </button>
   );
 }

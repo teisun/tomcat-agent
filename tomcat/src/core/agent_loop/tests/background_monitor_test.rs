@@ -14,6 +14,154 @@ use crate::infra::DefaultEventBus;
 
 use super::mocks::{test_binding, MockPrimitiveExecutor};
 
+#[tokio::test]
+async fn background_settlement_follows_queue_and_respects_tool_claims() {
+    use crate::core::agent_loop::background_signal::{spawn_completion_subscriber, SettledTasks};
+    use crate::core::agent_loop::{BackgroundCompletionRoutes, CompletionRoute};
+    use parking_lot::Mutex;
+
+    let dir = tempfile::tempdir().unwrap();
+    let registry = Arc::new(BashTaskRegistry::new(dir.path().to_owned()));
+    let routes = BackgroundCompletionRoutes::default();
+    let queue: Arc<Mutex<Vec<ChatMessage>>> = Default::default();
+    let settled = SettledTasks::default();
+    let handle = spawn_completion_subscriber(
+        registry.clone(),
+        routes.clone(),
+        queue.clone(),
+        settled.clone(),
+        {
+            let queue = queue.clone();
+            let settled = settled.clone();
+            move |id, _| {
+                assert_eq!(queue.lock().len(), 1);
+                assert!(!settled.lock().contains(id));
+            }
+        },
+    );
+    let claimed = registry
+        .spawn(
+            "while [ ! -f release ]; do sleep 0.05; done".into(),
+            Some(dir.path().into()),
+        )
+        .await
+        .unwrap()
+        .task_id;
+    routes
+        .lock()
+        .insert(claimed.clone(), CompletionRoute::ToolWillDeliver);
+    std::fs::write(dir.path().join("release"), "").unwrap();
+    let unclaimed = registry
+        .spawn("echo done".into(), None)
+        .await
+        .unwrap()
+        .task_id;
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            if settled.lock().len() == 2 {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(queue.lock().len(), 1);
+    assert!(queue.lock()[0].text_content().unwrap().contains(&unclaimed));
+    handle.abort();
+    assert!(handle.await.unwrap_err().is_cancelled());
+}
+
+/// Use the waiting event as a barrier instead of guessing how long a model turn takes.
+#[tokio::test]
+async fn child_background_hold_resumes_settles_or_interrupts_without_spending_model_turns() {
+    use super::mocks::RecordingStreamLlmProvider;
+    use crate::core::agent_loop::{AgentRunOutcome, SubagentType};
+    use crate::infra::EventBus;
+    for action in ["finish", "stop-shell", "interrupt"] {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = Arc::new(BashTaskRegistry::new(dir.path().join("logs")));
+        let task = registry
+            .spawn(
+                "while [ ! -f release ]; do sleep 0.05; done; echo SHELL_RESULT".into(),
+                Some(dir.path().to_owned()),
+            )
+            .await
+            .unwrap();
+        let text = || {
+            vec![
+                Ok(StreamEvent::ContentDelta {
+                    delta: "report".into(),
+                }),
+                Ok(StreamEvent::FinishReason {
+                    reason: "stop".into(),
+                }),
+            ]
+        };
+        let (llm, requests) = RecordingStreamLlmProvider::new(vec![text(), text()]);
+        let bus = Arc::new(DefaultEventBus::new());
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        bus.on(
+            "background.waiting",
+            Box::new(move |_| {
+                tx.send(()).unwrap();
+                Ok(())
+            }),
+        );
+        let cancel = CancellationToken::new();
+        let mut agent = AgentLoop::new(
+            test_binding(Arc::new(llm), "gpt-4"),
+            Arc::new(MockPrimitiveExecutor),
+            bus,
+            AgentLoopConfig {
+                subagent_type: SubagentType::Explorer,
+                ..Default::default()
+            },
+            cancel.clone(),
+        )
+        .with_bash_task_registry(registry.clone());
+        let run = tokio::spawn(async move { agent.run(vec![ChatMessage::user("report")]).await });
+        let timeout = std::time::Duration::from_secs(10);
+        tokio::time::timeout(timeout, rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(requests.0.lock().unwrap().len(), 1);
+        match action {
+            "finish" => std::fs::write(dir.path().join("release"), "").unwrap(),
+            "stop-shell" => registry.stop(&task.task_id).await.unwrap(),
+            _ => cancel.cancel(),
+        }
+        let outcome = tokio::time::timeout(timeout, run).await.unwrap().unwrap();
+        registry.stop_all_running().await.unwrap();
+        assert!(rx.try_recv().is_err(), "only announce once");
+        let reqs = requests.0.lock().unwrap();
+        if action == "interrupt" {
+            assert!(
+                matches!(outcome, AgentRunOutcome::Interrupted(ref r) if r.final_text == "report")
+            );
+        } else {
+            assert!(matches!(outcome, AgentRunOutcome::Completed(_)));
+        }
+        if action == "finish" {
+            assert_eq!(reqs.len(), 2);
+            assert_eq!(
+                reqs[1]
+                    .messages
+                    .iter()
+                    .filter(|m| m
+                        .text_content()
+                        .is_some_and(|s| s.contains("<background-task-finished task_id=")
+                            && s.contains("SHELL_RESULT")))
+                    .count(),
+                1
+            );
+        } else {
+            assert_eq!(reqs.len(), 1);
+        }
+    }
+}
+
 struct HungTaskBoundedProvider {
     requests: StdMutex<Vec<ChatRequest>>,
     task_id: StdMutex<Option<String>>,

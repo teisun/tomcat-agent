@@ -19,7 +19,9 @@ fn activity(event: &str, payload: &serde_json::Value) -> Option<String> {
             .next()
             .filter(|s| !s.is_empty())
     };
+    const WAITING: &str = "Waiting for background shell…";
     Some(match event {
+        "background.waiting" => WAITING.into(),
         "turn_start" => "Thinking…".into(),
         "auto_compaction_start" | "foreground_compaction_start" => "Compacting context…".into(),
         "tool_execution_start" => match payload["toolName"].as_str() {
@@ -50,6 +52,7 @@ fn activity(event: &str, payload: &serde_json::Value) -> Option<String> {
                     format!("Searching \"{excerpt}\"")
                 },
             ),
+            Some("task_output") if args["block"] == true => WAITING.into(),
             Some("bash") => "Checking workspace…".into(),
             Some("todos") => "Updating checklist…".into(),
             _ => "Using tool…".into(),
@@ -125,6 +128,11 @@ mod tests {
             label("search_files", json!({"pattern":"查".repeat(41)})),
             format!("Searching \"{}…\"", "查".repeat(40))
         );
+        assert_eq!(
+            label("task_output", json!({"block":true})),
+            activity("background.waiting", &json!({})).unwrap()
+        );
+        assert_eq!(label("task_output", json!({"block":false})), "Using tool…");
         assert_eq!(activity("message_end", &json!({})), None);
     }
 }

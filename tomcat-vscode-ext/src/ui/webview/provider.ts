@@ -630,7 +630,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
   }> = [];
   private readonly fileRefreshes = new Map<string, { dirty: boolean; promise: Promise<void> }>();
   private readonly fileSubscriptions: vscode.Disposable[] = [];
-  private fileGeneration = 0;
+  private connectionGeneration = 0;
   private readonly closedFileSessions = new Set<string>();
   private disposed = false;
   private childView?: {parent:string;child:string};
@@ -641,6 +641,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     void this.deps.messenger.request({type:'close_child_view',sessionId:view.parent}).catch(()=>{});
   }
   private initialized?: InitializeResult;
+  private bootstrapping?: Promise<void>;
   private isReady = false;
   private serveConnectionStatus: ServeConnectionStatus = "connecting";
   /** Advances whenever the rendered document is replaced or invalidated. */
@@ -803,7 +804,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     this.errorRecovery.clear();
     this.sessionsAwaitingErrorHistoryRefresh.clear();
     this.messageQueue.reset(new Set(this.pendingDeletions.keys()));
-    this.fileGeneration += 1;
+    this.connectionGeneration += 1;
     this.fileRefreshes.clear();
     this.closedFileSessions.clear();
     this.initialized = undefined;
@@ -858,7 +859,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     this.view = undefined;
     this.isReady = false;
     this.webviewGeneration += 1;
-    this.fileGeneration += 1;
+    this.connectionGeneration += 1;
     this.fileSubscriptions.forEach((subscription) => subscription.dispose());
     this.contextSearchTokenSource?.cancel();
     this.contextSearchTokenSource?.dispose();
@@ -2010,7 +2011,36 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     await this.selectSession(preferredSessionId, { strict: true });
   }
 
-  private async bootstrapWithConnectionState(): Promise<void> {
+  private bootstrapWithConnectionState(): Promise<void> {
+    const work = this.restoreSidebarSession().finally(() => {
+      if (this.bootstrapping === work) this.bootstrapping = undefined;
+    });
+    this.bootstrapping = work;
+    return work;
+  }
+
+  /** A ready document is not necessarily a restored session. Never replay a
+   * click across a reconnect, or create a session just to receive that click. */
+  async readySessionId(focus?: () => Promise<void>): Promise<string | null> {
+    // Focus may mount the sidebar; never carry a disconnected click through that wait.
+    const generation = this.connectionGeneration;
+    const wasReady = this.peekState().connectionStatus === "ready";
+    if (focus) await focus();
+    if (!wasReady || generation !== this.connectionGeneration || this.peekState().connectionStatus !== "ready") return null;
+    const document = this.webviewGeneration;
+    try {
+      await this.waitUntilReady();
+      await this.bootstrapping;
+    } catch {
+      return null;
+    }
+    const { activeSessionId: id, connectionStatus } = this.peekState();
+    if (document !== this.webviewGeneration || generation !== this.connectionGeneration) return null;
+    if (connectionStatus !== "ready" || !id || this.sessionBlocked(id)) return null;
+    return id;
+  }
+
+  private async restoreSidebarSession(): Promise<void> {
     // A handshake failure belongs to the connection supervisor, which owns process restart and
     // its fatal-state notification. Only failures after this point are "connected but degraded".
     try {
@@ -2836,16 +2866,19 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         return;
       }
       case "setPlanMode": {
+        if (intent.data.action === "build") {
+          // The rendered card already identifies the target; don't wait for a reconnect or open a session.
+          const target = intent.data.sessionId ?? this.peekState().activeSessionId;
+          if (target) await this.buildPlan(target, intent.data.planId);
+          else void vscode.window.showWarningMessage(t("host.sidebarNotReady"));
+          return;
+        }
         await this.ensureInitialized();
         const sessionId = await this.ensureWebviewSessionWithoutHistory(
           intent.data.sessionId ?? null,
         );
         if (!sessionId) {
           await this.postState();
-          return;
-        }
-        if (intent.data.action === "build") {
-          await this.runPlanBuild(sessionId, intent.data.planId);
           return;
         }
         if (this.peekState().sessionViews[sessionId]?.busy || this.messageQueue.isRunning(sessionId) || this.messageQueue.hasInFlight(sessionId)) {
@@ -2923,7 +2956,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         const session = this.peekState().sessionViews[sessionId];
         let success = false;
         let detail: string | undefined;
-        const generation = this.fileGeneration;
+        const generation = this.connectionGeneration;
         const initialized = this.initialized;
         if (!initialized || !hasServeCapability(initialized, "session_files") || !session || this.closedFileSessions.has(sessionId)) return;
         if (session.busy || session.commandPending) {
@@ -2948,7 +2981,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           detail = sessionFileErrorText(error, paths.length === 1 ? path.basename(paths[0]) : t("host.file.selected"), keeping ? "host.bridge.keep" : "host.bridge.undo");
           void vscode.window.showWarningMessage(detail);
         } finally {
-          if (!this.disposed && generation === this.fileGeneration && initialized === this.initialized && !this.closedFileSessions.has(sessionId)) {
+          if (!this.disposed && generation === this.connectionGeneration && initialized === this.initialized && !this.closedFileSessions.has(sessionId)) {
             this.stateStore.setCommandPending(sessionId, false);
             this.messageQueue.dispatch(sessionId);
             await this.refreshSessionFiles(sessionId);
@@ -3623,7 +3656,19 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
    * Single build path shared by the chat PlanFileCard and the plan preview
    * editor: apply the global build model (when set) before entering build mode.
    */
-  private async runPlanBuild(sessionId: string, planId?: string | null): Promise<void> {
+  async buildPlan(sessionId: string, planId?: string | null): Promise<void> {
+    const busy = () => {
+      if (this.sessionQuiescent(sessionId)) return false;
+      void vscode.window.showWarningMessage(t("host.buildBusy"));
+      return true;
+    };
+    const generation = this.connectionGeneration;
+    const connected = () => {
+      if (generation === this.connectionGeneration && this.serveConnectionStatus === "ready") return true;
+      void vscode.window.showWarningMessage(t("host.sidebarNotReady"));
+      return false;
+    };
+    if (!connected() || busy()) return;
     const buildModel = this.readBuildModelConfig();
     if (!(await this.confirmBuildModel(buildModel, this.sessionModel(sessionId)))) {
       // 取消就是彻底取消：既不 build，也不动会话模型。
@@ -3641,16 +3686,25 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       await this.postState();
       return;
     }
+    if (!connected()) return;
+    // Deletion is local intent, not a connection failure. Once claimed, commandPending
+    // prevents deletion from starting until the build settles.
+    if (this.sessionBlocked(sessionId)) {
+      void vscode.window.showWarningMessage(t("session.delete.pending"));
+      return;
+    }
+    if (busy()) return; // confirmation was asynchronous; claim before the next await
+    this.stateStore.setCommandPending(sessionId, true);
     try {
+      await this.postState();
+      if (!connected()) return;
       if (buildModel) {
         const modelResponse = await this.deps.messenger.sendSetModel(sessionId, buildModel);
         if (!modelResponse.success) {
-          this.stateStore.appendMessage(
-            sessionId,
-            "error",
-            modelResponse.error ?? t("host.modelSwitchFailed"),
-          );
+          this.reportBuildFailure(sessionId, modelResponse.error === "busy" ? "busy" : modelResponse.error === "read_only_session" ? modelResponse.error : t("host.modelSwitchFailed"));
+          return;
         }
+        if (!connected()) return;
       }
       const response = await this.deps.messenger.sendSetPlanMode({
         action: "build",
@@ -3658,36 +3712,32 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         sessionId,
       });
       if (!response.success) {
-        this.stateStore.appendMessage(
-          sessionId,
-          "error",
-          response.error ?? t("host.planModeFailed"),
-        );
+        this.reportBuildFailure(sessionId, response.error ?? t("host.planModeFailed"));
+        return;
       }
+      if (buildModel) await this.refreshModels();
+      await this.refreshSessionHistory(sessionId);
     } catch (error) {
-      this.stateStore.appendMessage(
-        sessionId,
-        "error",
-        formatBridgeError("host.bridge.planMode", error),
-      );
+      this.stateStore.appendMessage(sessionId, "error", formatBridgeError("host.bridge.planMode", error));
+    } finally {
+      if (generation === this.connectionGeneration) {
+        try {
+          await this.refreshSessionState(sessionId, { trustBusy: true });
+        } finally {
+          this.stateStore.setCommandPending(sessionId, false);
+          this.messageQueue.dispatch(sessionId);
+          await this.postState();
+        }
+      }
     }
-    if (buildModel) {
-      await this.refreshModels();
-    }
-    await this.refreshSessionState(sessionId, { trustBusy: true });
-    await this.refreshSessionHistory(sessionId);
-    await this.postState();
   }
 
-  /** Public build entry for the plan preview editor (ensures a session first). */
-  async buildPlan(planId: string | null): Promise<void> {
-    await this.ensureInitialized();
-    const sessionId = await this.ensureWebviewSessionWithoutHistory(null);
-    if (!sessionId) {
-      await this.postState();
-      return;
-    }
-    await this.runPlanBuild(sessionId, planId);
+  private reportBuildFailure(sessionId: string, code: string): void {
+    if (code === "busy") { void vscode.window.showWarningMessage(t("host.buildBusy")); return; }
+    const reason = code === "plan_build_blocked" ? t("host.buildBlocked")
+      : code === "plan_not_found" ? t("host.buildPlanNotFound")
+      : code === "read_only_session" ? t("host.buildReadOnly") : code;
+    this.stateStore.appendMessage(sessionId, "error", t("host.buildFailed", { reason }));
   }
 
   private async refreshModels(options: { strict?: boolean } = {}): Promise<void> {
@@ -3868,7 +3918,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     if (this.disposed || this.closedFileSessions.has(sessionId) || !this.initialized || !hasServeCapability(this.initialized, "session_files") || !this.peekState().sessionViews[sessionId]) return Promise.resolve();
     const existing = this.fileRefreshes.get(sessionId);
     if (existing) { existing.dirty = true; return existing.promise; }
-    const generation = this.fileGeneration;
+    const generation = this.connectionGeneration;
     const initialized = this.initialized;
     const entry = { dirty: false, promise: Promise.resolve() };
     entry.promise = (async () => {
@@ -3876,15 +3926,15 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         entry.dirty = false;
         try {
           const result = await this.deps.sessionRouter.getSessionFiles(sessionId);
-          if (this.disposed || this.closedFileSessions.has(sessionId) || generation !== this.fileGeneration || initialized !== this.initialized || !this.peekState().sessionViews[sessionId]) return;
+          if (this.disposed || this.closedFileSessions.has(sessionId) || generation !== this.connectionGeneration || initialized !== this.initialized || !this.peekState().sessionViews[sessionId]) return;
           this.stateStore.setSessionFiles(sessionId, { sourceTurnId: result.sourceTurnId ?? null, files: result.files.map((file) => ({ ...file, displayPath: vscode.workspace.asRelativePath?.(file.path, false) ?? file.path })) });
         } catch (error) {
-          if (this.disposed || this.closedFileSessions.has(sessionId) || generation !== this.fileGeneration || !this.peekState().sessionViews[sessionId]) return;
+          if (this.disposed || this.closedFileSessions.has(sessionId) || generation !== this.connectionGeneration || !this.peekState().sessionViews[sessionId]) return;
           const prior = this.peekState().sessionViews[sessionId].sessionFiles;
           this.stateStore.setSessionFiles(sessionId, { sourceTurnId: prior?.sourceTurnId ?? null, files: prior?.files ?? [], error: error instanceof Error ? error.message : String(error) });
         }
         await this.postSessionView(sessionId);
-      } while (entry.dirty && generation === this.fileGeneration && !this.disposed);
+      } while (entry.dirty && generation === this.connectionGeneration && !this.disposed);
     })().finally(() => { if (this.fileRefreshes.get(sessionId) === entry) this.fileRefreshes.delete(sessionId); });
     this.fileRefreshes.set(sessionId, entry);
     return entry.promise;

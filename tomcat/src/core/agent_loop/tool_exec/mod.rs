@@ -134,13 +134,15 @@ impl ToolExecOutcome {
     }
 }
 
+pub(super) const TASK_OUTPUT_TICK_MS: u64 = 500;
+
 #[derive(Clone, Copy)]
 pub(super) struct MessageQueues<'a> {
     pub follow_up: &'a parking_lot::Mutex<Vec<crate::core::llm::ChatMessage>>,
     pub steering: &'a parking_lot::Mutex<super::SteeringInbox>,
 }
 impl MessageQueues<'_> {
-    fn has_message(self) -> bool {
+    pub(super) fn has_message(self) -> bool {
         !self.follow_up.lock().is_empty() || !self.steering.lock().is_empty()
     }
 }

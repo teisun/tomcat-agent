@@ -2440,12 +2440,14 @@ describe("plan build orchestration", () => {
     });
   }
 
-  function stubBuildInternals(provider: TomcatWebviewViewProvider): {
+  async function stubBuildInternals(provider: TomcatWebviewViewProvider): Promise<{
     postState: ReturnType<typeof vi.spyOn>;
     refreshModels: ReturnType<typeof vi.spyOn>;
     refreshSessionHistory: ReturnType<typeof vi.spyOn>;
     refreshSessionState: ReturnType<typeof vi.spyOn>;
-  } {
+  }> {
+    await provider.setServeConnectionState("ready");
+    (provider as any).stateStore.setActiveSession("s1"); // A real card has a view to own commandPending.
     vi.spyOn(provider as any, "ensureInitialized").mockResolvedValue({ sessionId: "s1" } as never);
     vi.spyOn(provider as any, "ensureWebviewSessionWithoutHistory").mockResolvedValue("s1");
     const refreshModels = vi
@@ -2497,9 +2499,9 @@ describe("plan build orchestration", () => {
     const sendSetModel = vi.fn().mockResolvedValue({ success: true });
     const sendSetPlanMode = vi.fn().mockResolvedValue({ success: true });
     const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
-    const { refreshModels, refreshSessionHistory } = stubBuildInternals(provider);
+    const { refreshModels, refreshSessionHistory } = await stubBuildInternals(provider);
 
-    await provider.buildPlan("plan-1");
+    await provider.buildPlan("s1", "plan-1");
 
     expect(sendSetModel).toHaveBeenCalledWith("s1", "gpt-5.4");
     expect(sendSetPlanMode).toHaveBeenCalledWith({
@@ -2521,13 +2523,13 @@ describe("plan build orchestration", () => {
     const sendSetModel = vi.fn().mockResolvedValue({ success: true });
     const sendSetPlanMode = vi.fn().mockResolvedValue({ success: true });
     const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
-    const { postState, refreshModels } = stubBuildInternals(provider);
+    const { postState, refreshModels } = await stubBuildInternals(provider);
     vi.spyOn(provider as any, "confirmBuildModel").mockImplementation(async () => {
       __testing.setConfiguration("tomcat.plan.buildModel", "");
       return true;
     });
 
-    await provider.buildPlan("plan-1");
+    await provider.buildPlan("s1", "plan-1");
 
     expect(sendSetModel).not.toHaveBeenCalled();
     expect(sendSetPlanMode).not.toHaveBeenCalled();
@@ -2540,9 +2542,9 @@ describe("plan build orchestration", () => {
     const sendSetModel = vi.fn().mockResolvedValue({ success: true });
     const sendSetPlanMode = vi.fn().mockResolvedValue({ success: true });
     const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
-    const { refreshModels } = stubBuildInternals(provider);
+    const { refreshModels } = await stubBuildInternals(provider);
 
-    await provider.buildPlan("plan-1");
+    await provider.buildPlan("s1", "plan-1");
 
     expect(sendSetModel).not.toHaveBeenCalled();
     expect(sendSetPlanMode).toHaveBeenCalledWith({
@@ -2555,12 +2557,102 @@ describe("plan build orchestration", () => {
     provider.dispose();
   });
 
+  it.each(["plan_not_found", "read_only_session", "plan_build_blocked", "plan_io_error", "busy"])("keeps the build rejection visible: %s", async (error) => {
+    const sendSetPlanMode = vi.fn().mockResolvedValue({ success: false, error });
+    const provider = createBuildProvider({ sendSetPlanMode });
+    const { refreshSessionHistory } = await stubBuildInternals(provider);
+    const warning = vi.spyOn(vscode.window, "showWarningMessage");
+    await provider.buildPlan("s1", "plan-1");
+    expect(sendSetPlanMode).toHaveBeenCalledTimes(1);
+    expect(refreshSessionHistory).not.toHaveBeenCalled();
+    if (error === "busy") expect(warning).toHaveBeenCalledWith(translate("en", "host.buildBusy"));
+    else {
+      const reason = error === "plan_not_found" ? "the plan file was not found" : error === "read_only_session" ? "this session is running in another window and is view-only here" : error === "plan_build_blocked" ? "it is already running or finished" : error;
+      expect(provider.currentState().sessionViews.s1?.timeline).toContainEqual(expect.objectContaining({ kind: "error", text: translate("en", "host.buildFailed", { reason }) }));
+    }
+    provider.dispose();
+  });
+
+  it("rejects a second click while a build is pending; a failed model switch never starts execution", async () => {
+    __testing.setConfiguration("tomcat.plan.buildModel", "chosen");
+    let resolve!: (r: { success: boolean }) => void;
+    const sendSetModel = vi.fn(() => new Promise(r => { resolve = r; }));
+    const sendSetPlanMode = vi.fn();
+    const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
+    await stubBuildInternals(provider);
+    const build = provider.buildPlan("s1", "plan-1");
+    await vi.waitFor(() => expect(sendSetModel).toHaveBeenCalledOnce());
+    expect(provider.currentState().sessionViews.s1.commandPending).toBe(true);
+    await provider.buildPlan("s1", "plan-1");
+    expect(sendSetModel).toHaveBeenCalledOnce();
+    resolve({ success: false });
+    await build;
+    expect(sendSetPlanMode).not.toHaveBeenCalled();
+    expect(provider.currentState().sessionViews.s1.commandPending).toBe(false);
+    provider.dispose();
+  });
+
+  it.each(["reconnect", "delete"] as const)("cancels when %s starts during model confirmation", async (change) => {
+    __testing.setConfiguration("tomcat.plan.buildModel", "chosen");
+    const sendSetModel = vi.fn(), sendSetPlanMode = vi.fn();
+    const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
+    await stubBuildInternals(provider);
+    const warn = vi.spyOn(vscode.window, "showWarningMessage");
+    vi.spyOn(provider as any, "confirmBuildModel").mockImplementation(async () => {
+      if (change === "reconnect") await provider.setServeConnectionState("reconnecting"); // before generation advances
+      else (provider as any).pendingDeletions.set("s1", {});
+      return true;
+    });
+    await provider.buildPlan("s1", "plan-1");
+    expect(warn).toHaveBeenCalledWith(translate("en", change === "reconnect" ? "host.sidebarNotReady" : "session.delete.pending"));
+    expect(sendSetModel).not.toHaveBeenCalled();
+    expect(sendSetPlanMode).not.toHaveBeenCalled();
+    provider.dispose();
+  });
+
+  it("does not park a disconnected card click behind initialization", async () => {
+    const sendSetModel = vi.fn(), sendSetPlanMode = vi.fn();
+    const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
+    await stubBuildInternals(provider);
+    await provider.setServeConnectionState("reconnecting");
+    await provider.dispatchTestIntent({ type: "setPlanMode", messageId: "card", data: { action: "build", sessionId: "s1", planId: "plan-1" } });
+    await provider.setServeConnectionState("ready");
+    expect((provider as any).ensureInitialized).not.toHaveBeenCalled();
+    expect((provider as any).ensureWebviewSessionWithoutHistory).not.toHaveBeenCalled();
+    expect(sendSetModel).not.toHaveBeenCalled();
+    expect(sendSetPlanMode).not.toHaveBeenCalled();
+    provider.dispose();
+  });
+
+  it("uses the explicit target on a healthy connection even when the sidebar is degraded", async () => {
+    const sendSetPlanMode = vi.fn().mockResolvedValue({ success: true });
+    const provider = createBuildProvider({ sendSetPlanMode });
+    await stubBuildInternals(provider);
+    (provider as any).stateStore.setActiveSession("other");
+    (provider as any).stateStore.setConnectionStatus("degraded");
+    await provider.buildPlan("s1", "plan-1");
+    expect(sendSetPlanMode).toHaveBeenCalledExactlyOnceWith({ action: "build", planId: "plan-1", sessionId: "s1" });
+    provider.dispose();
+  });
+
+  it("never sends build on a replacement connection after a model switch", async () => {
+    __testing.setConfiguration("tomcat.plan.buildModel", "chosen");
+    const sendSetPlanMode = vi.fn();
+    const sendSetModel = vi.fn(async () => { provider.prepareForServeReconnect(); return { success: true }; });
+    const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
+    await stubBuildInternals(provider);
+    await provider.buildPlan("s1", "plan-1");
+    expect(sendSetModel).toHaveBeenCalledOnce();
+    expect(sendSetPlanMode).not.toHaveBeenCalled();
+    provider.dispose();
+  });
+
   it("routes a card setPlanMode build intent through the same build path", async () => {
     __testing.setConfiguration("tomcat.plan.buildModel", "gpt-5.4");
     const sendSetModel = vi.fn().mockResolvedValue({ success: true });
     const sendSetPlanMode = vi.fn().mockResolvedValue({ success: true });
     const provider = createBuildProvider({ sendSetModel, sendSetPlanMode });
-    stubBuildInternals(provider);
+    await stubBuildInternals(provider);
 
     await (provider as any).handleIntent({
       data: { action: "build", planId: "plan-1", sessionId: "s1" },
@@ -2937,6 +3029,38 @@ describe("serve connection readiness", () => {
     provider.dispose();
   });
 
+  it("does not park a disconnected click; once connected it waits for the current session", async () => {
+    const provider = createProvider(async () => ({ capabilities: [] }));
+    const wait = vi.spyOn(provider, "waitUntilReady").mockResolvedValue(undefined);
+    expect(await provider.readySessionId()).toBeNull();
+    expect(wait).not.toHaveBeenCalled();
+    await provider.setServeConnectionState("ready");
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(provider as any, "bootstrap").mockImplementation(async () => { await gate; (provider as any).setActiveSession("restored"); });
+    const bootstrap = provider.dispatchTestIntent({ type: "ready", messageId: "restore" });
+    await vi.waitFor(() => expect((provider as any).bootstrapping).toBeDefined());
+    const click = provider.readySessionId();
+    release();
+    await bootstrap;
+    expect(await click).toBe("restored");
+    wait.mockRejectedValueOnce(new Error("timeout"));
+    expect(await provider.readySessionId()).toBeNull();
+    (provider as any).stateStore.setConnectionStatus("degraded");
+    expect(await provider.readySessionId()).toBeNull();
+    provider.dispose();
+  });
+
+  it("does not revive a preview command when connectivity recovers during sidebar focus", async () => {
+    const provider = createProvider(async () => ({}));
+    (provider as any).setActiveSession("cached");
+    await provider.setServeConnectionState("reconnecting");
+    const wait = vi.spyOn(provider, "waitUntilReady").mockResolvedValue(undefined);
+    expect(await provider.readySessionId(() => provider.setServeConnectionState("ready"))).toBeNull();
+    expect(wait).not.toHaveBeenCalled();
+    provider.dispose();
+  });
+
   it("does not mark serve ready merely because the webview DOM announces ready", async () => {
     const provider = createProvider(async () => {
       throw new Error("serve handshake failed");
@@ -3044,6 +3168,8 @@ describe("serve connection readiness", () => {
     } as unknown as vscode.WebviewView);
     await provider.setServeConnectionState("ready");
 
+    (provider as any).stateStore.setActiveSession("old-draft-target");
+    const originalClick = provider.readySessionId();
     const invalidatedReady = provider.dispatchTestIntent({
       messageId: "webview-ready-before-attachment-root",
       type: "ready",
@@ -3057,6 +3183,7 @@ describe("serve connection readiness", () => {
       type: "ready",
     });
     expect(bootstrap).toHaveBeenCalledTimes(1);
+    expect(await originalClick).toBeNull(); // A replaced document cannot supply a target for the old Add.
     provider.dispose();
   });
 

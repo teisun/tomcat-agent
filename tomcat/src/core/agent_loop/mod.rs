@@ -39,6 +39,7 @@
 //! ```
 
 mod accessors;
+pub(crate) mod background_signal;
 pub mod config_backend;
 mod current_tail_guard;
 mod error_classifier;

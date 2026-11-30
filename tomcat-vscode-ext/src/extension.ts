@@ -767,7 +767,9 @@ export async function activate(
       hasEstablishedConnection = true;
       void projectTrustPrompt.onServeReady(state.result);
       if (reconnected && webviewProvider) {
-        void webviewProvider.refreshAfterServeRestart();
+        void webviewProvider.refreshAfterServeRestart()
+          .finally(() => planPreviewProvider?.refreshAll())
+          .catch((error: unknown) => appendOutput(output, "error", `reconnect refresh: ${String(error)}`));
       }
       return;
     }
@@ -887,7 +889,7 @@ export async function activate(
     }, CODELENS_REFRESH_DEBOUNCE_MS);
   };
 
-  const focusWebviewSurface = async (): Promise<string | null> => {
+  const focusWebviewSurface = (): Promise<string | null> => webviewProvider.readySessionId(async () => {
     await vscode.commands.executeCommand(
       `workbench.view.extension.${TOMCAT_WEBVIEW_CONTAINER_ID}`,
     );
@@ -897,9 +899,7 @@ export async function activate(
       // Some host builds do not expose an auto-generated focus command for custom views.
     }
     webviewProvider.reveal();
-    await webviewProvider.waitUntilReady().catch(() => undefined);
-    return webviewProvider.currentState().activeSessionId;
-  };
+  });
 
   planPreviewProvider = new PlanPreviewEditorProvider({
     addSelectionToChat: async (planPath, text, lineRange) => {
@@ -923,8 +923,12 @@ export async function activate(
       await webviewProvider.postInsertReference(sessionId, reference);
     },
     buildPlan: async (planId) => {
-      await focusWebviewSurface();
-      await webviewProvider.buildPlan(planId);
+      const sessionId = await focusWebviewSurface();
+      if (!sessionId) {
+        await showWarningMessage(promptHistory, t("host.sidebarNotReady"));
+        return;
+      }
+      await webviewProvider.buildPlan(sessionId, planId);
     },
     ensureInitialized,
     ensureSession: focusWebviewSurface,

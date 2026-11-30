@@ -185,7 +185,7 @@ export class PlanPreviewEditorProvider
 
   constructor(private readonly deps: PlanPreviewEditorProviderDeps) {
     this.subscriptions = [
-      { dispose: subscribeLocale(() => { for (const path of this.panels.keys()) void this.postFor(path); }) },
+      { dispose: subscribeLocale(() => this.refreshAll()) },
       vscode.workspace.onDidChangeConfiguration((event) =>
         this.handleConfigurationChange(event),
       ),
@@ -275,6 +275,8 @@ export class PlanPreviewEditorProvider
             messageId: `plan-event-${Date.now()}-${Math.random().toString(36).slice(2)}`,
           };
           await webviewPanel.webview.postMessage(frame);
+        }).catch((error: unknown) => {
+          void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
         });
       },
     );
@@ -394,9 +396,13 @@ export class PlanPreviewEditorProvider
         `${TOMCAT_CONFIG_SECTION}.${TOMCAT_PLAN_TOOLBAR_STYLE_SETTING}`,
       )
     ) {
-      for (const panelPath of this.panels.keys()) {
-        void this.postFor(panelPath);
-      }
+      this.refreshAll();
+    }
+  }
+
+  refreshAll(): void {
+    for (const path of this.panels.keys()) {
+      void this.postFor(path).catch((error: unknown) => console.warn("Tomcat plan preview refresh failed", error));
     }
   }
 

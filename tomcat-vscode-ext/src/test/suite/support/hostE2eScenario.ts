@@ -5711,6 +5711,54 @@ export async function assertWebviewSessionTitleFlow(
   );
 }
 
+/** Fake service + disposable workspace only. Keep the original editor alive throughout. */
+export async function assertOpenPlanRecovery(api: TomcatExtensionApi): Promise<void> {
+  const host = api.__testing;
+  await host.focusWebview();
+  await host.waitForWebviewReady();
+  assert.equal(path.basename(requireEnv("TOMCAT_VSCODE_TEST_PATH")), "fake-tomcat.js", "requires disposable fake service");
+  const root = requireEnv(TEST_DEFAULT_CWD_ENV);
+  const plan = path.join(root, "recovery.plan.md");
+  await fs.writeFile(plan, "---\nplan_id: recovery\nstate: pending\ntodos: []\n---\n# Recovery\n\nSelected evidence.\n");
+  await host.openPlanPreview(plan);
+  await waitForPlanPreviewDom(api, plan, s => s.bodyHasContent);
+  await host.restartServe(); // this test is registered only for the fake fixture
+  await waitForWebviewBootstrapSettled(api);
+  const id = await createFreshWebviewSession(api, "after-reconnect");
+  const view = () => host.getWebviewState().sessionViews[id];
+  const refs = () => view()?.composerDraft?.segments.filter(s => s.type === "reference" && s.path === plan).length ?? 0;
+  const add = async (expected: number) => {
+    await host.dispatchPlanPreviewDomAction(plan, { kind: "selectText", selector: ".tc-plan-preview__body p" });
+    await waitForPlanPreviewDom(api, plan, s => s.selectionButtonVisible);
+    await host.dispatchPlanPreviewDomAction(plan, { kind: "clickSelectionAdd" });
+    await waitFor(() => refs() === expected, 10_000, `expected ${expected} references in ${id}`);
+  };
+  await host.sendWebviewIntent({ type: "prompt", messageId: "original", data: { sessionId: id, text: "original" } });
+  await waitFor(() => !view()?.busy && view()?.timeline.some(i => i.type === "message" && i.kind === "assistant"));
+  await add(1);
+  await host.sendWebviewDomAction({kind:"clickTestId",testId:"edit-user-message", index:0});
+  await waitForWebviewDomSnapshot(api, s => s.html.includes('data-testid="edit-composer-input"') ? s : undefined);
+  await host.sendWebviewDomAction({kind:"setInputValue",testId:"edit-composer-input",value:"message queue hold"});
+  await host.sendWebviewDomAction({kind:"clickTestId",testId:"edit-send-button"});
+  await waitFor(() => view()?.busy === true && view().timeline.some(i => i.type === "message" && i.kind === "user" && i.text.includes("message queue hold")));
+  await add(2);
+  const builds = () => host.getObservedEvents().filter(e => e.type === "plan.build" && e.sessionId === id).length;
+  await host.dispatchPlanPreviewDomAction(plan, { kind: "clickBuild" });
+  const workbench = await WorkbenchFindDriver.connectFromEnvironment();
+  try {
+    await workbench.waitForVisibleText(en["host.buildBusy"]);
+    assert.equal(builds(), 0);
+    if (process.env.TOMCAT_E2E_SCREENSHOT === "1") await captureWorkbenchArtifacts(transcriptVisualArtifactPath("open-plan-recovery.png"));
+    await host.sendWebviewIntent({type:"interrupt", messageId:"stop-fixture", data:{sessionId:id}});
+    await waitFor(() => view()?.busy === false);
+    assert.equal(builds(), 0);
+    await host.dispatchPlanPreviewDomAction(plan, {kind:"clickBuild"});
+    await waitFor(() => builds() === 1 && !view()?.busy);
+    assert.equal(refs(), 2);
+    assert.equal(host.getWebviewState().activeSessionId, id);
+  } finally { workbench.close(); }
+}
+
 export async function assertInlineUserMessageEditFlow(api: TomcatExtensionApi): Promise<void> {
   await api.__testing.focusWebview();
   await api.__testing.waitForWebviewReady();

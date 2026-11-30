@@ -92,11 +92,7 @@ pub(in super::super) async fn handle_bash(
                     "taskId": ticket.task_id,
                     "logPath": ticket.log_path,
                     "recentOutput": chunk.content,
-                    "nextActions": [
-                        {"when":"You do NOT strictly depend on this result for your next step (DEFAULT — prefer this)","action":"Go start other independent work now instead of waiting. The task keeps running; when it finishes, a <background-task-finished> signal carrying its exit_code and a log tail is auto-injected as a system message — react to it then. The task_id and log_path above let you pull more via task_output only if that tail is not enough. Do NOT rerun the command."},
-                        {"when":"The result is needed now","tool":"task_output","arguments":{"task_id":ticket.task_id,"block":true,"wait_ms":30000}},
-                        {"when":"The task is stuck, wrong, or no longer useful","tool":"task_stop","arguments":{"task_id":ticket.task_id}}
-                    ],
+                    "nextActions": background_next_actions(&ticket.task_id),
                     "message": "Foreground wait ended; the command is still running. Do not rerun it."
                 }).to_string())
             }
@@ -176,6 +172,14 @@ fn spawn_cancel_stop(
     })
 }
 
+fn background_next_actions(task_id: &str) -> serde_json::Value {
+    serde_json::json!([
+        {"when":"You do NOT strictly depend on this result for your next step (DEFAULT — prefer this)","action":"Go start other independent work now instead of waiting. The task keeps running; when it finishes, a <background-task-finished> signal carrying its exit_code and a log tail is auto-injected as a system message — react to it then. The task_id and log_path above let you pull more via task_output only if that tail is not enough. Do NOT rerun the command."},
+        {"when":"The result is needed now","tool":"task_output","arguments":{"task_id":task_id,"block":true,"wait_ms":300000}},
+        {"when":"The task is stuck, wrong, or no longer useful","tool":"task_stop","arguments":{"task_id":task_id}}
+    ])
+}
+
 async fn run_background_bash(
     ctx: &ToolExecCtx<'_>,
     registry: &std::sync::Arc<crate::core::tools::primitive::BashTaskRegistry>,
@@ -203,6 +207,10 @@ async fn run_background_bash(
     drop(bridge);
     let mut value = serde_json::to_value(&ticket).unwrap_or(serde_json::Value::Null);
     if let serde_json::Value::Object(ref mut map) = value {
+        map.insert(
+            "nextActions".into(),
+            background_next_actions(&ticket.task_id),
+        );
         map.insert(
             "state".into(),
             serde_json::Value::String("running_in_background".into()),

@@ -37,7 +37,79 @@ fn append_missing_interrupted_tool_results(partial_messages: &mut Vec<ChatMessag
     added
 }
 
+struct BackgroundWatcher {
+    _subscriber: tokio_util::task::AbortOnDropHandle<()>,
+    delivered: super::background_signal::SettledTasks,
+}
+
 impl AgentLoop {
+    fn watch_background_tasks(&mut self) -> Option<BackgroundWatcher> {
+        if self.config.subagent_type.is_root() {
+            return None;
+        }
+        let registry = self.bash_task_registry.as_ref()?.clone();
+        let delivered = super::background_signal::SettledTasks::default();
+        let subscriber = super::background_signal::spawn_completion_subscriber(
+            registry,
+            self.completion_routes
+                .get_or_insert_with(Default::default)
+                .clone(),
+            self.follow_up_queue.clone(),
+            delivered.clone(),
+            |_, _| {},
+        );
+        Some(BackgroundWatcher {
+            _subscriber: tokio_util::task::AbortOnDropHandle::new(subscriber),
+            delivered,
+        })
+    }
+
+    /// True on cancellation; otherwise the caller rechecks both inboxes before closing.
+    async fn hold_for_background_tasks(&self, watcher: &BackgroundWatcher) -> bool {
+        use crate::core::tools::primitive::BashTaskStatus;
+        let registry = self
+            .bash_task_registry
+            .as_ref()
+            .expect("watcher requires registry");
+        let queues = super::tool_exec::MessageQueues {
+            follow_up: &self.follow_up_queue,
+            steering: &self.steering_queue,
+        };
+        let mut announced = false;
+        loop {
+            if self.cancel_token.is_cancelled() {
+                return true;
+            }
+            if queues.has_message() {
+                return false;
+            }
+            let tasks = registry.background_tasks();
+            let running = tasks.iter().any(|t| {
+                matches!(
+                    t.status,
+                    BashTaskStatus::Running | BashTaskStatus::DrainingOutput
+                )
+            });
+            if !running && {
+                let settled = watcher.delivered.lock();
+                tasks.iter().all(|t| settled.contains(&t.task_id))
+            } {
+                return false;
+            }
+            if running && !announced {
+                let _ = self.emitter.emit_payload(
+                    "background.waiting",
+                    serde_json::json!({"type":"background.waiting"}),
+                );
+                announced = true;
+            }
+            tokio::select! {
+                _ = self.cancel_token.cancelled() => return true,
+                _ = tokio::time::sleep(std::time::Duration::from_millis(super::tool_exec::TASK_OUTPUT_TICK_MS)) => {},
+            }
+        }
+    }
+
     /// 第一层：Conversation loop，处理 FollowUp。
     ///
     /// 返回 `AgentRunOutcome` 三态：`Completed` / `Interrupted` / `Failed`。
@@ -106,6 +178,7 @@ impl AgentLoop {
             });
         }
 
+        let bg = self.watch_background_tasks();
         self.emit_event(AgentEvent::AgentStart);
 
         if let Err(err) = inject_steering_messages(self, messages) {
@@ -134,6 +207,11 @@ impl AgentLoop {
                         return AgentRunOutcome::Completed(result);
                     }
 
+                    if let Some(watcher) = &bg {
+                        if self.hold_for_background_tasks(watcher).await {
+                            return self.terminate_interrupted(messages, final_text, Vec::new());
+                        }
+                    }
                     if self.follow_up_queue.lock().is_empty()
                         && self.steering_queue.lock().close_if_empty()
                     {

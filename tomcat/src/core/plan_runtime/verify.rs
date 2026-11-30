@@ -491,7 +491,7 @@ impl VerifierDispatcher for ProdVerifierDispatcher {
                     let mut agent_loop =
                         AgentLoop::new(binding, primitive, event_bus, cfg, cancel_token.clone())
                             .with_web_fetch_runtime(web_fetch_runtime)
-                            .with_bash_task_registry(bash_task_registry);
+                            .with_bash_task_registry(bash_task_registry.clone());
                     let mut initial_messages = [
                         ChatMessage::system(&system_text),
                         ChatMessage::user(&initial_user_message),
@@ -501,6 +501,10 @@ impl VerifierDispatcher for ProdVerifierDispatcher {
                         &mut initial_messages,
                     );
                     let run_outcome = agent_loop.run(vec![initial_messages[1].clone()]).await;
+                    let run_outcome = bash_task_registry
+                        .stop_all_running()
+                        .await
+                        .map_or_else(AgentRunOutcome::Failed, |_| run_outcome);
 
                     let (summary, label) = build_summary_from_outcome(
                         origin,

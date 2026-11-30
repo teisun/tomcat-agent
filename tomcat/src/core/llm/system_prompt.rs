@@ -377,7 +377,7 @@ fn register_execution_sections(builder: &mut SystemPromptBuilder, tools: Option<
         builder.register(Box::new(PagedReadingSection));
     }
     if has("bash") && has("task_output") {
-        builder.register(Box::new(BackgroundShellMonitorSection(tools.is_none())));
+        builder.register(Box::new(BackgroundShellMonitorSection));
     }
 }
 
@@ -508,19 +508,14 @@ impl SystemPromptSection for PagedReadingSection {
 /// P1（bash background monitor）：教模型如何使用 `bash run_in_background` +
 /// `task_output(block=true|false, wait_ms=...)` 三种模式，以及如何识别
 /// `<background-task-finished>` 系统注入的 user message。
-struct BackgroundShellMonitorSection(bool);
+struct BackgroundShellMonitorSection;
 
 impl SystemPromptSection for BackgroundShellMonitorSection {
     fn section_name(&self) -> &str {
         "background_shell_monitor"
     }
     fn render(&self, _context: &WorkspaceContext) -> String {
-        if self.0 {
-            load_prompt(PromptKey::SystemBackgroundShellMonitor)
-        } else {
-            load_prompt(PromptKey::SystemBackgroundShellCommon)
-        }
-        .to_string()
+        load_prompt(PromptKey::SystemBackgroundShellMonitor).to_string()
     }
     fn priority(&self) -> u32 {
         30

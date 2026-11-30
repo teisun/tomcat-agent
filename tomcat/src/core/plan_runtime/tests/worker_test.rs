@@ -318,6 +318,7 @@ fn assert_worker_system_ticket(req: &ChatRequest, ticket: &Value) {
         "Available tools:",
         "## Parallel tool calls",
         "## Background bash tasks",
+        "<background-task-finished",
         "WORKTREE-RULE",
         "<available_skills>",
         "project-check",
@@ -328,7 +329,6 @@ fn assert_worker_system_ticket(req: &ChatRequest, ticket: &Value) {
         "You are an expert coding assistant",
         "load_skill(verify)",
         "## Output conventions",
-        "<background-task-finished",
         "PARENT-ONLY-RULE",
         "- dispatch_agent:",
         "- config_get:",
@@ -619,9 +619,16 @@ async fn exercise_worker_history(
     assert_eq!(third["id"], first["id"]);
     assert_eq!(third["description"], first["description"]);
     assert_eq!(third["baseCommit"], integrated);
-    fx.registry
+    fx.registry.record_activity(
+        "parent-binding",
+        id.as_str().unwrap(),
+        "Waiting for background shell…",
+    );
+    let stopping = fx
+        .registry
         .stop_child("parent-binding", id.as_str().unwrap())
         .unwrap();
+    assert!(stopping.activity.is_empty());
     assert_eq!(report(rt, &followups).await["status"], "stopped");
     let status: Value = serde_json::from_str(
         &rt.query_child("subagent_output", &json!({"id":id}))

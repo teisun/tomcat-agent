@@ -228,30 +228,10 @@ impl ChildSession {
         let outcome = std::panic::AssertUnwindSafe(self.agent.run(self.messages))
             .catch_unwind()
             .await;
-        let mut cleanup_error = None;
-        if let Some(shell) = self.shell {
-            use crate::core::tools::primitive::BashTaskStatus;
-            let tasks = shell
-                .list()
-                .into_iter()
-                .filter(|t| {
-                    matches!(
-                        t.status,
-                        BashTaskStatus::Running | BashTaskStatus::DrainingOutput
-                    )
-                })
-                .collect::<Vec<_>>();
-            for task in &tasks {
-                if let Err(err) = shell.stop(&task.task_id).await {
-                    cleanup_error = Some(err);
-                }
-            }
-            for task in tasks {
-                if let Err(err) = shell.wait_for_finish(&task.task_id).await {
-                    cleanup_error = Some(err);
-                }
-            }
-        }
+        let cleanup_error = match self.shell {
+            Some(shell) => shell.stop_all_running().await.err(),
+            None => None,
+        };
         if let Some(mut state) = self.agent.take_context_state() {
             state.preheat.abort_and_join().await;
         }

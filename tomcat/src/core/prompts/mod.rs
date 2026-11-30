@@ -13,7 +13,6 @@ pub enum PromptKey {
     SystemParallelTools,
     SystemPagedReading,
     SystemBackgroundShellMonitor,
-    SystemBackgroundShellCommon,
     SystemVerification,
     SystemAvailableSkills,
     SystemWorkspaceContext,
@@ -43,14 +42,7 @@ pub fn load(key: PromptKey) -> &'static str {
         PromptKey::SystemParallelTools => include_str!("templates/system/parallel_tools.txt"),
         PromptKey::SystemPagedReading => include_str!("templates/system/paged_reading.txt"),
         PromptKey::SystemBackgroundShellMonitor => {
-            concat!(
-                include_str!("templates/system/background_shell_common.txt"),
-                "\n",
-                include_str!("templates/system/background_shell_monitor.txt")
-            )
-        }
-        PromptKey::SystemBackgroundShellCommon => {
-            include_str!("templates/system/background_shell_common.txt")
+            include_str!("templates/system/background_shell_monitor.txt")
         }
         PromptKey::SystemVerification => include_str!("templates/system/verification.txt"),
         PromptKey::SystemAvailableSkills => include_str!("templates/system/available_skills.txt"),

@@ -51,6 +51,8 @@ bash -> { task_id, log_path }
 
 后台自然结束会发 lifecycle event；host 使用 completion route 去重后，把 `<background-task-finished ...>` 通知放入 follow-up queue。未落盘的通知按队列顺序接在已落盘输入之后；标签和系统提示明确它是补充上下文，不是新的用户指令，不靠调整消息顺序区分。
 
+显式后台与前台超时转后台共用 `nextActions`：有独立工作先做，剩余工作依赖结果时才阻塞。子 agent 在自己的队列接收同样的通知，退出时清理自己的进程树；不会停止主会话任务。
+
 ## 3. 统一 spawn 与取消
 
 前台观察和显式后台都经过同一 spawn 基础设施：

@@ -136,12 +136,14 @@ process.exit(result.status ?? 1);
     };
   })();
   const extensionTestsEnv: NodeJS.ProcessEnv = { ...fixture.env };
+  if (process.env.TOMCAT_E2E_PLAN_RECOVERY === "1") extensionTestsEnv.TOMCAT_E2E_GREP ??= "same open plan";
   if (realObservation) extensionTestsEnv.TOMCAT_E2E_GREP ??= "shared service observation";
   if (sharedLifecycle) extensionTestsEnv.TOMCAT_E2E_GREP ??= "shared service lifecycle";
   if (versionMismatch) extensionTestsEnv.TOMCAT_E2E_GREP ??= "shared service version mismatch";
   if (externalObservation) extensionTestsEnv.TOMCAT_E2E_GREP ??= "external host observation";
   for (const name of [
     "TOMCAT_E2E_GREP",
+    "TOMCAT_E2E_PLAN_RECOVERY",
     "TOMCAT_E2E_EXTERNAL_OBSERVATION",
     "TOMCAT_E2E_VERSION_MISMATCH",
     "TOMCAT_E2E_SCREENSHOT",

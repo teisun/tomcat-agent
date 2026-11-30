@@ -20,6 +20,10 @@ export function stateLabel(state: BackgroundTask['state']) {
   return state[0].toUpperCase() + state.slice(1);
 }
 
+export function taskActivity(row: BackgroundTask): string {
+  return row.kind === 'subagent' && row.state === 'running' && row.activity ? row.activity : stateLabel(row.state);
+}
+
 const stateIcons = {running: 'record', stopping: 'record', completed: 'pass', failed: 'error', stopped: 'circle-slash', interrupted: 'circle-slash'} as const;
 export function TaskStatusIcon({state}: {state: BackgroundTask['state']}) {
   return <span className={`tc-task-status codicon codicon-${stateIcons[state]}`} data-state={state} aria-hidden="true"/>;
@@ -30,7 +34,6 @@ function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
   const t = useT();
   const title = row.kind === 'shell' ? shellTitle?.(row) || row.command : row.name ? `${row.name} · ${row.description}` : row.description;
   const role = row.kind === 'subagent' && roleLabel(row.type);
-  const state = stateLabel(row.state);
   return <li className="tc-background-task" data-task-id={row.id} data-state={row.state}>
     <div className="tc-background-task__header">
       <TaskStatusIcon state={row.state}/>
@@ -42,7 +45,7 @@ function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
         : <small className="tc-background-task__role">{role}</small>)}
       {activeTask(row) && stop && <button type="button" className="tc-background-task__stop" data-testid={`${detail ? 'card' : 'dock'}-stop-${row.kind}`} disabled={row.state === 'stopping'} aria-label={t('task.stop', { title })} onClick={() => stop(row)}>Stop</button>}
     </div>
-    {detail && <small className={`tc-background-task__activity${activeTask(row) ? ' tc-loading-shimmer' : ''}`}>{activeTask(row) && row.kind === 'subagent' ? row.activity || state : state}</small>}
+    {detail && <small className={`tc-background-task__activity${activeTask(row) ? ' tc-loading-shimmer' : ''}`}>{taskActivity(row)}</small>}
   </li>;
 }
 

@@ -14,6 +14,7 @@ import {
   assertSessionMenuDismissalFlow,
   assertPlanPreviewTablesFlow,
   assertInlineUserMessageEditFlow,
+  assertOpenPlanRecovery,
   assertSessionFilesDockFlow,
   assertMessageQueueDocksFlow,
   assertWebviewCompletedPlanStaysInChat,
@@ -122,6 +123,10 @@ suite("Tomcat host E2E", () => {
   test("session files dock: native complete diff, question retention and dirty protection", async function () {
     this.timeout(90_000);
     await assertSessionFilesDockFlow(await getTomcatExtensionApi());
+  });
+  (process.env.TOMCAT_E2E_PLAN_RECOVERY === "1" ? test : test.skip)("same open plan survives reconnect and editing a sent message", async function () {
+    this.timeout(120_000);
+    await assertOpenPlanRecovery(await getTomcatExtensionApi());
   });
   test("inline user-message edit keeps the main draft and reverts a running turn", async () => {
     const api = await getTomcatExtensionApi();

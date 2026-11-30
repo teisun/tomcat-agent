@@ -107,6 +107,7 @@ impl AgentRegistry {
         let changed = r.state == TaskState::Running;
         if changed {
             r.state = TaskState::Stopping;
+            r.activity.clear();
             r.revision += 1;
             child.cancel();
         }

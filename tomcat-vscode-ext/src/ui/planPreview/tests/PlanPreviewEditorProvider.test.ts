@@ -802,6 +802,23 @@ describe("PlanPreviewEditorProvider.refreshFromServeEvent", () => {
     expect(document).not.toHaveProperty("isDirty");
   });
 
+  it("recovers the same pending preview after a failed handshake and reports draft failures", async () => {
+    const deps = makeDeps({ ensureInitialized: vi.fn().mockRejectedValue(new Error("offline")), addSelectionToChat: vi.fn().mockRejectedValue(new Error("draft storage unavailable")) });
+    const provider = new PlanPreviewEditorProvider(deps);
+    const { panel } = await resolveEditor(provider, PLAN_TEXT.replace("state: planning", "state: pending"), "/workspace/pending.plan.md");
+    expect(panel.webview.lastState()?.canBuild).toBe(false);
+    vi.mocked(deps.ensureInitialized).mockResolvedValue(initResult(["set_plan_mode"]));
+    provider.refreshAll();
+    await flush();
+    expect(panel.webview.lastState()).toMatchObject({ state: "pending", canBuild: true });
+    expect(deps.buildPlan).not.toHaveBeenCalled();
+    const error = vi.spyOn(vscode.window, "showErrorMessage");
+    panel.webview.fireMessage({ type: "addSelectionToChat", messageId: "click", data: { text: "Goal" } });
+    await flush();
+    expect(error).toHaveBeenCalledWith("draft storage unavailable");
+    provider.dispose();
+  });
+
   it("refreshes an open preview from disk even when the VS Code document is stale", async () => {
     const oldText = PLAN_TEXT.replace("Body paragraph.", "Old buffered paragraph.");
     const newText = PLAN_TEXT.replace("Body paragraph.", "Disk refreshed paragraph.");

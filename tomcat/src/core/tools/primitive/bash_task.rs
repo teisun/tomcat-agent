@@ -676,6 +676,14 @@ impl BashTaskRegistry {
     pub(crate) fn bind_row_emitter(&self, emitter: crate::infra::event_bus::ScopedEventEmitter) {
         *self.row_emitter.write() = Some(emitter);
     }
+    pub(crate) fn background_tasks(&self) -> Vec<BashTaskInfo> {
+        self.tasks
+            .read()
+            .values()
+            .filter(|t| *t.delivery.lock() == TaskDelivery::Background)
+            .map(|t| t.info.read().clone())
+            .collect()
+    }
     pub(crate) fn background_rows(&self) -> Vec<serde_json::Value> {
         self.tasks
             .read()
@@ -688,6 +696,28 @@ impl BashTaskRegistry {
             })
             .collect()
     }
+    /// Signal every live process tree before waiting for output drains.
+    pub(crate) async fn stop_all_running(&self) -> Result<(), AppError> {
+        let tasks: Vec<_> = self
+            .list()
+            .into_iter()
+            .filter(|t| {
+                matches!(
+                    t.status,
+                    BashTaskStatus::Running | BashTaskStatus::DrainingOutput
+                )
+            })
+            .collect();
+        let mut result = Ok(());
+        for task in &tasks {
+            result = self.stop(&task.task_id).await.and(result);
+        }
+        for task in tasks {
+            result = self.wait_for_finish(&task.task_id).await.and(result);
+        }
+        result
+    }
+
     pub(crate) async fn stop_background(&self, id: &str) -> Result<serde_json::Value, AppError> {
         if !self
             .tasks

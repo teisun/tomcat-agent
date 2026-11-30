@@ -5,7 +5,7 @@ import type { WebviewSessionSnapshot } from '../types';
 import { useAutoScroll } from '../useAutoScroll';
 import { useHistoryPagination } from '../useHistoryPagination';
 import { TranscriptView } from './TranscriptView';
-import { roleLabel, stateLabel, TaskStatusIcon } from './BackgroundTasks';
+import { roleLabel, taskActivity, TaskStatusIcon } from './BackgroundTasks';
 
 const noop = () => {};
 type Props = { row: ChildTask; view?: WebviewSessionSnapshot; pending: boolean; back(): void; older(): void; openFile(path: string): void };
@@ -33,7 +33,7 @@ export function ChildConversation({row, view, pending, back, older, openFile}: P
           <span aria-hidden="true" className="codicon codicon-arrow-left"/>{t('child.parent')}
           {pending && <><span aria-hidden="true" className="tc-child-header__pending"/><span className="tc-visually-hidden">{t('child.parentPending')}</span></>}
         </button>
-        <small><TaskStatusIcon state={row.state}/>{[row.name, roleLabel(row.type), stateLabel(row.state)].filter(Boolean).join(' · ')}</small>
+        <small><TaskStatusIcon state={row.state}/>{[row.name, roleLabel(row.type), taskActivity(row)].filter(Boolean).join(' · ')}</small>
       </div>
       <h2 ref={title} tabIndex={-1} title={row.description}>{row.description}</h2>
     </header>

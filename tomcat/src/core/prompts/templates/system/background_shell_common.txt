@@ -1,7 +1,0 @@
-## Background bash tasks
-
-When a long-running command (build, watcher, dev server, test suite) needs to run
-without blocking your tool round, use `bash(run_in_background=true)`; you'll get a
-`task_id` + `log_path` immediately. Drive it across follow-up turns with
-`task_output` / `task_stop` / `task_list` (see the `task_output` tool for its
-`block` / `wait_ms` / `wakeReason` contract).

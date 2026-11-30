@@ -6,12 +6,11 @@ use crate::core::tools::primitive::BashTaskRegistry;
 use crate::infra::event_bus::ScopedEventEmitter;
 use crate::infra::events::{AgentEvent, ToolOutput};
 
-use super::super::ToolExecCtx;
+use super::super::{ToolExecCtx, TASK_OUTPUT_TICK_MS};
 
 const TASK_OUTPUT_BLOCK_DEFAULT_WAIT_MS: u64 = 5_000;
 const TASK_OUTPUT_BLOCK_MIN_WAIT_MS: u64 = 5_000;
 const TASK_OUTPUT_BLOCK_MAX_WAIT_MS: u64 = 600_000;
-const TASK_OUTPUT_TICK_MS: u64 = 500;
 const TASK_OUTPUT_WAIT_TAIL_MAX_BYTES: u64 = 4_096;
 
 fn clamp_block_wait_ms(wait_ms_raw: Option<u64>) -> u64 {
