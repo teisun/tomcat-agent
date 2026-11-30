@@ -159,6 +159,19 @@ it.each(['explorer','worker'] as const)('focuses %s, searches connected models, 
   expect(sent(postMessage,'updateSubagentSettings').map(m=>m.data)).toEqual([{role,model:'gpt-5.4'},{role,model:null}]);
 });
 
+it('sets and clears Worker effort independently and hides the control for an older service', async()=>{
+  const {postMessage}=mount();
+  const state=readyState({route:'subagents',subagentModels:{worker:''}});
+  state.capabilities.updateSubagentSettings=true;
+  await emitState(state);
+  expect(screen.queryByLabelText('Effort')).toBeNull();
+  await emitState({...state,workerThinkingLevel:null});
+  fireEvent.change(screen.getByLabelText('Effort'),{target:{value:'high'}});
+  await emitState({...state,workerThinkingLevel:'high'});
+  fireEvent.change(screen.getByLabelText('Effort'),{target:{value:''}});
+  expect(sent(postMessage,'updateSubagentSettings').map(m=>m.data)).toEqual([{role:'worker',thinkingLevel:'high'},{role:'worker',thinkingLevel:null}]);
+});
+
 function input(testId: string): HTMLInputElement {
   return screen.getByTestId(testId) as HTMLInputElement;
 }

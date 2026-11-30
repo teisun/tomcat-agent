@@ -226,6 +226,8 @@ pub struct ListModelsPayload {
     #[serde(default)]
     pub subagent_models: std::collections::BTreeMap<String, String>,
     #[serde(default)]
+    pub worker_thinking_level: Option<String>,
+    #[serde(default)]
     pub plan_reviewer_model_locked: bool,
     /// Per-entry catalog diagnostics, such as skipped incomplete user entries.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -655,6 +657,12 @@ pub enum ServeCommand {
             skip_serializing_if = "Option::is_none"
         )]
         model: Option<Option<String>>,
+        #[serde(
+            default,
+            deserialize_with = "present_model",
+            skip_serializing_if = "Option::is_none"
+        )]
+        thinking_level: Option<Option<String>>,
     },
     #[serde(rename_all = "camelCase")]
     SetUtilityModel {

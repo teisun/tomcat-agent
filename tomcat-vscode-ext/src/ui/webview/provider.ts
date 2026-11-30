@@ -3104,7 +3104,15 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       this.sessionsAwaitingErrorHistoryRefresh.add(event.sessionId);
       this.errorRecovery.failed(event.sessionId);
     }
+    const childView = this.childView;
+    const incoming = event.type === 'background.updated' && childView?.parent === event.sessionId ? event.row : undefined;
+    const previous = childView && incoming?.id === childView.child && incoming.type === 'worker' && incoming.state === 'running'
+      ? this.peekState().sessionViews[childView.parent]?.backgroundTasks?.find(r => r.id === childView.child) : undefined;
     const mutation = this.stateStore.applyEvent(event);
+    if (childView && previous && previous.state !== 'running' && previous.state !== 'stopping' && incoming.revision > previous.revision) {
+      // A terminal child loses its Serve subscription. Reattach without discarding its open view.
+      void this.deps.messenger.request({type:'view_child', sessionId:childView.parent, childId:childView.child}).catch(error => console.warn('Worker resubscription failed', error));
+    }
     if (event.sessionId && this.messageQueueEnabled) {
       if (event.type === "agent_start") this.messageQueue.start(event.sessionId);
       if (event.type === "steering_consumed") this.messageQueue.consumed(event.sessionId, event.userMessageIds);

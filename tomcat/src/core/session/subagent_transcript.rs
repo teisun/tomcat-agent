@@ -62,6 +62,10 @@ pub(crate) fn subagent_transcript_path(
 /// Shared access boundary for model output and read-only views. Never accept a
 /// path from the caller, and never infer ownership from a filename alone.
 pub(crate) fn owned_child_path(root: &Path, parent: &str, id: &str) -> Result<PathBuf, String> {
+    owned_child(root, parent, id).map(|(path, _)| path)
+}
+
+pub(crate) fn owned_child(root: &Path, parent: &str, id: &str) -> Result<(PathBuf, bool), String> {
     use std::io::{BufRead, BufReader};
     if !id.starts_with(&format!("{parent}-child-"))
         || !id
@@ -102,7 +106,7 @@ pub(crate) fn owned_child_path(root: &Path, parent: &str, id: &str) -> Result<Pa
     {
         return Err("unknown_child".into());
     }
-    Ok(path)
+    Ok((path, meta["subagent_type"] == "worker"))
 }
 
 pub(crate) fn format_subagent_transcript_path(

@@ -40,7 +40,7 @@ struct Frontmatter {
     document: TodoFile,
 }
 
-/// Main-session projection only. Child Agents deliberately have no publisher.
+/// Publish the committed checklist to observers of its owning session.
 pub type TodosPublisher = Arc<dyn Fn(&[TodoItem]) + Send + Sync>;
 
 #[derive(Default)]
@@ -208,6 +208,15 @@ impl TodosRuntime {
         document.draft = draft.to_string();
         Ok(Some(document))
     }
+}
+
+/// Public Worker progress only; evidence and the draft stay in the working document.
+pub(crate) fn observer_todos(session_id: &str, items: &[TodoItem]) -> serde_json::Value {
+    let todos: Vec<_> = items
+        .iter()
+        .map(|t| serde_json::json!({"id":t.id,"content":t.content,"status":t.status.as_str()}))
+        .collect();
+    serde_json::json!({"type":"session.todos","sessionId":session_id,"todos":todos})
 }
 
 pub fn todo_path_for(base_dir: &Path, session_id: &str) -> PathBuf {

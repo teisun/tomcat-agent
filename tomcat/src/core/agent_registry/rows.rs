@@ -29,6 +29,10 @@ pub struct ChildRow {
     pub description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking_level: Option<String>,
     // Private runtime facts. Never serialize repo paths to the task dock.
     #[serde(skip)]
     pub(crate) workspace: Option<(
@@ -57,6 +61,8 @@ impl ChildRow {
             description: description.into(),
             name: None,
             workspace: None,
+            model: None,
+            thinking_level: None,
             tool_call_id: tool_call_id.map(str::to_owned),
             state: TaskState::Running,
             activity: String::new(),
@@ -146,7 +152,28 @@ impl AgentRegistry {
         };
         self.emit_row(parent, &row);
     }
+    pub(crate) fn record_model(&self, parent: &str, id: &str, model: &str, level: Option<String>) {
+        self.update_running_row(parent, id, |r| {
+            r.model = Some(model.into());
+            r.thinking_level = level;
+            true
+        });
+    }
     pub(crate) fn record_activity(&self, parent: &str, id: &str, activity: &str) {
+        self.update_running_row(parent, id, |r| {
+            if r.activity == activity {
+                return false;
+            }
+            r.activity = activity.into();
+            true
+        });
+    }
+    fn update_running_row(
+        &self,
+        parent: &str,
+        id: &str,
+        update: impl FnOnce(&mut ChildRow) -> bool,
+    ) {
         let handles = self.handles.read();
         let Some(child) = handles
             .get(id)
@@ -156,10 +183,9 @@ impl AgentRegistry {
         };
         let mut slot = child.row.lock();
         let Some(r) = slot.as_mut() else { return };
-        if r.state != TaskState::Running || r.activity == activity {
+        if r.state != TaskState::Running || !update(r) {
             return;
         }
-        r.activity = activity.into();
         r.revision += 1;
         let row = r.clone();
         drop(slot);

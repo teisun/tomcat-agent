@@ -1,17 +1,23 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useT } from '../i18n/LocaleProvider';
-import type { ChildTask } from '../../../src/shared/backgroundTasks';
+import { activeTask, type ChildTask } from '../../../src/shared/backgroundTasks';
 import type { WebviewSessionSnapshot } from '../types';
 import { useAutoScroll } from '../useAutoScroll';
 import { useHistoryPagination } from '../useHistoryPagination';
 import { TranscriptView } from './TranscriptView';
-import { roleLabel, taskActivity, TaskStatusIcon } from './BackgroundTasks';
+import { roleLabel, taskActivity, TaskStatusIcon, TaskLine, TasksContext } from './BackgroundTasks';
+
+import { DockSection } from './DockSection';
+import { TodoItems } from './TodoListWidget';
+import { thinkingLevelLabel } from './modelLabel';
 
 const noop = () => {};
 type Props = { row: ChildTask; view?: WebviewSessionSnapshot; pending: boolean; back(): void; older(): void; openFile(path: string): void };
 
 export function ChildConversation({row, view, pending, back, older, openFile}: Props) {
   const t = useT();
+  const shells = activeTask(row) ? (view?.backgroundTasks ?? []).filter(r => r.kind === 'shell' && activeTask(r)) : [];
+  const todos = view?.sessionTodos ?? [];
   const title = useRef<HTMLHeadingElement>(null);
   const streamRef = useRef<HTMLElement>(null);
   const transcriptRef = useRef<HTMLElement>(null);
@@ -33,7 +39,7 @@ export function ChildConversation({row, view, pending, back, older, openFile}: P
           <span aria-hidden="true" className="codicon codicon-arrow-left"/>{t('child.parent')}
           {pending && <><span aria-hidden="true" className="tc-child-header__pending"/><span className="tc-visually-hidden">{t('child.parentPending')}</span></>}
         </button>
-        <small><TaskStatusIcon state={row.state}/>{[row.name, roleLabel(row.type), taskActivity(row)].filter(Boolean).join(' · ')}</small>
+        <small><TaskStatusIcon state={row.state}/>{[row.name, roleLabel(row.type), row.model, thinkingLevelLabel(row.thinkingLevel, t), taskActivity(row)].filter(Boolean).join(' · ')}</small>
       </div>
       <h2 ref={title} tabIndex={-1} title={row.description}>{row.description}</h2>
     </header>
@@ -44,6 +50,14 @@ export function ChildConversation({row, view, pending, back, older, openFile}: P
         onAnswer={noop} onBuildPlan={noop} onApprovalDraftChange={noop} onSetBuildModel={noop}
         onSelectSpeed={noop} onSelectContextWindow={noop} onSelectThinkingLevel={noop}/>}
     </section></div>
+    {row.type === 'worker' && <div key={row.id} className="tc-dock-stack" data-testid="worker-dock">
+      <DockSection label="shell" title={`${t('dock.label.shell')} · ${shells.length}`} testId="worker-shells">
+        {shells.length ? <TasksContext.Provider value={{rows:shells}}><ul className="tc-task-list">{shells.map(shell => <TaskLine key={shell.id} row={shell}/>)}</ul></TasksContext.Provider> : <small>{t('worker.noShell')}</small>}
+      </DockSection>
+      <DockSection label="todos" title={`${t('dock.label.todos')} · ${todos.length}`} testId="worker-todos">
+        {todos.length ? <TodoItems todos={todos}/> : <small>{t('worker.noTodos')}</small>}
+      </DockSection>
+    </div>}
     <footer className="tc-observer-notice"><span aria-hidden="true" className="codicon codicon-lock"/> {t('child.readOnly')}</footer>
   </main>;
 }

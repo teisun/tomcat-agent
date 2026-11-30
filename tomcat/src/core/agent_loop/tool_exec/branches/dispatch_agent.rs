@@ -63,6 +63,9 @@ fn parse_tasks(args: &serde_json::Value) -> Result<(Vec<ExplorerTask>, bool), St
         if !item["repo"].is_null() || !item["name"].is_null() {
             return Err(format!("tasks[{i}]: repo and name are Worker-only fields"));
         }
+        if item.get("standalone").is_some() {
+            return Err(format!("tasks[{i}]: standalone is a Worker-only field"));
+        }
         if item.get("id").is_some() {
             return Err(format!(
                 "tasks[{i}]: only Workers can resume; omit id for an Explorer investigation"

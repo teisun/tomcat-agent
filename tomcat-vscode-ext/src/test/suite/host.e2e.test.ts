@@ -2,7 +2,7 @@ import * as assert from "node:assert/strict";
 import * as path from "node:path";
 import { captureWorkbenchArtifacts } from "./support/workbenchFindDriver";
 import { en } from "../../shared/i18n/en";
-import { assertSubagentJourney } from './support/subagentJourney';
+import { assertSubagentJourney, assertWorkerDockJourney } from './support/subagentJourney';
 import { assertSharedObservationFlow } from "./support/sharedObservationScenario";
 import { assertExternalHostObservation } from "./support/externalHostObservationScenario";
 import { assertVersionMismatchRecovery } from "./support/versionMismatchScenario";
@@ -83,6 +83,11 @@ suite("Tomcat host E2E", () => {
   (process.env.TOMCAT_E2E_REAL_OBSERVATION === '1' ? test : test.skip)('real subagent: foreground stop, background reports and read-only child view', async function () {
     this.timeout(180_000);
     await assertSubagentJourney(await getTomcatExtensionApi());
+  });
+
+  (process.env.TOMCAT_E2E_REAL_OBSERVATION === '1' ? test : test.skip)('Worker dock and effort settings', async function () {
+    this.timeout(150_000);
+    await assertWorkerDockJourney(await getTomcatExtensionApi());
   });
 
   teardown(async function () {

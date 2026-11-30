@@ -11,7 +11,7 @@ Use only for an explicit Worker request. A request to investigate code is not a 
 
 One Worker, one Git repository, one self-contained brief. The child does not see the parent conversation and cannot ask the user. Give it:
 
-- **Task:** the relevant plan sections or the full requested behavior.
+- **Task:** identify the assigned plan sections and item IDs, or give the full requested behavior. Set `standalone: true` for work unrelated to the executing plan.
 - **Scope and contract:** owned files, shared interface, non-goals, project-specific restrictions and dependencies.
 - **Done when:** observable behavior, focused verification commands and what evidence to record. Respect user restrictions on commands. Pass the command and its worktree-relative working directory; leave inherited toolchain and cache settings in the environment. Do not copy paths from the parent shell into a Worker command.
 

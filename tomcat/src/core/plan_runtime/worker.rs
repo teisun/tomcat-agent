@@ -125,6 +125,9 @@ impl PlanRuntime {
                     "dispatch_agent creates new children; omit id or use resume_agent".into(),
                 );
             }
+            if item.get("standalone").is_some_and(|v| !v.is_boolean()) {
+                return Err("Worker standalone must be boolean".into());
+            }
             if !item["repo"].is_null() && !item["repo"].is_string() {
                 return Err("Worker repo must be a string or null".into());
             }
@@ -226,6 +229,14 @@ impl Workers {
                     })
                 })
                 .transpose()?;
+            let plan_path = match &saved {
+                Some(worker) => worker.plan_path.clone(),
+                None if item["standalone"] == true => None,
+                None => rt
+                    .active_plan()
+                    .filter(|p| p.is_executing())
+                    .map(|p| p.path),
+            };
             let description = match &saved {
                 Some(s) => s.description.clone(),
                 None => {
@@ -365,10 +376,21 @@ impl Workers {
                         .primitive
                         .scoped_worker(cwd.clone(), gate.clone(), confirm, shell.clone())
                         .map_err(|e| e.to_string())?;
+                    let emitter = crate::infra::event_bus::ScopedEventEmitter::new(
+                        deps.event_bus.clone(),
+                        &id,
+                    );
+                    shell.bind_row_emitter(emitter.clone());
+                    let owner = id.clone();
                     let todos = Arc::new(TodosRuntime::open(
                         (&deps.agent_trail_dir).into(),
                         id.clone(),
-                        None,
+                        Some(Arc::new(move |items| {
+                            let _ = emitter.emit_payload(
+                                "session.todos",
+                                super::todo_runtime::observer_todos(&owner, items),
+                            );
+                        })),
                     ));
                     if saved.is_some() {
                         if todos.snapshot().is_none() {
@@ -384,6 +406,9 @@ impl Workers {
                     }
                     let mut ticket = serde_json::to_value(&w).map_err(|e| e.to_string())?;
                     ticket.as_object_mut().expect("workspace object").extend(json!({"id":id,"type":"worker","name":name,"description":description,"slot":number,"todosPath":todos.path()}).as_object().unwrap().clone());
+                    if let Some(path) = plan_path {
+                        ticket["planPath"] = json!(path);
+                    }
                     deps.agent_registry.record_worker_workspace(
                         &deps.parent_session_id,
                         &id,

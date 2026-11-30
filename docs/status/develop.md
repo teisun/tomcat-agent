@@ -1,12 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-11-30 23:02 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-01 05:58 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.12 / EXT 0.2.31
+### 发布候选：CLI 0.2.13 / EXT 0.2.32
 
-- **DONE**：VS Code 已运行时，从 Magpie 选择 Tomcat 从未配置过的模型后，直接新建会话即可使用；断开后恢复原默认模型，不再误报空模型清单。设置页只在卡片头标记「外部管理」，受管行仍不可编辑或删除。本版也包含扩展宿主重启后的计划预览和设置页恢复；设置页回到原分栏。扩展内置 CLI `0.2.12`，见 [0.2.31 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0231)。
-- **INTERFACE**：新建会话前复用现有 `list_models` 刷新目录，不新增协议或配置字段。`doctor` 识别外部凭据，`init` 不要求填写外部 Key；本次整改不改扩展宿主重启恢复逻辑。
-- **BLOCKED**：无已知本地提交阻塞。升版前的隔离验收用真实 Magpie 和已安装扩展验证了回环请求 `vendor/alpha → beta → original`；扩展回归有 1 项已知基线失败（编辑工具错误的聊天时间线断言）。按要求本次未重跑测试或测量覆盖率；版本一致性与空白检查通过，未打包、安装或发布。
+- **DONE**：计划内 Worker 在上下文压缩或续接后仍能找到原计划；独立任务以派工说明为准。两类 Worker 都用私有待办记录分工和完成证据。VS Code 的 Worker 只读 Dock 展示自己的后台命令和待办；Worker、Explorer 和 Plan Reviewer 页头显示本次运行绑定的模型及适用的推理档位。
+- **INTERFACE**：`dispatch_agent.tasks[].standalone` 可将无关工作排除在当前执行计划之外。`update_subagent_settings.thinkingLevel` 只用于 Worker：省略保留设置，`null` 恢复跟随主会话；运行中的 Worker 不切档。扩展清单指向内置 CLI `0.2.13`，未变更依赖版本。
+- **BLOCKED**：无已知本地提交阻塞。升版前的隔离验收覆盖了真实压缩后的请求、双 Worker 派工与 VS Code 宽窄屏旁看。按要求本次只核对版本一致性和 Git 差异，未重跑测试、未测覆盖率、未发布。此前记录的扩展编辑错误时间线基线失败本次未复验。
 
 ### 已发布：CLI 0.2.10 / EXT 0.2.29
 

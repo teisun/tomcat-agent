@@ -56,6 +56,31 @@ impl ChildSession {
         let root = &deps.agent_trail_dir;
         let id = &spawn.child_session_id;
         let binding = runtime.main_call;
+        let display_level = deps.model_catalog.with_catalog(|catalog| {
+            let entry = catalog.lookup_explicit(binding.catalog_id()).ok()?;
+            if entry.supported_reasoning_levels.is_empty() {
+                return None;
+            }
+            let lowest = crate::core::llm::thinking_policy::lowest_supported_reasoning_level(
+                &entry.supported_reasoning_levels,
+            );
+            let config = crate::core::llm::thinking_policy::thinking_config_for_request(
+                &binding.thinking_config,
+                Some(level),
+                lowest,
+            );
+            Some(if config.enabled {
+                config.level.clone()
+            } else {
+                "off".into()
+            })
+        });
+        deps.agent_registry.record_model(
+            &spawn.parent_session_id,
+            id,
+            binding.catalog_id(),
+            display_level,
+        );
         let tokens = binding.limits.input_budget_tokens;
         let turns = deps.max_turns.max(1);
         let sink = transcript::open_subagent_transcript(

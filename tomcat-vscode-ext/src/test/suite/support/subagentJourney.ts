@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { TomcatExtensionApi } from '../../../extension';
@@ -16,6 +17,78 @@ async function until(check: () => boolean | Promise<boolean>, label: string) {
   const end = Date.now() + 25_000;
   do { if (await check()) return; await new Promise(r => setTimeout(r, 70)); } while (Date.now() < end);
   throw new Error(`Timed out: ${label}`);
+}
+
+/** Exercise Worker-owned snapshots and controls using the disposable real service, not a webview snapshot. */
+export async function assertWorkerDockJourney(api: TomcatExtensionApi) {
+  const cwd = process.env[TEST_DEFAULT_CWD_ENV], out = process.env.TOMCAT_VSIX_VISUAL_ARTIFACTS_DIR;
+  const port = Number(process.env.TOMCAT_E2E_OBSERVATION_MODEL_PORT);
+  assert.ok(cwd && out && port && path.basename(cwd)==='workspace' && path.basename(path.dirname(cwd)).startsWith('tomcat-vscode-ext-'));
+  execFileSync('git',['init','-q'],{cwd});
+  execFileSync('git',['-c','user.name=Fixture','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','fixture'],{cwd});
+  const hold=gate(), stages=new Map<string,number>(), observed=new Map<string,{model:string;effort:string}>();
+  const text=(msg:string)=>({parts:[sseDelta(msg),sseFinish('stop'),sseDone()]});
+  const tool=(name:string,args:unknown,id:string)=>({parts:[sseToolCall(id,name,JSON.stringify(args)),sseFinish('tool_calls'),sseDone()]});
+  const workers=['alpha','beta'];let turn=0;
+  const model=await spawnScriptedOpenAiStreamServer(body=>{
+    const req=JSON.parse(body), system=String(req.messages?.[0]?.content);
+    if (!req.tools?.length) return text('Fixture');
+    if (system.startsWith('You are a background coding Worker') || system.startsWith('You are an Explorer subagent')) {
+      const name=workers.find(n=>req.messages.some((m:{role:string;content:unknown})=>m.role==='user' && JSON.stringify(m.content).includes(`Work on ${n}`))) ?? 'explore';
+      observed.set(name,{model:req.model,effort:req.reasoning_effort});
+      const n=stages.get(name) ?? 0;stages.set(name,n+1);
+      if(name!=='explore' && n===0) return tool('todos',{ops:[{kind:'upsert',id:name,content:`Checklist ${name}`,status:'in_progress'}]},'ledger-'+name);
+      if(name!=='explore' && n===1) return tool('bash',{command:`echo ${name}; sleep 90`,run_in_background:true},'shell-'+name);
+      return {parts:[sseDelta(name+' ready'),{body:'',waitFor:hold.waitFor},sseFinish('stop'),sseDone()]};
+    }
+    if(++turn===1) return tool('load_skill',{name:'dispatch-workers'},'skill');
+    if(turn===2) return tool('dispatch_agent',{tasks:workers.map(n=>({type:'worker',description:n,prompt:`Work on ${n}`}))},'pair');
+    if(turn===3) return tool('dispatch_agent',{tasks:[{type:'explorer',description:'explore',prompt:'Inspect fixture'}],run_in_background:true},'explore');
+    return text('Dispatched');
+  },[],port);
+  const host=api.__testing;let chat:SettingsFrameDriver|undefined;
+  try {
+    await host.focusWebview();await host.waitForWebviewReady();
+    chat=await SettingsFrameDriver.connectFromEnvironment('.tc-shell');
+    await until(()=>!!host.getWebviewState().activeSessionId && host.getWebviewState().ready,'parent initialized');
+    await until(()=>chat!.evaluate<boolean>(`document.querySelector('[data-testid="composer-input"]')?.isContentEditable === true`),'editable composer rendered');
+    await chat.fill('[data-testid="composer-input"]','Start two Workers and an Explorer to check this fixture.');await chat.click('send-button');
+    await until(()=>workers.every(n=>(stages.get(n)??0)>=3) && observed.has('explore'),'both Worker shells and Explorer');
+    const parent=host.getWebviewState().activeSessionId!;
+    const idFor=(name:string)=>host.getWebviewState().sessionViews[parent].backgroundTasks?.find(r=>r.kind==='subagent'&&r.description===name)?.id;
+    const clickRow=async(name:string,action:string)=>{
+      const selector=`[data-task-id=${JSON.stringify(idFor(name))}] [data-testid=${JSON.stringify(action)}]`;
+      await until(()=>chat!.evaluate<boolean>(`!!document.querySelector(${JSON.stringify(selector)})`),'render '+name);
+      await chat!.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    };
+    await host.executeCommand('workbench.action.maximizeAuxiliaryBar');
+    for(const name of [...workers,'explore']) {
+      await chat.setViewport(name === 'beta' ? 390 : 1440, name === 'beta' ? 844 : 900);
+      await chat.waitForSnapshot(s=>name === 'beta' ? s.viewport.width>=300 && s.viewport.width<=390 : s.viewport.width>=1000,'child viewport');
+      await clickRow(name,'card-child-title');
+      const bound=observed.get(name)!;assert.ok(bound.model && bound.effort);
+      await until(()=>chat!.evaluate<boolean>(`(()=>{const s=document.querySelector('.tc-child-header')?.innerText.toLowerCase()??'';return s.includes(${JSON.stringify(bound.model)})&&s.includes(${JSON.stringify(bound.effort)});})()`),'actual model and effort '+name);
+      if(name!=='explore') {
+        for(const group of ['worker-shells','worker-todos']) await chat.evaluate(`document.querySelector('[data-testid="${group}"] button[aria-expanded="false"]')?.click()`);
+        await until(()=>chat!.evaluate<boolean>(`(()=>{const s=document.querySelector('[data-testid="worker-dock"]')?.innerText??'';return s.includes('echo ${name}')&&s.includes('Checklist ${name}')&&!s.includes('Checklist ${workers.find(n=>n!==name)}');})()`),'isolated live dock '+name);
+      }
+      await chat.capture(path.join(out,`worker-dock-${name}.png`));await chat.click('child-back');
+    }
+    await host.executeCommand('workbench.action.maximizeAuxiliaryBar');
+    await clickRow('alpha','child-role-settings');
+    const settings=await SettingsFrameDriver.connectFromEnvironment('#subagent-worker');
+    try {
+      await settings.evaluate(`(()=>{const s=document.querySelector('#subagent-worker select');s.value='low';s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      await settings.waitForSnapshot(s=>s.text.includes('Subagent settings saved.'),'Worker effort save');
+      assert.equal(await settings.evaluate(`document.querySelector('#subagent-worker select').value`),'low');
+      await settings.capture(path.join(out,'worker-effort.png'));
+    } finally {settings.close();}
+    await fs.writeFile(path.join(out,'worker-dock-run.json'),JSON.stringify({binary:(await host.getResolvedExecutable()).executable,observed:Object.fromEntries(observed)},null,2));
+  } catch(error) {
+    const snapshot=host.getWebviewState();
+    await fs.writeFile(path.join(out,'worker-dock-diagnostic.json'),JSON.stringify({turn,stages:Object.fromEntries(stages),rows:snapshot.activeSessionId && snapshot.sessionViews[snapshot.activeSessionId]?.backgroundTasks, dom:await chat?.snapshot().catch(()=>null)},null,2));
+    throw error;
+  } finally {hold.release();chat?.close();await model.close();}
 }
 
 // Opt-in visual run on the disposable Extension Development Host profile.

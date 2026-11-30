@@ -308,6 +308,15 @@ impl FakeResolver {
 }
 
 impl LlmResolver for FakeResolver {
+    fn worker_thinking_level(&self) -> Option<ThinkingLevel> {
+        self.selections
+            .read()
+            .subagents
+            .worker
+            .as_ref()?
+            .thinking_level
+    }
+
     fn selected_model_id(&self, session: Option<&str>) -> String {
         session.unwrap_or(&self.default_model).to_string()
     }

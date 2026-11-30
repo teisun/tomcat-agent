@@ -2685,6 +2685,19 @@ describe("Tomcat webview App", () => {
     expect(dock.getByRole('button', {name:'Stop Jerry · API'})).toBeTruthy();
   });
 
+  it.each(['worker','explorer','plan_reviewer'] as const)('shows the bound model and effort in the %s view without sharing parent tasks', async(type)=>{
+    mount(); const snapshot=approvalDraftSnapshot('s1'), parent=snapshot.sessionViews.s1, id=`s1-child-${type}`;
+    parent.backgroundTasks=[{kind:'subagent',type,id,description:'Selected child',activity:'',state:'running',startedAt:1,revision:1,model:'child-model',thinkingLevel:'high'}, {kind:'shell',id:'parent-only',command:'parent-only',state:'running',startedAt:1,revision:1}];
+    snapshot.sessionViews[id]={...parent,sessionId:id,timeline:[],backgroundTasks:[{kind:'shell',id:'child-build',command:'build child',state:'running',startedAt:1,revision:1}],sessionTodos:[{id:'done',content:'Child task',status:'completed'}]};
+    await emitState({channel:'state',content:snapshot,messageId:'child-meta'});
+    fireEvent.click(screen.getByTestId('dock-subagent-toggle'));fireEvent.click(screen.getByTestId('dock-child-title'));
+    const child=screen.getByTestId('readonly-child-view');expect(child.querySelector('header')?.textContent).toMatch(/child-model · high/i);
+    if(type==='worker') {
+      const dock=within(child).getByTestId('worker-dock');
+      expect(dock.textContent).toContain('Child task');expect(dock.textContent).toContain('build child');expect(dock.textContent).not.toContain('parent-only');expect(within(dock).queryByText('Stop')).toBeNull();
+    } else expect(within(child).queryByTestId('worker-dock')).toBeNull();
+  });
+
   it('shows the resumed Worker by id even if the original dispatch owns its toolCallId', async () => {
     mount();
     const snapshot = approvalDraftSnapshot('s1');

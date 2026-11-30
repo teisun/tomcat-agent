@@ -1934,7 +1934,7 @@ async fn child_view_is_scoped_filters_private_payloads_and_detaches() {
     let sink = open_subagent_transcript(
         dir.to_str().unwrap(),
         &child,
-        SubagentType::Explorer,
+        SubagentType::Worker,
         "model",
         &parent,
     )
@@ -1968,6 +1968,24 @@ async fn child_view_is_scoped_filters_private_payloads_and_detaches() {
         child_bus.emit_payload("message_update",json!({"type":"message_update","assistantMessageId":"mid","message":{},"assistantMessageEvent":{"kind":"content_delta","delta":text,"signature":"PRIVATE_SIG"}})).unwrap()
     };
     delta("prefix");
+    use crate::core::plan_runtime::{
+        file_store::{TodoItem, TodoKind, TodoStatus},
+        todo_runtime::TodosRuntime,
+    };
+    TodosRuntime::open(dir.clone(), &child, None)
+        .commit::<crate::AppError>(false, |doc| {
+            doc.draft = "PRIVATE_DRAFT".into();
+            doc.items.push(TodoItem {
+                id: "mine".into(),
+                content: "Worker progress".into(),
+                status: TodoStatus::Completed,
+                kind: TodoKind::Work,
+                evidence: vec!["PRIVATE_EVIDENCE".into()],
+            });
+            Ok(())
+        })
+        .unwrap();
+    child_bus.emit_payload("background.updated",json!({"type":"background.updated","row":{"kind":"shell","id":"private-job","revision":1,"state":"running"}})).unwrap();
     let view = |request: &str, id: &str| ServeCommand::ViewChild {
         id: Some(request.into()),
         session_id: parent.clone(),
@@ -1981,6 +1999,16 @@ async fn child_view_is_scoped_filters_private_payloads_and_detaches() {
     assert!(history["success"] == true, "{history}");
     assert!(history.to_string().contains("visible history"));
     assert!(!history.to_string().contains("PRIVATE_"));
+    let checklist = frame(&view_out, |f| {
+        f["type"] == "session.todos" && f["sessionId"] == child
+    })
+    .await;
+    assert_eq!(checklist["todos"][0]["id"], "mine");
+    assert!(!checklist.to_string().contains("PRIVATE_"));
+    frame(&view_out, |f| {
+        f["row"]["id"] == "private-job" && f["sessionId"] == child
+    })
+    .await;
     frame(&view_out, |f| f["message"]["content"] == "prefix").await;
     delta("delta");
     let msg = frame(&view_out, |f| {

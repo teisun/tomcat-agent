@@ -9151,6 +9151,21 @@ async fn serve_provider_commands_batch_save_point_utility_and_remove_the_card() 
     )
     .await;
     assert_eq!(no_op["success"], true);
+    for (id, patch) in [
+        ("worker-level", serde_json::json!({"thinkingLevel":"low"})),
+        ("worker-model", serde_json::json!({"model":null})),
+    ] {
+        let mut cmd =
+            serde_json::json!({"type":"update_subagent_settings","role":"worker","id":id});
+        cmd.as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        assert_eq!(
+            run_and_read(&state, &buffer, serde_json::from_value(cmd).unwrap(), id).await
+                ["success"],
+            true
+        );
+    }
 
     let listed = run_and_read(
         &state,
@@ -9168,6 +9183,18 @@ async fn serve_provider_commands_batch_save_point_utility_and_remove_the_card() 
     assert_eq!(
         listed["payload"]["utilityModelId"].as_str(),
         Some("fcodex/claude-opus-5-5")
+    );
+    assert_eq!(listed["payload"]["workerThinkingLevel"], "low");
+    let clear = serde_json::json!({"type":"update_subagent_settings","role":"worker","id":"reset-effort","thinkingLevel":null});
+    assert_eq!(
+        run_and_read(
+            &state,
+            &buffer,
+            serde_json::from_value(clear).unwrap(),
+            "reset-effort"
+        )
+        .await["success"],
+        true
     );
     let relay = listed["payload"]["models"]
         .as_array()
@@ -9209,6 +9236,10 @@ async fn serve_provider_commands_batch_save_point_utility_and_remove_the_card() 
     )
     .await;
     assert_eq!(after["payload"]["subagentModels"]["explorer"], "");
+    assert_eq!(
+        after["payload"].get("workerThinkingLevel"),
+        Some(&serde_json::Value::Null)
+    );
     assert_eq!(
         after["payload"]["utilityModelId"].as_str(),
         Some(crate::infra::config::DEFAULT_TITLE_MODEL)

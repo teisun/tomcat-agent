@@ -453,6 +453,10 @@ pub trait LlmResolver: Send + Sync {
             .unwrap_or_else(|_| session_override.unwrap_or_default().to_string())
     }
 
+    fn worker_thinking_level(&self) -> Option<crate::core::llm::ThinkingLevel> {
+        None
+    }
+
     fn subagent_model(&self, _role: crate::infra::config::ModelRole, inherited: &str) -> String {
         inherited.to_owned()
     }
@@ -837,6 +841,10 @@ impl DefaultLlmResolver {
 }
 
 impl LlmResolver for DefaultLlmResolver {
+    fn worker_thinking_level(&self) -> Option<crate::core::llm::ThinkingLevel> {
+        self.config.read().subagents.worker.as_ref()?.thinking_level
+    }
+
     fn subagent_model(&self, role: crate::infra::config::ModelRole, inherited: &str) -> String {
         role.selected(&self.config.read())
             .unwrap_or_else(|| inherited.to_owned())

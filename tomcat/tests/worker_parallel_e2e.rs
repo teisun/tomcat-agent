@@ -95,6 +95,40 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
         {
             continue;
         }
+        let system = messages
+            .iter()
+            .filter(|m| m["role"] == "system")
+            .find_map(|m| {
+                m["content"]
+                    .as_str()?
+                    .split_once("Runtime task context: ")
+                    .map(|(_, context)| context)
+            })
+            .expect("Worker system ticket");
+        let ticket = serde_json::Deserializer::from_str(system)
+            .into_iter::<Value>()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(ticket["planPath"].is_string(), planned);
+        if planned && !called("read-plan") {
+            return tool("read-plan", "read", json!({"path":ticket["planPath"]}));
+        }
+        if !called("work-items") {
+            let draft = if planned {
+                format!(
+                    "Plan: {}. Deliver {k}.",
+                    ticket["planPath"].as_str().unwrap()
+                )
+            } else {
+                format!("Deliver {k} from my brief.")
+            };
+            return tool(
+                "work-items",
+                "todos",
+                json!({"draft":draft,"ops":[{"kind":"upsert","id":k,"content":format!("deliver {k}")}]}),
+            );
+        }
         if !called("commit") {
             gates.enter(i);
             let file = if planned { "shared.txt" } else { k };
@@ -105,11 +139,11 @@ fn route(req: &Value, gates: &Gates, planned: bool) -> ScriptedResponse {
                 ),
             );
         }
-        if planned && !called("own-todo") {
+        if !called("own-todo") {
             return tool(
                 "own-todo",
                 "todos",
-                json!({"ops":[{"kind":"upsert","id":k,"content":format!("deliver {k}")},{"kind":"set_status","id":k,"status":"completed","evidence":[format!("commit worker-{k}")]}]}),
+                json!({"ops":[{"kind":"set_status","id":k,"status":"completed","evidence":[format!("commit worker-{k}")]}]}),
             );
         }
         return answer(&format!("delivered {k}"));
@@ -239,6 +273,26 @@ fn drive(planned: bool) {
         frames.extend(child.recv_until(WAIT, parent_idle));
     }
     gates.wait(|s| s.busy == [true, true]);
+    let todo_dir = fx.home_path.join(".tomcat/agents/main/todos");
+    let ledgers: Vec<_> = fs::read_dir(todo_dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("-child-worker-")
+        })
+        .collect();
+    assert_eq!(ledgers.len(), 2);
+    let plan_path = planned.then(|| tomcat::infra::canonicalize(&plan).unwrap());
+    for p in &ledgers {
+        let text = fs::read_to_string(p).unwrap();
+        assert_ne!(text.contains("Deliver A"), text.contains("Deliver B"));
+        if let Some(path) = &plan_path {
+            assert!(text.contains(path.to_str().unwrap()));
+        }
+    }
     assert_eq!(git(root, &["rev-parse", "HEAD"]), base);
     gates.release(0);
     frames.extend(child.recv_until(WAIT, parent_idle));
@@ -273,6 +327,14 @@ fn drive(planned: bool) {
         "2"
     );
     assert!(git(root, &["branch", "--list", "tomcat/worker-*"]).is_empty());
+    for path in ledgers {
+        let text = fs::read_to_string(path).unwrap();
+        assert_ne!(
+            text.contains("commit worker-A"),
+            text.contains("commit worker-B")
+        );
+        assert!(text.contains("status: completed"));
+    }
     assert_eq!(
         git(root, &["worktree", "list", "--porcelain"])
             .lines()

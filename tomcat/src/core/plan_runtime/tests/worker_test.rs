@@ -346,9 +346,18 @@ fn assert_worker_system_ticket(req: &ChatRequest, ticket: &Value) {
         .next()
         .unwrap()
         .unwrap();
-    for key in ["planPath", "planTodos"] {
-        assert!(saved.get(key).is_none() && ticket.get(key).is_none());
-    }
+    assert!(!prefix.contains("{start}"));
+    assert_eq!(
+        prefix.contains("read-only plan at `planPath`"),
+        ticket["planPath"].is_string()
+    );
+    assert_eq!(
+        prefix.contains("criteria from the brief"),
+        !ticket["planPath"].is_string()
+    );
+    assert!(prefix.contains("`evidence`"));
+    assert!(saved.get("planTodos").is_none());
+    assert_eq!(saved.get("planPath"), ticket.get("planPath"));
     for key in ["repo", "branch", "todosPath"] {
         assert!(!ticket[key].is_null());
         assert_eq!(saved[key], ticket[key], "{key}");
@@ -360,7 +369,16 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     let _g = home_lock().lock().unwrap();
     let (main, requests) = RecordingProvider::success("fcodex", "first report");
     let (last, barrier) = tokio::sync::oneshot::channel();
+    let (other, unused) = RecordingProvider::success("deepseek", "unused");
+    let fx = build_fixture(main.clone(), other, requests.clone(), unused, false);
+    let (rt, repo, base, path, followups) = bind_worker_fixture(&fx);
     *main.streams.lock() = vec![
+        tool("read-plan", "read", json!({"path":path})),
+        tool(
+            "record-scope",
+            "todos",
+            json!({"draft":format!("Plan: {}. Create result.txt and verify it.", path.display()),"ops":[{"kind":"upsert","id":"own","content":"Create result"}]}),
+        ),
         tool(
             "write-once",
             "write",
@@ -374,13 +392,10 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
         tool(
             "ledger-one",
             "todos",
-            json!({"ops":[{"kind":"upsert","id":"own","content":"Create result"},{"kind":"set_status","id":"own","status":"completed","evidence":["created result.txt"]}]}),
+            json!({"ops":[{"kind":"set_status","id":"own","status":"completed","evidence":["created result.txt"]}]}),
         ),
         RecordingStreamPlan::Gated(barrier),
     ];
-    let (other, unused) = RecordingProvider::success("deepseek", "unused");
-    let fx = build_fixture(main.clone(), other, requests.clone(), unused, false);
-    let (rt, repo, base, path, followups) = bind_worker_fixture(&fx);
     let mut task = json!({"type":"worker","description":"implement","prompt":"first brief"});
     exercise_worker_history(
         rt, repo, base, path, followups, main, requests, last, &fx, &mut task,
@@ -455,7 +470,72 @@ async fn worker_system_context_survives_real_compaction() {
                 .any(|m| m.kind == crate::core::llm::MessageKind::CompactionSummary)
         })
         .expect("Worker must receive a compaction summary");
+    assert_eq!(ticket["planPath"], json!(rt.active_plan_path().unwrap()));
     assert_worker_system_ticket(compacted, &ticket);
+}
+
+#[tokio::test]
+async fn standalone_worker_does_not_adopt_the_executing_plan() {
+    let _g = home_lock().lock().unwrap();
+    let (main, requests) = RecordingProvider::success("fcodex", "done");
+    let (target, target_requests) = RecordingProvider::success("deepseek", "inherited");
+    let fx = build_fixture(
+        main,
+        target,
+        requests.clone(),
+        target_requests.clone(),
+        false,
+    );
+    let (rt, _, _, _, followups) = bind_worker_fixture(&fx);
+    // Parent's saved Off beats the target's High preference and clamps to its lowest level (Low).
+    let mut cfg = AppConfig::default();
+    cfg.subagents
+        .worker
+        .get_or_insert_with(Default::default)
+        .model = Some("deepseek-v4-flash".into());
+    fx.model_prefs
+        .set_reasoning("fcodex/gpt-5.6-sol", ThinkingLevel::Off)
+        .unwrap();
+    fx.resolver.reload_config(cfg);
+    let job = json!({"type":"worker","description":"unrelated","prompt":"standalone brief","standalone":true});
+    let ticket = rt.workers.dispatch(rt, &job, "standalone").await.unwrap();
+    assert!(ticket.get("planPath").is_none());
+    assert_eq!(
+        report(rt, &followups).await["report"]["todosPath"],
+        ticket["todosPath"]
+    );
+    assert_eq!(
+        target_requests.lock()[0].thinking_level,
+        Some(ThinkingLevel::Low)
+    );
+    assert_worker_system_ticket(&target_requests.lock()[0], &ticket);
+    // A finished Worker rebinds effort but keeps its original (standalone) assignment.
+    let mut cfg = AppConfig::default();
+    cfg.subagents
+        .worker
+        .get_or_insert_with(Default::default)
+        .thinking_level = Some(ThinkingLevel::Off);
+    fx.resolver.reload_config(cfg);
+    let resumed = rt
+        .workers
+        .resume(rt, &json!({"id":ticket["id"],"prompt":"finish"}), "resume")
+        .await
+        .unwrap();
+    assert!(resumed.get("planPath").is_none());
+    let done = report(rt, &followups).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_eq!(
+        requests.lock().last().unwrap().thinking_level,
+        Some(ThinkingLevel::Off)
+    );
+    let row = fx
+        .registry
+        .child_rows("parent-binding")
+        .into_iter()
+        .find(|r| ticket["id"] == r.id)
+        .unwrap();
+    assert_eq!(row.model.as_deref(), Some("fcodex/gpt-5.6-sol"));
+    assert_eq!(row.thinking_level.as_deref(), Some("off"));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -500,6 +580,7 @@ async fn exercise_worker_history(
     std::fs::write(legacy, "exit 17\n").unwrap();
     let first = rt.workers.dispatch(rt, task, "first-job").await.unwrap();
     assert_eq!(first["baseCommit"], base);
+    assert_eq!(first["planPath"], json!(path));
     let assigned = first["name"].as_str().filter(|s| !s.is_empty()).unwrap();
     assert!(first.get("planTodos").is_none());
     let id = &first["id"];
@@ -516,12 +597,18 @@ async fn exercise_worker_history(
     let worktree = Path::new(first["worktreePath"].as_str().unwrap());
     assert!(worktree.is_dir());
     tokio::time::timeout(Duration::from_secs(15), async {
-        while requests.lock().len() < 4 {
+        while requests.lock().len() < 6 {
             tokio::task::yield_now().await;
         }
     })
     .await
     .unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.subagents
+        .worker
+        .get_or_insert_with(Default::default)
+        .thinking_level = Some(ThinkingLevel::Off);
+    fx.resolver.reload_config(cfg);
     let second_brief = json!({"id":id,"prompt":"additional instruction"});
     main.streams
         .lock()
@@ -543,9 +630,19 @@ async fn exercise_worker_history(
     last.send("read queued instruction".into()).unwrap();
     let done = report(rt, &followups).await;
     assert_eq!(done["status"], "completed", "{done}");
+    assert!(requests
+        .lock()
+        .iter()
+        .all(|r| r.thinking_level == Some(ThinkingLevel::High)));
     let facts = &done["report"];
     assert_eq!(facts["commitCount"], 1, "{facts}");
+    assert_eq!(facts["todosPath"], first["todosPath"]);
     assert!(facts.get("planTodos").is_none());
+    assert!(
+        std::fs::read_to_string(facts["todosPath"].as_str().unwrap())
+            .unwrap()
+            .contains(path.to_str().unwrap())
+    );
     assert!(
         std::fs::read_to_string(first["todosPath"].as_str().unwrap())
             .unwrap()
@@ -575,11 +672,14 @@ async fn exercise_worker_history(
     ]);
     let mut resume = second_brief.clone();
     resume["prompt"] = json!("resume after cleanup");
+    let other_path = write_planning_plan("different-plan", "## Goal\nDifferent work\n");
+    rt.bind_plan_file_for_test(other_path);
     let second = rt.workers.resume(rt, &resume, "resume").await.unwrap();
     for k in [
         "id",
         "branch",
         "name",
+        "planPath",
         "baseCommit",
         "repo",
         "todosPath",

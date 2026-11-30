@@ -52,11 +52,26 @@ pub fn write_llm_model_key(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn write_subagent_model(
     path: &Path,
     role: super::ModelRole,
     model: Option<&str>,
 ) -> Result<(), AppError> {
+    write_subagent_settings(path, role, Some(model), None)
+}
+
+pub(crate) fn write_subagent_settings(
+    path: &Path,
+    role: super::ModelRole,
+    model: Option<Option<&str>>,
+    thinking_level: Option<Option<crate::core::llm::ThinkingLevel>>,
+) -> Result<(), AppError> {
+    if thinking_level.is_some() && role != super::ModelRole::Worker {
+        return Err(AppError::Config(
+            "thinkingLevel is a Worker-only setting".into(),
+        ));
+    }
     with_config_lock(path, || {
         let text = match std::fs::read_to_string(path) {
             Ok(s) => s,
@@ -77,10 +92,22 @@ pub(crate) fn write_subagent_model(
             .ok_or_else(|| {
                 AppError::Config(format!("expected [subagents.{}] table", role.key()))
             })?;
-        if let Some(id) = model {
-            section.insert("model".into(), id.into());
-        } else {
-            section.remove("model");
+        for (key, change) in [
+            ("model", model),
+            (
+                "thinking_level",
+                thinking_level.map(|v| v.map(|t| t.as_str())),
+            ),
+        ] {
+            match change {
+                Some(Some(value)) => {
+                    section.insert(key.into(), value.into());
+                }
+                Some(None) => {
+                    section.remove(key);
+                }
+                None => {}
+            }
         }
         let text = toml::to_string_pretty(&doc).map_err(|e| AppError::Config(e.to_string()))?;
         validate_config(&toml::from_str(&text).map_err(|e| AppError::Config(e.to_string()))?)?;

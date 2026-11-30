@@ -29,7 +29,7 @@ export function TaskStatusIcon({state}: {state: BackgroundTask['state']}) {
   return <span className={`tc-task-status codicon codicon-${stateIcons[state]}`} data-state={state} aria-hidden="true"/>;
 }
 
-function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
+export function TaskLine({ row, detail }: { row: BackgroundTask; detail?: boolean }) {
   const { stop, open, settings, shellTitle } = useContext(TasksContext);
   const t = useT();
   const title = row.kind === 'shell' ? shellTitle?.(row) || row.command : row.name ? `${row.name} · ${row.description}` : row.description;

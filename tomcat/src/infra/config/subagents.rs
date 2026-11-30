@@ -53,4 +53,5 @@ pub struct SubagentConfig {
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct RoleConfig {
     pub model: Option<String>,
+    pub thinking_level: Option<crate::core::llm::ThinkingLevel>,
 }

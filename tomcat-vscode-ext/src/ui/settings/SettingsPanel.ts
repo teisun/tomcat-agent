@@ -698,7 +698,7 @@ export class SettingsPanel implements vscode.Disposable {
       case 'updateSubagentSettings': {
         if (this.route !== 'subagents') return;
         try {
-          if (!this.state.capabilities.updateSubagentSettings) throw new Error(t('models.child.readOnly'));
+          if (!this.state.capabilities.updateSubagentSettings || (intent.data.thinkingLevel !== undefined && this.state.workerThinkingLevel === undefined)) throw new Error(t('models.child.readOnly'));
           const response=await this.deps.messenger.request({type:'update_subagent_settings',...intent.data});
           if (!response.success) throw new Error(response.error ?? t('error.unknown'));
           const warnings=isRecord(response.payload) ? parseStringArray(response.payload.warnings) : [];
@@ -1670,7 +1670,7 @@ export class SettingsPanel implements vscode.Disposable {
         : { error: null, providerKeys: [] };
       const modelsResult = capabilities.listModels
         ? await this.fetchModels(this.state.models, this.state.defaultModelId, this.state.utilityModelId)
-        : { catalogWarnings: [], error: null, models: [], defaultModelId: undefined, utilityModelId: undefined, subagentModels:undefined, planReviewerModelLocked:undefined };
+        : { catalogWarnings: [], error: null, models: [], defaultModelId: undefined, utilityModelId: undefined, subagentModels:undefined, workerThinkingLevel:undefined, planReviewerModelLocked:undefined };
       if (viewEpoch !== this.viewEpoch) return;
       this.state = {
         ...this.state,
@@ -1682,6 +1682,7 @@ export class SettingsPanel implements vscode.Disposable {
         defaultModelId: modelsResult.defaultModelId,
         utilityModelId: modelsResult.utilityModelId,
         subagentModels:modelsResult.subagentModels,
+        workerThinkingLevel:modelsResult.workerThinkingLevel,
         planReviewerModelLocked:modelsResult.planReviewerModelLocked,
         modelRemovalReceipt,
         providerKeys: providerKeysResult.providerKeys,
@@ -1738,6 +1739,7 @@ export class SettingsPanel implements vscode.Disposable {
     defaultModelId: string | undefined;
     utilityModelId: string | undefined;
     subagentModels?:SettingsStateSnapshot['subagentModels'];
+    workerThinkingLevel?:string|null;
     planReviewerModelLocked?:boolean;
   }> {
     const failed = (error: string) => ({
@@ -1761,6 +1763,7 @@ export class SettingsPanel implements vscode.Disposable {
         defaultModelId: typeof defaultModelId === "string" ? defaultModelId : undefined,
         utilityModelId: typeof utilityModelId === "string" ? utilityModelId : undefined,
         subagentModels: response.payload?.subagentModels,
+        workerThinkingLevel: response.payload?.workerThinkingLevel,
         planReviewerModelLocked: response.payload?.planReviewerModelLocked,
       };
     } catch (error) {

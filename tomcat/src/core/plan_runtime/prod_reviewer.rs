@@ -103,10 +103,11 @@ impl ProdReviewerDeps {
             Some((model, _)) => model.clone(),
             None => plan_runtime.session_model(),
         };
+        // A refreshed default can differ from the child's original fallback model.
+        let parent_model = self
+            .llm_resolver
+            .selected_model_id(session_model.as_deref());
         let model = if let Some(role) = role {
-            let parent_model = self
-                .llm_resolver
-                .selected_model_id(session_model.as_deref());
             let inherited = resolve_dispatch_model(
                 self.model_override.as_deref(),
                 Some(&parent_model),
@@ -120,13 +121,22 @@ impl ProdReviewerDeps {
                 &self.fallback_model,
             )
         };
-        // A refreshed default can differ from the child's original fallback model.
-        let session_level = parent.and_then(|(_, level)| level).filter(|_| {
-            let current_model = self
-                .llm_resolver
-                .selected_model_id(session_model.as_deref());
-            model == current_model
-        });
+        let parent_level = parent.and_then(|(_, level)| level);
+        let session_level = if role == Some(crate::infra::config::ModelRole::Worker) {
+            Some(
+                self.llm_resolver
+                    .worker_thinking_level()
+                    .unwrap_or_else(|| {
+                        self.model_catalog.resolve_reasoning_level(
+                            &self.model_prefs,
+                            &parent_model,
+                            parent_level,
+                        )
+                    }),
+            )
+        } else {
+            parent_level.filter(|_| model == parent_model)
+        };
         let level = self.model_catalog.resolve_reasoning_level(
             self.model_prefs.as_ref(),
             &model,

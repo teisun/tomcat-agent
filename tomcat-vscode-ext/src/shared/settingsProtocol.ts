@@ -152,6 +152,7 @@ export interface SettingsStateSnapshot {
   /** Configured utility model; undefined for CLIs that do not report it. */
   utilityModelId?: string;
   subagentModels?: Partial<Record<SubagentRole,string>>;
+  workerThinkingLevel?: string | null;
   planReviewerModelLocked?: boolean;
   focusRole?: {role:SubagentRole; revision:number};
   modelSaveReceipt?: { requestId: string; success: boolean };
@@ -197,7 +198,7 @@ export type SettingsHostFrame = {
 };
 
 export type SettingsIntent =
-  | {messageId:string; type:'updateSubagentSettings'; data:{role:SubagentRole;model:string|null}}
+  | {messageId:string; type:'updateSubagentSettings'; data:{role:SubagentRole;model?:string|null;thinkingLevel?:string|null}}
   | { messageId: string; type: "setWebSearchRouting"; data: { backends: string[] } }
   | { messageId: string; type: "clearSearchKey"; data: { backendId: string } }
   | { messageId: string; type: "saveSearchKey"; data: { backendId: string; value: string } }
@@ -396,7 +397,10 @@ export function isSettingsIntent(value: unknown): value is SettingsIntent {
   }
   switch (value.type) {
     case 'updateSubagentSettings':
-      return isRecord(value.data) && isChildRole(value.data.role) && (value.data.model === null || typeof value.data.model === 'string');
+      return isRecord(value.data) && isChildRole(value.data.role)
+        && (value.data.model !== undefined || value.data.thinkingLevel !== undefined)
+        && (value.data.model == null || typeof value.data.model === 'string')
+        && (value.data.thinkingLevel === undefined || (value.data.role === 'worker' && (value.data.thinkingLevel === null || typeof value.data.thinkingLevel === 'string')));
     case "setUiLanguage":
       return isRecord(value.data) && isLanguagePreference(value.data.language);
     case "settings.ready":

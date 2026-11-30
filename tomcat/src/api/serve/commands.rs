@@ -781,14 +781,14 @@ pub(crate) async fn handle_command(
             };
             let result = (|| -> Result<Value, AppError> {
                 let root = crate::resolve_agent_trail_dir(&state.cfg)?;
-                let path = crate::core::session::subagent_transcript::owned_child_path(
+                let (path, worker) = crate::core::session::subagent_transcript::owned_child(
                     &root,
                     &session_id,
                     &child_id,
                 )
                 .map_err(AppError::Config)?;
                 if cursor.is_none() {
-                    state.watch_child(&slot, &child_id)?;
+                    state.watch_child(&slot, &child_id, worker.then_some(root.as_path()))?;
                 }
                 let before = cursor
                     .as_deref()
@@ -1977,8 +1977,13 @@ pub(crate) async fn handle_command(
                 })),
             )))?;
         }
-        ServeCommand::UpdateSubagentSettings { id, role, model } => {
-            if let Some(model) = model {
+        ServeCommand::UpdateSubagentSettings {
+            id,
+            role,
+            model,
+            thinking_level,
+        } => {
+            if model.is_some() || thinking_level.is_some() {
                 if role.env_override().is_some() {
                     send_error(
                         &state,
@@ -1988,12 +1993,28 @@ pub(crate) async fn handle_command(
                     )?;
                     return Ok(());
                 }
-                let model = model.as_deref().map(str::trim);
+                let model = model.as_ref().map(|m| m.as_deref().map(str::trim));
+                let level = thinking_level
+                    .map(|value| {
+                        value
+                            .map(|v| {
+                                crate::core::llm::ThinkingLevel::parse(&v).ok_or_else(|| {
+                                    AppError::Config(format!("Unknown thinkingLevel: {v}"))
+                                })
+                            })
+                            .transpose()
+                    })
+                    .transpose()?;
                 with_current_model_catalog(&state.cfg, |catalog| {
-                    if let Some(m) = model {
+                    if let Some(Some(m)) = model {
                         catalog.lookup_explicit(m)?;
                     }
-                    crate::infra::config::write_subagent_model(&state.config_path, role, model)
+                    crate::infra::config::write_subagent_settings(
+                        &state.config_path,
+                        role,
+                        model,
+                        level,
+                    )
                 })?;
             }
             let warnings: Vec<_> = refresh_all_model_catalogs(&state)
@@ -3074,6 +3095,12 @@ pub(crate) fn list_models_payload(
             None => crate::core::llm::list_model_views(catalog),
         },
         default_model_id: config.llm.default_model.trim().to_owned(),
+        worker_thinking_level: config
+            .subagents
+            .worker
+            .as_ref()
+            .and_then(|w| w.thinking_level)
+            .map(|l| l.as_str().into()),
         subagent_models: [
             crate::infra::config::ModelRole::Explorer,
             crate::infra::config::ModelRole::PlanReviewer,

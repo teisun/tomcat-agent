@@ -21,6 +21,8 @@ pub(super) struct SavedWorker {
     pub workspace: WorkerWorkspace,
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub plan_path: Option<PathBuf>,
     #[serde(skip)]
     pub last_head: Option<String>,
     #[serde(skip)]

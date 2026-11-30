@@ -117,6 +117,8 @@ subagent_stop({id})   → stop_child(parent,id)；与 stop_background(kind=subag
 
 `worker.rs` 按独立任务单派发票据并装配 `ChildSession`；执行指导只列实际可用工具，项目规则和项目技能取自当前工作树，不复制父聊天。`worker_workspace.rs` 在 `~/.tomcat/worktrees` 下建 linked worktree，用文件锁在同一 HOME 内跨仓分配整数槽号 `1`–`16`（不补零）；退出释放槽位，不删除未合并的分支。Worker shell 继承父环境；联调由主 Agent 在合并后执行。`worker_scope.rs` 拒绝文件原语的外部写入及外部 shell cwd；审批走父会话并带来源。这不是隔离任意 shell 子进程的操作系统沙箱。
 
+计划内派工的原始 `planPath` 随 `worker.context` 持久化，压缩不改变 system 票据，续接不重新绑定当前父计划。独立任务用 `standalone: true` 退出继承。两种开工指引共用逐项取证规则；工作本文档不作为完成门禁。
+
 `child_reports.rs` 将 Worker 和 Explorer 的报告送入同一条 follow_up_queue。主 Agent 忙时在工具轮之间接收，可同时收到多份；不打断阻塞工具或正在处理的合并。空闲时报告会唤醒父会话。合并只按已收到并检查过的报告逐份进行。父回合结束时运行时非强制清理已合入目标仓库 HEAD 的 Worker 分支；未合并或 Git 拒删的不动。报告含 Git 基线/头提交、清理结果、工作本路径以及 Worker 自己的验证证据；并不自动勾主计划。父 Agent 核对分支、基线和目标工作区，按到达顺序合并。`subagent_list` 会按当前 HEAD 查 `merge`（`unmerged/merged/gone`）；仓库路径等运行事实不投影到 Dock。
 
 `worker_resume.rs` 先验证记录属于本父会话和 Worker，再恢复历史与原仓库身份。干净的 worktree 已移除时，从原分支重建；若原分支也已删除，只有上次记录的头提交已在仓库当前 HEAD 内才从该 HEAD 重建同名分支，并把它记为新基线；保留的目录必须仍属于同一仓库、同一分支，否则拒绝。不自动丢弃脏改动。详见[用户指南](../user-guide.zh.md)及[实战验收记录](../agents/worker-field-trials.md)。
@@ -143,6 +145,8 @@ api/chat/context.rs：装配会话服务、role dispatcher、事件投影
 查「为什么停不掉」先看 handle 和监督任务；查「为什么没续跑」看批次资格、父队列和控制连接；只有服务行正确但界面不对时才看扩展投影。
 
 ## 6. 配置
+
+可选 `[subagents.worker].thinking_level` 只覆盖 Worker，未设置时取父会话有效档再按子模型能力裁剪。三种可旁看子会话的任务行记录本次启动的 `model` / 可选 `thinkingLevel`，含终态回看。Worker 的 `session.todos` 和后台 Shell 行只沿 childId 转发，打开旁看时补发当前清单与活跃 Shell，不建新的 Shell 历史库。
 
 `[subagents.explorer].model`、`[subagents.worker].model`、`[subagents.plan_reviewer].model` 分表保存。没有角色选择时继承派发时父会话的有效模型。Plan Reviewer 兼容旧 `[reviewer].model_override`，**仅当新角色表不存在**时使用；空表意味着明确继承，不让旧值复活。Code Reviewer 继续读取旧配置。适用进程环境覆盖时 `TOMCAT_REVIEWER_MODEL` 优先，Plan Reviewer 的设置只读；共享服务不引入启动者的任意环境作为个人设置。
 

@@ -11,7 +11,9 @@ mod load;
 pub mod lock;
 mod subagents;
 mod types;
+#[cfg(test)]
 pub(crate) use default_model::write_subagent_model;
+pub(crate) use default_model::write_subagent_settings;
 pub use subagents::{ModelRole, SubagentConfig};
 pub mod ui;
 

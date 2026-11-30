@@ -10,6 +10,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct ChildStream {
     replay: MessageReplay,
+    active_shells: HashMap<String, Value>,
     viewers: HashMap<uuid::Uuid, Weak<ServeState>>,
 }
 
@@ -37,6 +38,16 @@ pub(super) fn forward(slot: &SessionSlot, id: &str, payload: &Value) {
     };
     // Replay only consumes the public content / thinking deltas.
     stream.replay.record(payload);
+    if payload["type"] == "background.updated" && payload["row"]["kind"] == "shell" {
+        let row = &payload["row"];
+        if let Some(key) = row["id"].as_str() {
+            if matches!(row["state"].as_str(), Some("running" | "stopping")) {
+                stream.active_shells.insert(key.into(), payload.clone());
+            } else {
+                stream.active_shells.remove(key);
+            }
+        }
+    }
     if stream.viewers.is_empty() {
         return;
     }
@@ -67,10 +78,24 @@ impl ServeState {
         self: &Arc<Self>,
         slot: &SessionSlot,
         id: &str,
+        worker_root: Option<&std::path::Path>,
     ) -> Result<(), AppError> {
         self.close_child_view();
         let mut view = self.child_view.lock();
         let mut streams = slot.child_streams.lock();
+        if let Some(root) = worker_root {
+            use crate::core::plan_runtime::todo_runtime::{observer_todos, TodosRuntime};
+            let todos = TodosRuntime::open(root.into(), id, None);
+            if let Some(doc) = todos.snapshot() {
+                self.writer
+                    .send(OutFrame::Event(observer_todos(id, &doc.items)))?;
+            }
+            if let Some(s) = streams.get(id) {
+                for row in s.active_shells.values() {
+                    self.writer.send(OutFrame::Event(row.clone()))?;
+                }
+            }
+        }
         if let Some(s) = streams.get_mut(id) {
             s.replay.send(id, &self.writer)?;
             s.viewers.insert(self.connection_id, Arc::downgrade(self));
@@ -169,6 +194,7 @@ fn public_event(payload: &Value) -> Option<Value> {
         | "foreground_compaction_start"
         | "foreground_compaction_end"
         | "session.todos" => {}
+        "background.updated" if p["row"]["kind"] == "shell" => {}
         _ => return None,
     }
     Some(p)

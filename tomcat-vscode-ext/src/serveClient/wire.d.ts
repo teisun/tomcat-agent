@@ -520,6 +520,7 @@ export interface ListModelsPayload {
   subagentModels?: Record<string, string>;
   utilityModelId: string;
   warnings?: string[];
+  workerThinkingLevel?: null | string;
 }
 export interface ListProviderKeysPayload {
   keys: ProviderKeyView[];
@@ -753,6 +754,7 @@ export type ServeCommand = {
   id?: null | string;
   model?: null | string;
   role: ModelRole;
+  thinkingLevel?: null | string;
   type: "update_subagent_settings";
 } | {
   id?: null | string;
