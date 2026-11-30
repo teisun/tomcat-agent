@@ -438,7 +438,7 @@ capabilities = { vision = true, files = true, tools = true, reasoning = true }
 
 Use a Tomcat build with managed model support and start the CLI or extension once. Run `magpie plugin add ./tomcat-magpie-plugin` from the repository root, then pick a model in **Agents → Tomcat AI Agent**. Installation alone leaves Tomcat untouched; connecting writes `~/.tomcat/models.d/magpie.json` and `llm.default_model`. Disconnect with `magpie tomcat default`. Start a fresh CLI or refresh the shared Serve catalog with `list_models`; `tomcat serve models` is an offline diagnostic.
 
-See the [plugin guide and manual alternative](../../tomcat-magpie-plugin/README.md) for versions, loopback scope, custom work directories, refresh and removal. Managed entries are read-only: Tomcat never writes the fragments.
+Tested on macOS 26.3.1 x86_64 with Magpie 0.1.5183, Tomcat CLI 0.2.11 plus this change, and extension 0.2.30 in VS Code 1.147.0. Reopening **Tomcat Settings → Models** refreshes the running service; a new unpinned conversation then uses the selected route. See the [plugin guide and manual alternative](../../tomcat-magpie-plugin/README.md) for the stock CLI, loopback scope, custom work directories and removal. Tomcat rejects edits and deletes of externally managed definitions.
 
 ### Legacy Config Migration
 

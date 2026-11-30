@@ -4,7 +4,7 @@
 
 ## Connect and leave
 
-1. Use a Tomcat CLI and extension built with this change. The stock 0.2.11 CLI supports manual routing but not `models.d`. Magpie's two-file `startup` contract requires **0.1.3008+**; the acceptance target is the official **0.1.5183 macOS x86_64 CLI**.
+1. Use a Tomcat CLI and extension built with this change. The stock 0.2.11 CLI supports manual routing but not `models.d`. Magpie's two-file `startup` contract requires **0.1.3008+**; tested with official **0.1.5183 on macOS 26.3.1 x86_64**, Tomcat CLI 0.2.11 (this change), extension 0.2.30 and VS Code 1.147.0.
 2. Start Tomcat once (CLI **or** VS Code) so `~/.tomcat` exists. A same-named executable on PATH is not evidence of installation. Keep the plugin directory in place and run `magpie plugin add ./tomcat-magpie-plugin` from the repository root. Check it is enabled under Plugins. Installing it does not connect it.
 3. Open **Agents → Tomcat AI Agent** and select a gateway model. The equivalent command is `magpie tomcat <gateway-model-id>` (do not add the local `magpie/` prefix). The plugin gives Tomcat the full catalog, including routing groups, and Magpie sets `llm.default_model`. No edits to `models.toml` or `assets/.env` are needed.
 4. Start a new CLI conversation following the default. A running Serve rereads the default and catalog on `list_models`. Reopen **Tomcat Settings → Models** to request a refresh; `tomcat serve models` only inspects saved configuration offline. Opening a chat tab is not a refresh guarantee. Never restart a service with active tasks to switch models.
@@ -35,4 +35,4 @@ In an interactive conversation use `/model use magpie-manual-demo`. `magpie-tomc
 
 ## Review and test
 
-`node --test` and `npm pack --dry-run` in this directory need no dependencies. See [acceptance instructions](ACCEPTANCE.md) and the [proposed community entry](community/). Publishing, community review and upstream built-in support are separate decisions.
+`node --test` and `npm pack --dry-run` in this directory need no dependencies. The source checkout contains `tomcat-magpie-plugin/ACCEPTANCE.md` (reproduction steps) and `tomcat-magpie-plugin/community/` (proposed registry entry). Publishing, community review and upstream built-in support are separate decisions.
