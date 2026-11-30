@@ -9,10 +9,13 @@ export function PlanBuildButton({ state, disabled, testId, onBuild }: {
 }) {
   const t = useT();
   const building = state === "executing";
-  const label = building ? "plan.building" : state === "completed" ? "plan.built" : state === "pending" ? "common.resume" : "plan.build";
+  const built = state === "completed";
+  const label = building ? "plan.building" : built ? "plan.built" : state === "pending" ? "common.resume" : "plan.build";
   return (
-    <button className="tc-button tc-plan-build-button" data-testid={testId} aria-busy={building || undefined} disabled={disabled || building || state === "completed"} onClick={onBuild} type="button">
-      {t(label)}{building && <span className="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" />}
+    <button className="tc-button tc-plan-build-button" data-state={state ?? undefined} data-testid={testId} aria-busy={building || undefined} disabled={disabled || building || built} onClick={onBuild} type="button">
+      {t(label)}
+      {building && <span className="tc-spinner" aria-hidden="true" />}
+      {built && <span className="codicon codicon-check" aria-hidden="true" />}
     </button>
   );
 }

@@ -4990,12 +4990,35 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 }
 
 .tc-plan-build-button {
+  align-items: center;
   background: var(--tc-build-btn, #e5b567);
   border-radius: 5px;
   color: var(--tc-build-btn-fg, #1c1c1c);
+  display: inline-flex;
   font-weight: 400;
+  gap: 6px;
   min-height: 24px;
   padding: 3px 12px;
+}
+
+/* A status, not a dimmed action: keep the build colors at full opacity. */
+.tc-plan-build-button[data-state="executing"],
+.tc-plan-build-button[data-state="completed"] {
+  cursor: default;
+  opacity: 1;
+}
+
+.tc-plan-build-button .tc-spinner {
+  border-color: currentColor;
+  border-top-color: transparent;
+}
+
+.tc-plan-build-button .codicon-check {
+  font-size: 14px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-plan-build-button .tc-spinner { animation: none; }
 }
 
 /* Floating "add selection to chat" action, positioned near the selection. */

@@ -57,7 +57,9 @@ describe("PlanActionStrip", () => {
     renderStrip({ fileState: state });
     const button = screen.getByRole("button", { name: label }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
-    expect(!!button.querySelector(".codicon-modifier-spin")).toBe(state === "executing");
+    expect(button.dataset.state).toBe(state);
+    expect(!!button.querySelector(".tc-spinner")).toBe(state === "executing");
+    expect(!!button.querySelector(".codicon-check")).toBe(state === "completed");
   });
 
   it("labels a pending plan action as Resume", () => {
