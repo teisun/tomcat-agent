@@ -152,7 +152,10 @@ it.each(['explorer','worker'] as const)('focuses %s, searches connected models, 
   expect(input('settings-plan_reviewer-model-input').disabled).toBe(true);
   fireEvent.change(input(`settings-${role}-model-input`),{target:{value:'5.4'}});fireEvent.click(screen.getByRole('option',{name:/gpt-5.4/}));
   await emitState({...state,subagentModels:{...state.subagentModels,[role]:'gpt-5.4'}});
-  fireEvent.click(screen.getByTestId(`settings-${role}-model-toggle`));fireEvent.click(screen.getByRole('option',{name:/Inherit main conversation/}));
+  fireEvent.click(screen.getByTestId(`settings-${role}-model-toggle`));
+  const inherit=screen.getByRole('option',{name:/Inherit main conversation/});
+  expect(inherit.querySelector('.tc-session-item__title')?.textContent).toBe('Inherit main conversation model');
+  fireEvent.click(inherit);
   expect(sent(postMessage,'updateSubagentSettings').map(m=>m.data)).toEqual([{role,model:'gpt-5.4'},{role,model:null}]);
 });
 

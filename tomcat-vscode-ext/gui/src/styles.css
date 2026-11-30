@@ -1036,10 +1036,15 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 .tc-approval-custom__input {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.3));
-  border-radius: 10px;
+  border-radius: 6px;
   color: var(--vscode-input-foreground);
   padding: 8px 10px;
   width: 100%;
+}
+
+.tc-composer textarea,
+.tc-approval-custom__input {
+  border-radius: 10px;
 }
 
 .tc-settings-combobox {
@@ -1056,8 +1061,7 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 }
 
 .tc-settings-combobox:focus-within {
-  outline: 1px solid var(--vscode-focusBorder);
-  outline-offset: 1px;
+  border-color: var(--vscode-focusBorder);
 }
 
 .tc-settings-combobox__input {
@@ -1075,7 +1079,6 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
   align-self: stretch;
   background: transparent;
   border: 0;
-  border-left: 1px solid var(--vscode-input-border, rgba(127, 127, 127, 0.2));
   color: var(--vscode-descriptionForeground);
   cursor: pointer;
   display: inline-flex;
@@ -1384,6 +1387,15 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Deep-link landing target: mark it by its title, not a ring around the block. */
+.tc-settings-group:focus {
+  outline: none;
+}
+
+.tc-settings-group:focus-visible .tc-settings-group__title {
+  color: var(--vscode-focusBorder);
 }
 
 .tc-settings-group__title {

@@ -46,13 +46,14 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
       .map((row) => ({ cardTitle: card.title, id: row.model.id }))),
     [cards],
   );
+  const unsetLabel = t(`models.${labelRole}.unset`);
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const choices = isChild ? [{id:'',cardTitle:t('models.child.unset')}, ...candidates] : candidates;
+    const choices = isChild ? [{ id: "", cardTitle: "" }, ...candidates] : candidates;
     return needle
-      ? choices.filter((entry) => entry.id.toLowerCase().includes(needle) || entry.cardTitle.toLowerCase().includes(needle))
+      ? choices.filter((entry) => (entry.id || unsetLabel).toLowerCase().includes(needle) || entry.cardTitle.toLowerCase().includes(needle))
       : choices;
-  }, [candidates, query, isChild,t]);
+  }, [candidates, query, isChild, unsetLabel]);
   const current = candidates.find((entry) => entry.id === modelId) ?? null;
   const currentModel = models.find((model) => model.id === modelId) ?? null;
 
@@ -66,7 +67,7 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
     problem = t(`models.${labelRole}.notConnected`, { name: providerName });
   }
   const display = !modelId
-    ? t(`models.${labelRole}.unset`)
+    ? unsetLabel
     : current ? `${current.id} · ${current.cardTitle}` : modelId;
 
   useEffect(() => {
@@ -195,10 +196,9 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
                   tabIndex={-1}
                   type="button"
                 >
-                  <span className="tc-session-item__title">{entry.id}</span>
+                  <span className="tc-session-item__title">{entry.id || unsetLabel}</span>
                   <span className="tc-settings-combobox__meta">
-                    {entry.cardTitle}
-                    {entry.id === modelId ? ` · ${t("models.rolePicker.current")}` : ""}
+                    {[entry.cardTitle, entry.id === modelId && t("models.rolePicker.current")].filter(Boolean).join(" · ")}
                   </span>
                 </button>
               ))}
