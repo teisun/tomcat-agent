@@ -1,4 +1,6 @@
-export const env = { language: "en" };
+import type { Tab, TabChangeEvent, TabGroup } from "vscode";
+
+export const env = { language: "en", sessionId: "test-window-session" };
 export enum ExtensionMode { Production = 1, Development = 2, Test = 3 }
 
 type CommandHandler = (...args: any[]) => any;
@@ -347,6 +349,14 @@ export class Uri {
     const query = this.query ? `?${this.query}` : "";
     return `${this.scheme}:${authority}${this.path}${query}`;
   }
+}
+
+export class TabInputCustom {
+  constructor(public readonly uri: Uri, public readonly viewType: string) {}
+}
+
+export class TabInputWebview {
+  constructor(public readonly viewType: string) {}
 }
 
 export class RelativePattern {
@@ -735,6 +745,8 @@ export const workspace = {
   workspaceFolders: [{ uri: Uri.file("/workspace") }] as Array<{ uri: Uri; name?: string }>,
 };
 
+const tabChanges = new EventEmitter<TabChangeEvent>();
+
 export const window = {
   activeTextEditor: undefined as
     | {
@@ -805,8 +817,9 @@ export const window = {
     };
   },
   tabGroups: {
-    all: [],
-    async close(): Promise<void> {},
+    all: [] as TabGroup[],
+    onDidChangeTabs: tabChanges.event,
+    async close(_tab: Tab, _preserveFocus?: boolean): Promise<boolean> { return true; },
   },
 };
 
@@ -823,6 +836,9 @@ export const chat = {
 };
 
 export const __testing = {
+  fireDidChangeTabs(event: TabChangeEvent): void {
+    tabChanges.fire(event);
+  },
   deleteFile(filePath: string): void {
     const uri = Uri.file(filePath);
     files.delete(uri.toString());
@@ -874,6 +890,8 @@ export const __testing = {
     textDocuments.length = 0;
     window.activeTextEditor = undefined;
     window.visibleTextEditors = [];
+    window.tabGroups.all = [];
+    tabChanges.dispose();
     workspace.workspaceFolders = [{ uri: Uri.file("/workspace") }];
   },
   setConfiguration(key: string, value: unknown): void {
