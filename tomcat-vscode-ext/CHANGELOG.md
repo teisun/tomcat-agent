@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.29
+
+- The plan’s **Build** button stays readable while disabled: a spinner marks a running plan and a checkmark marks a completed one. The spinner stays still if you prefer reduced motion. Build and Resume work as before.
+- Platform-specific packages bundle CLI 0.2.10. This CLI patch has no functional changes. If you use the pure extension, update your external CLI to 0.2.10. Let active tasks finish before restarting the shared service.
+
 ## 0.2.28
 
 - Keep a plan tab open across a reconnect or an edit and resend in chat. **Add to Tomcat Chat** puts the selected lines in the current session’s draft without sending them. If the sidebar is still loading, Tomcat won’t add the selection to an old draft.

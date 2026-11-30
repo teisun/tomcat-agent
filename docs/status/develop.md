@@ -1,8 +1,10 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-11-30 16:35 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-11-30 16:47 +0800 | ACTIVE | develop | - |
 
-### 计划构建按钮状态（未发布）
+### 发布候选：CLI 0.2.10 / EXT 0.2.29
+
+- 以上一公开扩展 `ext-v0.2.28` 为基线，本版仅含 `3e9d8211` 的按钮显示调整。平台 VSIX 内置 CLI `0.2.10`；CLI 无功能改动。见 [0.2.29 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0229)。
 
 - **DONE**：执行中和已完成的按钮保留原色，分别显示等待图标和对勾；启用减少动态效果时，等待图标不旋转。
 - **INTERFACE**：只调整显示；这两种状态下按钮仍不可点击，Build / Resume 行为不变。
