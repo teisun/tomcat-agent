@@ -66,7 +66,9 @@ import {
   buildSelectionReferenceFromParts,
   resolveUriToFileReference,
 } from "./ui/webview/contextReferences";
+import { consumeHostRestart, reopenStaleTabs, type Reopener } from "./ui/hostRestart";
 import {
+  SETTINGS_VIEW_TYPE,
   SettingsPanel,
   type SettingsDomSnapshot,
 } from "./ui/settings/SettingsPanel";
@@ -591,6 +593,22 @@ function appendOutput(
     }
     output.appendLine(`[${prefix}] ${line}`);
   }
+}
+
+export function reopenerForHostRestart(settingsPanel: Pick<SettingsPanel, "reveal">): Reopener {
+  return tab => {
+    const { input } = tab;
+    if (input instanceof vscode.TabInputCustom && input.viewType === PLAN_PREVIEW_VIEW_TYPE) {
+      const options = { viewColumn: tab.group.viewColumn, preserveFocus: true, preview: tab.isPreview };
+      return () => vscode.commands.executeCommand("vscode.openWith", input.uri, PLAN_PREVIEW_VIEW_TYPE, options);
+    }
+    // Panel tabs can report VS Code's internal "mainThreadWebview-" prefix.
+    if (input instanceof vscode.TabInputWebview &&
+        (input.viewType === SETTINGS_VIEW_TYPE || input.viewType === `mainThreadWebview-${SETTINGS_VIEW_TYPE}`)) {
+      return async () => settingsPanel.reveal("general");
+    }
+    return undefined;
+  };
 }
 
 export async function activate(
@@ -1198,6 +1216,9 @@ export async function activate(
     planPreviewProvider,
     PLAN_PREVIEW_EDITOR_OPTIONS,
   );
+  if (consumeHostRestart(context.workspaceState)) {
+    context.subscriptions.push(reopenStaleTabs(reopenerForHostRestart(settingsPanel)));
+  }
   const configurationSubscription = vscode.workspace.onDidChangeConfiguration(
     (event) => {
       if (

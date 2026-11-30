@@ -59,6 +59,8 @@ import {
 } from "../../shared/connectorsProtocol";
 import { ConnectorReloadTracker } from "./ConnectorReloadTracker";
 
+export const SETTINGS_VIEW_TYPE = "tomcat.settings";
+
 const CONNECTOR_CAPABILITIES = {
   add: "add_connector",
   filter: "set_connector_tool_filter",
@@ -500,7 +502,7 @@ export class SettingsPanel implements vscode.Disposable {
     }
     this.webviewReady = false;
     this.panel = vscode.window.createWebviewPanel(
-      "tomcat.settings",
+      SETTINGS_VIEW_TYPE,
       `Tomcat ${t("settings.title")}`,
       {
         preserveFocus: this.shouldPreserveFocus(),
