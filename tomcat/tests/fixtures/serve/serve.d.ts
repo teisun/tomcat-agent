@@ -57,7 +57,7 @@ export interface IngestAttachmentInput {
 }
 export type InstructionKind = "command" | "skill";
 
-export type KeySource = "saved" | "environment";
+export type KeySource = "saved" | "environment" | "managed";
 
 export type ListSessionsScope = "live" | "disk";
 
@@ -87,7 +87,7 @@ export interface ModelEntryInput {
 }
 export type ModelRole = "explorer" | "worker" | "plan_reviewer";
 
-export type ModelSource = "builtin" | "user";
+export type ModelSource = "builtin" | "user" | "managed";
 
 export interface ModelView {
   api: string;

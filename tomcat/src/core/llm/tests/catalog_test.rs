@@ -65,6 +65,63 @@ fn inherited_speeds_survive_when_user_changes_builtin_protocol() {
 }
 
 #[test]
+fn managed_fragments_sort_and_isolate_failures() {
+    use std::fs;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("models.toml");
+    fs::write(
+        &path,
+        "[[models]]\nid='mine'\nprovider='mine'\napi='openai'\n",
+    )
+    .unwrap();
+    let fragments = dir.path().join("models.d");
+    fs::create_dir(&fragments).unwrap();
+    let fragment = |provider, models| {
+        serde_json::json!({"provider":provider, "api":"openai", "base_url":"http://127.0.0.1:42", "api_key":"fragment-secret", "models":models}).to_string()
+    };
+    fs::write(
+        fragments.join("b.json"),
+        fragment("later", serde_json::json!([{"id":"shared"}])),
+    )
+    .unwrap();
+    fs::write(fragments.join("a.json"), fragment("earlier", serde_json::json!([
+        {"id":"mine"}, {"id":"gpt-5.6"}, {"id":"bad","context_window":0}, {"id":"bad2","context_window":1,"max_output_tokens":2},
+        {"id":"bad3","max_output_tokens":-1}, {"id":"bad4","api_key_env":"NO"}, {"id":"shared","model_name":"group/team/a"}
+    ]))).unwrap();
+    for (file, data) in [
+        ("x.json", "{"),
+        ("empty.json", "{}"),
+        (
+            "no-key.json",
+            r#"{"api":"openai","provider":"p","base_url":"u","models":[]}"#,
+        ),
+        ("ignored.txt", "{"),
+    ] {
+        fs::write(fragments.join(file), data).unwrap();
+    }
+    let cat = ModelCatalog::load_from_path(&AppConfig::default(), path).unwrap();
+    assert_eq!(cat.diagnostics().len(), 10, "{:?}", cat.diagnostics());
+    assert_eq!(cat.lookup("mine").unwrap().provider, "mine");
+    assert_eq!(cat.lookup("shared").unwrap().provider, "earlier");
+    assert_eq!(
+        cat.lookup("shared").unwrap().request_model_name(),
+        "group/team/a"
+    );
+    assert!(!cat.is_user_model("shared"));
+    assert!(!format!("{cat:?}").contains("fragment-secret"));
+    assert!(!serde_json::to_string(&cat.entries())
+        .unwrap()
+        .contains("fragment-secret"));
+    let other = tempfile::tempdir().unwrap();
+    assert!(
+        ModelCatalog::load_from_path(&AppConfig::default(), other.path().join("models.toml"))
+            .unwrap()
+            .lookup("shared")
+            .is_none()
+    );
+}
+
+#[test]
 fn resolve_known_model() {
     let cfg = AppConfig::default();
     let catalog = ModelCatalog::load_from_path(

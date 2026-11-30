@@ -18,6 +18,8 @@ use crate::core::session::ModelPrefsStore;
 use crate::infra::config::{get_work_dir, AppConfig, ContextConfig};
 use crate::infra::error::AppError;
 
+mod managed;
+
 const BUILTIN_MODELS_TOML: &str = include_str!("builtin_models.toml");
 
 fn default_tools_enabled() -> bool {
@@ -181,6 +183,7 @@ pub struct ModelCatalog {
     ordered_ids: Vec<String>,
     user_ids: HashSet<String>,
     builtin_ids: HashSet<String>,
+    managed_keys: HashMap<String, managed::FragmentKey>,
     /// User entries skipped because they lack `api`/`provider` and no builtin supplies them
     /// (e.g. a partial override of a retired builtin). One stale entry must not stop the catalog.
     diagnostics: Vec<String>,
@@ -235,14 +238,17 @@ impl ModelCatalog {
                 by_id.insert(merged.id.clone(), merged);
             }
         }
-        Ok(Self {
+        let mut catalog = Self {
             by_id,
             user_path,
             ordered_ids,
             user_ids,
             builtin_ids,
             diagnostics,
-        })
+            managed_keys: HashMap::new(),
+        };
+        catalog.import_fragments(&config.context);
+        Ok(catalog)
     }
 
     pub fn diagnostics(&self) -> &[String] {
@@ -299,9 +305,15 @@ impl SharedModelCatalog {
         self.inner.read().clone()
     }
 
+    pub(crate) fn versioned_snapshot(&self) -> (Arc<ModelCatalog>, u64) {
+        let current = self.inner.read();
+        (Arc::clone(&current), self.generation())
+    }
+
     pub fn replace(&self, catalog: ModelCatalog) -> Arc<ModelCatalog> {
         let next = Arc::new(catalog);
-        *self.inner.write() = next.clone();
+        let mut snapshot = self.inner.write();
+        *snapshot = next.clone();
         self.generation.fetch_add(1, Ordering::Relaxed);
         next
     }

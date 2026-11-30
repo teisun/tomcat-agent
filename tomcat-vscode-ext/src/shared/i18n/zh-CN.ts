@@ -856,6 +856,7 @@ export const zhCN = {
   "models.preset.moonshot": "Moonshot",
   "models.preset.mimo": "MiMo",
   "models.preset.other": "其它地址...",
+  "models.managed": "外部管理",
   "models.card.keySaved": "Key 已保存",
   "models.card.keyEnv": "Key 来自系统环境变量 {name}",
   "models.card.keyMissing": "缺少 Key",

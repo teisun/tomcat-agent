@@ -136,7 +136,7 @@ function buildServeVersionWarning(state: SettingsStateSnapshot, t: Translator): 
 
 function buildModelDetails(model: SettingsModelView, t: Translator): Array<{ id: string; label: string; value: string }> {
   return [
-    { id: "source", label: t("models.source"), value: t(model.source === "user" ? "models.user" : "models.builtin") },
+    { id: "source", label: t("models.source"), value: t(`models.${model.source}`) },
     { id: "api", label: t("term.api"), value: formatApiLabel(model.api, t) },
     { id: "provider", label: t("models.provider"), value: model.provider },
     { id: "key", label: t("models.apiKeyEnv"), value: fieldText(model.apiKeyEnv) },
@@ -259,7 +259,7 @@ export function SettingsApp({
   );
   const closeConnect = useCallback(() => setConnectTarget(null), []);
   const closeEdit = useCallback(() => setEditingModelId(null), []);
-  const editingModel = state.models.find((model) => model.id === editingModelId) ?? null;
+  const editingModel = state.models.find((model) => model.id === editingModelId && model.source !== "managed") ?? null;
   const removeCard = cards.find((card) => card.keyEnv === removeCardKeyEnv) ?? null;
   const replaceCard = cards.find((card) => card.keyEnv === replaceKeyEnv) ?? null;
   const canSetDefault = state.capabilities.setDefaultModel === true;
@@ -342,14 +342,14 @@ export function SettingsApp({
               </dl>
             </div>
           </div>
-          <button
+          {model.source === "managed" ? <span className="tc-chip">{t("models.managed")}</span> : <button
             className="tc-button tc-button--secondary"
             data-testid={`settings-edit-${model.id}`}
             onClick={() => setEditingModelId(model.id)}
             type="button"
           >
             {t("models.edit")}
-          </button>
+          </button>}
           {model.source === "user" ? (
             <button
               className="tc-button tc-button--secondary"
@@ -367,6 +367,7 @@ export function SettingsApp({
   }
 
   function renderCard(card: ProviderCard) {
+    const managed = card.anchor.source === "managed";
     const blocked = removeBlockedReason(card, state, t);
     const menuOpen = openMenu === card.keyEnv;
     return (
@@ -385,7 +386,7 @@ export function SettingsApp({
             >
               {keyStatusLabel(card, t)}
             </span>
-            {!card.keyPresent ? (
+            {!managed && !card.keyPresent ? (
               <button
                 className="tc-button tc-button--secondary"
                 data-testid={`settings-card-fill-key-${card.keyEnv}`}
@@ -399,7 +400,7 @@ export function SettingsApp({
                 {t("models.card.fillKey")}
               </button>
             ) : null}
-            <div className="tc-settings-card__menu-anchor">
+            {!managed && <div className="tc-settings-card__menu-anchor">
               <button
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
@@ -444,7 +445,7 @@ export function SettingsApp({
                   {blocked ? <small className="tc-settings-card__menu-hint">{blocked}</small> : null}
                 </div>
               ) : null}
-            </div>
+            </div>}
           </div>
         </div>
         {keyEntryEnv === card.keyEnv ? (
@@ -481,7 +482,7 @@ export function SettingsApp({
         <ul className="tc-settings-card__rows">
           {card.rows.map(renderRow)}
         </ul>
-        {connectSupported ? (
+        {!managed && connectSupported ? (
           <button
             className="tc-settings-card__add"
             data-testid={`settings-card-add-model-${card.keyEnv}`}

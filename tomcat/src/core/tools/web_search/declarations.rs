@@ -36,6 +36,9 @@ impl BackendDeclaration {
         saved_keys: bool,
     ) -> Option<(String, Option<KeySource>)> {
         let slot = match (&self.model, &self.secret, &self.host) {
+            (Some(id), _, _) if catalog.is_managed(id) => {
+                return Some((String::new(), Some(KeySource::Managed)))
+            }
             (Some(id), _, _) => inferred_api_key_env(catalog.lookup(id)?),
             (None, Some(secret), Some(host)) if !used_at_other_host(catalog, secret, host) => {
                 secret.clone()
@@ -67,7 +70,8 @@ fn credential_host(url: &reqwest::Url) -> Option<String> {
 /// A model without such an address counts as another host.
 fn used_at_other_host(catalog: &ModelCatalog, slot: &str, host: &str) -> bool {
     catalog.iter_in_merge_order().any(|model| {
-        inferred_api_key_env(model) == slot
+        !catalog.is_managed(&model.id)
+            && inferred_api_key_env(model) == slot
             && model
                 .base_url
                 .as_deref()

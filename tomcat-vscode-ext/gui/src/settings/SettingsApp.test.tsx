@@ -202,6 +202,19 @@ describe("SettingsApp", () => {
   });
 
   describe("provider cards", () => {
+    it("keeps externally managed models selectable but not editable, apart from a user's key", async () => {
+      mount();
+      await emitState(connectState({ defaultModelId: "fcodex/mine", models: [relayModel("mine"), relayModel("external", {
+        id: "external/model", source: "managed", keySource: "managed", apiKeyEnv: "",
+      })] }));
+      const card = screen.getByTestId("settings-card-managed:fcodex");
+      expect(card.textContent).toContain(en("models.managed"));
+      expect(within(card).queryByTestId(/settings-(edit|delete|card-add-model|card-menu)-/)).toBeNull();
+      expect(screen.getByTestId("settings-edit-fcodex/mine")).toBeTruthy();
+      fireEvent.click(screen.getByTestId("settings-default-model-toggle"));
+      expect(screen.getByTestId("settings-default-option-external/model")).toBeTruthy();
+    });
+
     it("shows only the connected provider and folds key-less built-ins into the connectable list", async () => {
       mount();
       await emitState(connectState({

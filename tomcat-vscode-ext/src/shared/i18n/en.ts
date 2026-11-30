@@ -876,6 +876,7 @@ export const en = {
   "models.preset.moonshot": "Moonshot",
   "models.preset.mimo": "MiMo",
   "models.preset.other": "Other address…",
+  "models.managed": "Externally managed",
   "models.card.keySaved": "Key saved",
   "models.card.keyEnv": "Key from system environment variable {name}",
   "models.card.keyMissing": "Key missing",

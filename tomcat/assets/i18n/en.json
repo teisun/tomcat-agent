@@ -177,6 +177,8 @@
   "model.description.google/gemini-4-neon": "Gemini 4 Neon: up to 1M context and 65,536 output tokens; reasoning effort up to xhigh.",
   "model.fieldRequired": "Model `{id}` requires a non-empty {field}.",
   "model.reloadFailed": "Model `{id}` could not be reloaded after saving.",
+  "term.model.managed": "externally managed",
+  "model.managedReadOnly": "Model `{id}` is managed by an external program; disconnect or change it there.",
   "model.builtinDelete": "Model `{id}` is built in and cannot be deleted; override it or configure its API Key instead.",
   "model.notFound": "Model `{id}` does not exist.",
   "model.selectionsCleared": "session selections: {count} ({path})",

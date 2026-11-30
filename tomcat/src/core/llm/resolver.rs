@@ -541,8 +541,8 @@ impl DefaultLlmResolver {
         }
     }
 
-    fn lookup_entry(&self, model_id: &str) -> Result<ModelEntry, AppError> {
-        self.catalog
+    fn lookup_entry(catalog: &ModelCatalog, model_id: &str) -> Result<ModelEntry, AppError> {
+        catalog
             .lookup_explicit(model_id)
             .map_err(|error| AppError::ModelUnavailable {
                 model_id: model_id.to_string(),
@@ -566,9 +566,17 @@ impl DefaultLlmResolver {
 
     fn credential_for(
         &self,
+        catalog: &ModelCatalog,
         entry: &ModelEntry,
         compatible_fallback_env: Option<&str>,
     ) -> Result<Credential, AppError> {
+        if let Some(key) = catalog.managed_key(&entry.id) {
+            return Ok(Credential {
+                provider: entry.provider.clone(),
+                env_name: "managed".into(),
+                value: key.to_owned(),
+            });
+        }
         self.auth.get(entry, compatible_fallback_env)
     }
 
@@ -673,9 +681,10 @@ impl DefaultLlmResolver {
 
     #[cfg(test)]
     pub(crate) fn route_for_model(&self, model: &str) -> Arc<ProviderRoute> {
-        let entry = self.lookup_entry(model).unwrap();
+        let catalog = self.catalog.snapshot();
+        let entry = Self::lookup_entry(&catalog, model).unwrap();
         let credential = self
-            .credential_for(&entry, self.test_fallback_env().as_deref())
+            .credential_for(&catalog, &entry, self.test_fallback_env().as_deref())
             .unwrap();
         self.routes
             .lock()
@@ -693,12 +702,13 @@ impl DefaultLlmResolver {
         &self,
         entry: &ModelEntry,
         credential: &Credential,
+        catalog_generation: u64,
     ) -> Result<Arc<dyn LlmProvider>, AppError> {
         let route_key = self.route_key(entry, credential);
         let cache_key = ModelKey {
             route: route_key.clone(),
             catalog_id: entry.id.clone(),
-            catalog_generation: self.catalog.generation(),
+            catalog_generation,
         };
         let mut cache = self.providers.lock();
         if let Some(existing) = cache.get(&cache_key) {
@@ -741,11 +751,15 @@ impl DefaultLlmResolver {
         scene: LlmScene,
         model_id: &str,
     ) -> Result<ResolvedCall, AppError> {
-        let entry = self.lookup_entry(model_id)?;
+        // Bind the credential, endpoint and cache generation to one immutable
+        // catalog, even if list_models refreshes concurrently with this call.
+        let (catalog, generation) = self.catalog.versioned_snapshot();
+        let entry = Self::lookup_entry(&catalog, model_id)?;
         let metadata = self.entry_metadata(scene, &entry)?;
         let compatible_fallback_env = self.compatible_fallback_env(scene, &entry);
-        let credential = self.credential_for(&entry, compatible_fallback_env.as_deref())?;
-        let provider_impl = self.resolve_cached_provider(&entry, &credential)?;
+        let credential =
+            self.credential_for(&catalog, &entry, compatible_fallback_env.as_deref())?;
+        let provider_impl = self.resolve_cached_provider(&entry, &credential, generation)?;
         let base_url = self.effective_base_url(&entry);
         let config = self.config_snapshot();
         Ok(ResolvedCall {
@@ -852,7 +866,7 @@ impl LlmResolver for DefaultLlmResolver {
         session_override: Option<&str>,
     ) -> Result<ResolvedModelMetadata, AppError> {
         let id = self.select_model_id(scene, session_override);
-        self.entry_metadata(scene, &self.lookup_entry(&id)?)
+        self.entry_metadata(scene, &Self::lookup_entry(&self.catalog.snapshot(), &id)?)
     }
 
     fn selected_model_id(&self, session_override: Option<&str>) -> String {
@@ -861,11 +875,12 @@ impl LlmResolver for DefaultLlmResolver {
 
     fn model_ready(&self, session_override: Option<&str>) -> bool {
         let id = self.select_model_id(LlmScene::Main, session_override);
-        self.lookup_entry(&id)
+        let catalog = self.catalog.snapshot();
+        Self::lookup_entry(&catalog, &id)
             .and_then(|entry| {
                 self.entry_metadata(LlmScene::Main, &entry)?;
                 let fallback_env = self.compatible_fallback_env(LlmScene::Main, &entry);
-                self.credential_for(&entry, fallback_env.as_deref())
+                self.credential_for(&catalog, &entry, fallback_env.as_deref())
             })
             .is_ok()
     }

@@ -7263,14 +7263,16 @@
         "type": "string",
         "enum": [
           "saved",
-          "environment"
+          "environment",
+          "managed"
         ]
       },
       "ModelSource": {
         "type": "string",
         "enum": [
           "builtin",
-          "user"
+          "user",
+          "managed"
         ]
       },
       "Speed": {
@@ -7397,14 +7399,16 @@
         "type": "string",
         "enum": [
           "saved",
-          "environment"
+          "environment",
+          "managed"
         ]
       },
       "ModelSource": {
         "type": "string",
         "enum": [
           "builtin",
-          "user"
+          "user",
+          "managed"
         ]
       },
       "ModelView": {
@@ -7594,14 +7598,16 @@
         "type": "string",
         "enum": [
           "saved",
-          "environment"
+          "environment",
+          "managed"
         ]
       },
       "ModelSource": {
         "type": "string",
         "enum": [
           "builtin",
-          "user"
+          "user",
+          "managed"
         ]
       },
       "ModelView": {
@@ -7794,14 +7800,16 @@
         "type": "string",
         "enum": [
           "saved",
-          "environment"
+          "environment",
+          "managed"
         ]
       },
       "ModelSource": {
         "type": "string",
         "enum": [
           "builtin",
-          "user"
+          "user",
+          "managed"
         ]
       },
       "ModelView": {
@@ -8083,7 +8091,8 @@
         "type": "string",
         "enum": [
           "saved",
-          "environment"
+          "environment",
+          "managed"
         ]
       }
     }
@@ -8201,7 +8210,8 @@
         "type": "string",
         "enum": [
           "saved",
-          "environment"
+          "environment",
+          "managed"
         ]
       },
       "SearchBackendView": {
