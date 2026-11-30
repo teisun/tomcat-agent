@@ -82,10 +82,9 @@ pub(crate) fn run_init() -> Result<(), AppError> {
             &[("provider", &model_choice.entry.provider)]
         )
     );
-    println!(
-        "{}",
-        tr("cli.init.keyName", &[("name", &model_choice.env_name)])
-    );
+    if let Some(env_name) = model_choice.env_name.as_deref() {
+        println!("{}", tr("cli.init.keyName", &[("name", env_name)]));
+    }
 
     ensure_work_dir_structure(&cfg)?;
     println!("{}", tr("cli.init.directories", &[]));
@@ -244,41 +243,32 @@ pub(crate) fn run_init() -> Result<(), AppError> {
     println!("{}", tr("cli.init.stageKey", &[]));
     let work_dir = get_work_dir(&cfg)?;
     let env_path = work_dir.join("assets").join(".env");
-    match crate::api::cli::init_model_wizard::prompt_and_store_provider_key(
-        &env_path,
-        &model_choice.env_name,
-    )? {
-        crate::api::cli::init_model_wizard::KeyConfigStatus::AlreadyConfigured => {
-            println!(
-                "{}",
-                tr(
-                    "cli.init.keyConfigured",
-                    &[("name", &model_choice.env_name)]
-                )
-            );
-        }
-        crate::api::cli::init_model_wizard::KeyConfigStatus::Written => {
-            println!(
-                "{}",
-                tr("cli.init.keyWritten", &[("name", &model_choice.env_name)])
-            );
-        }
-        crate::api::cli::init_model_wizard::KeyConfigStatus::Skipped => {
-            println!(
-                "{}",
-                tr(
-                    "cli.init.keySkipped",
-                    &[
-                        ("name", &model_choice.env_name),
-                        ("path", &env_path.display().to_string())
-                    ]
-                )
-            );
+    use crate::api::cli::init_model_wizard::{prompt_and_store_provider_key, KeyConfigStatus};
+    if let Some(env_name) = model_choice.env_name.as_deref() {
+        match prompt_and_store_provider_key(&env_path, env_name)? {
+            KeyConfigStatus::AlreadyConfigured => {
+                println!("{}", tr("cli.init.keyConfigured", &[("name", env_name)]));
+            }
+            KeyConfigStatus::Written => {
+                println!("{}", tr("cli.init.keyWritten", &[("name", env_name)]));
+            }
+            KeyConfigStatus::Skipped => {
+                println!(
+                    "{}",
+                    tr(
+                        "cli.init.keySkipped",
+                        &[
+                            ("name", env_name),
+                            ("path", &env_path.display().to_string())
+                        ]
+                    )
+                );
+            }
         }
     }
     let additional_envs = crate::api::cli::init_model_wizard::additional_provider_env_names(
         &model_catalog,
-        &model_choice.env_name,
+        model_choice.env_name.as_deref(),
     );
     for (env_name, status) in crate::api::cli::init_model_wizard::prompt_additional_provider_keys(
         &env_path,
@@ -407,7 +397,18 @@ pub(crate) fn run_doctor_checks(
     }
 
     if !skip_api_key {
-        // --- .env 检查 ---
+        // A missing catalog/model retains the existing fallback; a known model
+        // with no local slot is different: its producer supplies the key.
+        use crate::core::llm::{admin::key_slot, ModelCatalog};
+        let key_env = ModelCatalog::load(cfg)
+            .ok()
+            .and_then(|catalog| {
+                catalog
+                    .lookup(&cfg.llm.default_model)
+                    .map(|entry| key_slot(&catalog, entry))
+            })
+            .unwrap_or_else(|| Some("OPENAI_API_KEY".to_string()));
+        // --- .env 检查（已有文件仍检查权限）---
         let work_dir = get_work_dir(cfg)?;
         let env_path = work_dir.join("assets").join(".env");
         if env_path.exists() {
@@ -427,21 +428,19 @@ pub(crate) fn run_doctor_checks(
                     None => println!("{}", tr("cli.doctor.envExists", &[])),
                 }
             }
-        } else {
+        } else if key_env.is_some() {
             println!("{}", tr("cli.doctor.envMissing", &[]));
             println!("{}", tr("cli.doctor.envHint", &[]));
         }
 
         // --- 当前默认模型所需 API Key ---
-        let key_env = crate::core::llm::ModelCatalog::load(cfg)
-            .ok()
-            .and_then(|catalog| catalog.lookup(&cfg.llm.default_model).cloned())
-            .map(|entry| {
-                entry
-                    .api_key_env
-                    .unwrap_or_else(|| crate::core::llm::env_name_for_provider(&entry.provider))
-            })
-            .unwrap_or_else(|| "OPENAI_API_KEY".to_string());
+        let Some(key_env) = key_env else {
+            println!(
+                "{}",
+                tr("cli.doctor.keyManaged", &[("id", &cfg.llm.default_model)])
+            );
+            return Ok(());
+        };
         match std::env::var(&key_env) {
             Ok(k) if !k.is_empty() => {
                 println!("{}", tr("cli.doctor.keySet", &[("name", &key_env)]))

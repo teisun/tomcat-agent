@@ -500,13 +500,17 @@ fn apply_model_choice_updates_provider_and_key_env() {
         thinking_format: Some("deepseek".to_string()),
     };
 
-    let choice = apply_model_choice(&mut cfg, &entry);
+    let dir = tempfile::tempdir().unwrap();
+    let catalog =
+        crate::core::llm::ModelCatalog::load_from_path(&cfg, dir.path().join("models.toml"))
+            .expect("load catalog");
+    let choice = apply_model_choice(&mut cfg, &catalog, &entry);
     assert_eq!(cfg.llm.default_model, "deepseek-v4-pro");
     assert_eq!(
         cfg.context.compaction_model, "",
         "compaction follows the session model instead of pinning the init choice"
     );
-    assert_eq!(choice.env_name, "DEEPSEEK_API_KEY");
+    assert_eq!(choice.env_name.as_deref(), Some("DEEPSEEK_API_KEY"));
 }
 
 #[test]
@@ -560,11 +564,13 @@ fn additional_provider_env_names_skip_selected_provider_and_dedupe() {
     )
     .expect("load catalog");
 
-    let extra_for_openai =
-        super::super::init_model_wizard::additional_provider_env_names(&catalog, "OPENAI_API_KEY");
+    let extra_for_openai = super::super::init_model_wizard::additional_provider_env_names(
+        &catalog,
+        Some("OPENAI_API_KEY"),
+    );
     let extra_for_deepseek = super::super::init_model_wizard::additional_provider_env_names(
         &catalog,
-        "DEEPSEEK_API_KEY",
+        Some("DEEPSEEK_API_KEY"),
     );
 
     assert_eq!(
@@ -592,6 +598,32 @@ fn additional_provider_env_names_skip_selected_provider_and_dedupe() {
 }
 
 #[test]
+fn init_keeps_a_managed_default_without_requesting_its_key() {
+    use super::super::init_model_wizard::{additional_provider_env_names, run_model_wizard};
+    let dir = tempfile::tempdir().unwrap();
+    let fragments = dir.path().join("models.d");
+    std::fs::create_dir(&fragments).unwrap();
+    std::fs::write(
+        fragments.join("magpie.json"),
+        r#"{"provider":"magpie","api":"openai","base_url":"http://127.0.0.1:42","api_key":"fixture","models":[{"id":"magpie/demo"}]}"#,
+    )
+    .unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.llm.default_model = "magpie/demo".into();
+    let catalog =
+        crate::core::llm::ModelCatalog::load_from_path(&cfg, dir.path().join("models.toml"))
+            .expect("load catalog");
+
+    // Without a terminal, the wizard accepts the same highlighted entry as Enter.
+    let choice = run_model_wizard(&mut cfg, &catalog).unwrap();
+    assert_eq!(cfg.llm.default_model, "magpie/demo");
+    assert_eq!(choice.env_name, None);
+    let additional = additional_provider_env_names(&catalog, choice.env_name.as_deref());
+    assert!(!additional.iter().any(|slot| slot == "MAGPIE_API_KEY"));
+    assert!(additional.iter().any(|slot| slot == "OPENAI_API_KEY"));
+}
+
+#[test]
 fn apply_model_choice_skips_default_openai_base_url() {
     let mut cfg = AppConfig::default();
     let entry = crate::core::llm::ModelEntry {
@@ -611,7 +643,11 @@ fn apply_model_choice_skips_default_openai_base_url() {
         thinking_format: None,
     };
 
-    apply_model_choice(&mut cfg, &entry);
+    let dir = tempfile::tempdir().unwrap();
+    let catalog =
+        crate::core::llm::ModelCatalog::load_from_path(&cfg, dir.path().join("models.toml"))
+            .expect("load catalog");
+    apply_model_choice(&mut cfg, &catalog, &entry);
     assert_eq!(cfg.context.compaction_model, "");
     assert_eq!(cfg.llm.default_model, "gpt-5.4");
 }

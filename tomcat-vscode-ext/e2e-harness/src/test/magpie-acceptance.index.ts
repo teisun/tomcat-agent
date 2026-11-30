@@ -33,11 +33,33 @@ export async function run():Promise<void> {
     await fs.writeFile(path.join(out,'vscode-first-discovery.json'),JSON.stringify({listed,path:process.env.PATH}));
     return;
   }
+  const chatState=()=>api.getWebviewState();
+  const isMagpie=(id:string)=>id.startsWith('magpie/');
+  await vscode.commands.executeCommand('tomcat.ui.focus');
+  await api.waitForWebviewReady();
+  await wait('chat loaded the original catalog',()=>chatState().availableModels.includes('mine'));
+  assert.ok(!chatState().availableModels.some(isMagpie),'chat must initialize before the first connection');
+  await fs.writeFile(path.join(out,'vscode-before-connect.json'),JSON.stringify({models:chatState().availableModels}));
+
   const failures:string[]=[];
-  for(const [i,ref] of ['fixture-a/vendor/alpha','fixture-b/beta','default'].entries()) {
-    if(i) execFileSync(process.env.TOMCAT_MAGPIE_SCENARIO_BIN!,['tomcat',ref],{cwd:home,timeout:20000});
+  for(const [i,[ref,wire]] of [['fixture-a/vendor/alpha','vendor/alpha'],['fixture-b/beta','beta'],['default','original']].entries()) {
+    await vscode.commands.executeCommand('tomcat.ui.focus');
+    execFileSync(process.env.TOMCAT_MAGPIE_SCENARIO_BIN!,['tomcat',ref],{cwd:home,timeout:20000});
     const id=ref==='default'?'mine':'magpie/'+ref;
-    // User-facing reveal refreshes even an already open Models page.
+    const old=chatState().activeSessionId;
+    await vscode.commands.executeCommand('tomcat.session.new');
+    await wait('fresh conversation',()=>!!chatState().activeSessionId&&chatState().activeSessionId!==old);
+    const sessionId=chatState().activeSessionId;
+    const idle=api.waitForEvent({type:'agent_idle',sessionId,timeoutMs:45000});
+    const text=`magpie-visual-${i}`;
+    await api.sendWebviewIntent({type:'prompt',messageId:text,data:{sessionId,text}}); await idle;
+    const {timeline}=chatState().sessionViews[sessionId];
+    assert.ok(JSON.stringify(timeline).includes(`fixture-reply [${wire}]`),`upstream did not reply as ${wire}`);
+    assert.ok(chatState().availableModels.includes(id),'chat model list did not refresh');
+    if(ref==='default') assert.ok(!chatState().availableModels.some(isMagpie),'chat still lists disconnected models');
+    await fs.writeFile(path.join(out,`chat-${i}.json`),JSON.stringify({id,sessionId,timeline}));
+
+    // Settings must not refresh Serve until after the first real request above.
     await vscode.commands.executeCommand('tomcat.openSettings','models');
     await wait('settings default '+id,()=>api.getSettingsPanelState().state.defaultModelId===id);
     const driver=await SettingsFrameDriver.connectFromEnvironment();
@@ -46,19 +68,24 @@ export async function run():Promise<void> {
       const dom=await driver.capture(path.join(out,`settings-${i}.png`));
       const state=api.getSettingsPanelState().state;
       await fs.writeFile(path.join(out,`settings-state-${i}.json`),JSON.stringify(state,null,2));
-      if(i<2 && !(state.models.some((m:{id:string;source:string;keySource:string})=>m.id===id&&m.source==='managed'&&m.keySource==='managed')&&
-          /Externally managed|外部管理/i.test(dom.text)&&!dom.buttons.some((b:{testId:string|null})=>b.testId===`settings-edit-${id}`))) failures.push(id);
-      if(i===2) assert.ok(!state.models.some((m:{id:string})=>m.id.startsWith('magpie/')));
+      if(ref==='default') {
+        assert.ok(!state.models.some((m:{id:string})=>isMagpie(m.id)));
+        assert.deepEqual(state.warnings ?? [],[],'the disconnected fragment must not create a Settings warning');
+        // Ignore the independent default/utility picker hints; no catalog banner should remain.
+        assert.deepEqual(await driver.evaluate(`Array.from(document.querySelectorAll('.tc-banner--warning:not([data-testid$="-model-problem"])'), node => node.textContent)`),[]);
+      } else {
+        const card=await driver.evaluate(`(() => {
+          const card=document.querySelector('[data-testid="settings-card-managed:magpie"]');
+          const header=card?.querySelector('.tc-settings-card__key')?.textContent;
+          const rowBadges=[...card?.querySelectorAll('.tc-settings-card__row .tc-chip') ?? []].map(chip=>chip.textContent);
+          return {header,rowBadges};
+        })()`);
+        const managedLabel=/^(Externally managed|外部管理)$/i;
+        if(!state.models.some((m:{id:string;source:string;keySource:string})=>m.id===id&&m.source==='managed'&&m.keySource==='managed') ||
+            !managedLabel.test(card.header ?? '') || card.rowBadges.some((label:string)=>managedLabel.test(label)) ||
+            dom.buttons.some((b:{testId:string|null})=>/^settings-(edit|delete)-magpie\//.test(b.testId ?? ''))) failures.push(id);
+      }
     } finally {driver.close();}
-    await vscode.commands.executeCommand('tomcat.ui.focus');
-    const old=api.getWebviewState().activeSessionId;
-    await vscode.commands.executeCommand('tomcat.session.new');
-    await wait('fresh conversation',()=>!!api.getWebviewState().activeSessionId&&api.getWebviewState().activeSessionId!==old);
-    const sessionId=api.getWebviewState().activeSessionId;
-    const idle=api.waitForEvent({type:'agent_idle',sessionId,timeoutMs:45000});
-    await api.sendWebviewIntent({type:'prompt',messageId:`visual-${i}`,data:{sessionId,text:`visual-${i}`}}); await idle;
-    const view=api.getWebviewState().sessionViews[sessionId];assert.match(JSON.stringify(view.timeline),/fixture-reply/);
-    await fs.writeFile(path.join(out,`chat-${i}.json`),JSON.stringify({id,sessionId,timeline:view.timeline}));
   }
-  assert.deepEqual(failures,[],'managed row must retain both sources, show its label, and have no Edit action');
+  assert.deepEqual(failures,[],'managed cards must preserve both sources, label only the header, and offer no row mutations');
 }

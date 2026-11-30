@@ -21,6 +21,10 @@ test('full catalog, even on sync without a selected model; preserves nested wire
   assert.deepEqual(connect({gateway,models}),expected);
   assert.deepEqual(connect({gateway,models,model:models[1]}),expected);
 });
+test('an off-only model keeps its reasoning level without an empty capabilities object', () => {
+  const { models } = connect({ gateway, models: [{ id: 'm', efforts: ['none'] }] });
+  assert.deepEqual(models, [{ id: 'magpie/m', model_name: 'm', supported_reasoning_levels: ['off'] }]);
+});
 test('invalid and unknown limits do not create an invalid catalog entry', () => {
   for(const [context,output] of [[0,1],[null,-1],[1.5,1],[2**32,32],[1,2]]) {
     const [row] = connect({gateway,models:[{id:'m',context,output}]}).models;

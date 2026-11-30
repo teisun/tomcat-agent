@@ -3,7 +3,7 @@ use std::path::Path;
 
 use dialoguer::{Confirm, Password, Select};
 
-use crate::core::llm::{env_name_for_provider, ModelCatalog, ModelEntry};
+use crate::core::llm::{admin::key_slot, ModelCatalog, ModelEntry};
 use crate::infra::i18n::tr;
 use crate::{AppConfig, AppError};
 
@@ -12,7 +12,7 @@ pub(crate) use crate::infra::config::{read_env_entries, write_env_entries};
 #[derive(Debug, Clone)]
 pub(crate) struct InitModelChoice {
     pub entry: ModelEntry,
-    pub env_name: String,
+    pub env_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,34 +50,29 @@ pub(crate) fn run_model_wizard(
         .interact_opt()
         .unwrap_or(None)
         .unwrap_or(default_index);
-    Ok(apply_model_choice(cfg, &entries[selected_index]))
+    Ok(apply_model_choice(cfg, catalog, &entries[selected_index]))
 }
 
-pub(crate) fn apply_model_choice(cfg: &mut AppConfig, entry: &ModelEntry) -> InitModelChoice {
-    let env_name = provider_env_name(entry);
+pub(crate) fn apply_model_choice(
+    cfg: &mut AppConfig,
+    catalog: &ModelCatalog,
+    entry: &ModelEntry,
+) -> InitModelChoice {
     cfg.llm.default_model = entry.id.clone();
     InitModelChoice {
         entry: entry.clone(),
-        env_name,
+        env_name: key_slot(catalog, entry),
     }
-}
-
-fn provider_env_name(entry: &ModelEntry) -> String {
-    entry
-        .api_key_env
-        .clone()
-        .unwrap_or_else(|| env_name_for_provider(&entry.provider))
 }
 
 pub(crate) fn additional_provider_env_names(
     catalog: &ModelCatalog,
-    selected_env_name: &str,
+    selected_env_name: Option<&str>,
 ) -> Vec<String> {
     catalog
-        .entries()
-        .into_iter()
-        .map(|entry| provider_env_name(&entry))
-        .filter(|env_name| env_name != selected_env_name)
+        .iter_in_merge_order()
+        .filter_map(|entry| key_slot(catalog, entry))
+        .filter(|env_name| Some(env_name.as_str()) != selected_env_name)
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect()

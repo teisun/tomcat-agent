@@ -342,14 +342,16 @@ export function SettingsApp({
               </dl>
             </div>
           </div>
-          {model.source === "managed" ? <span className="tc-chip">{t("models.managed")}</span> : <button
-            className="tc-button tc-button--secondary"
-            data-testid={`settings-edit-${model.id}`}
-            onClick={() => setEditingModelId(model.id)}
-            type="button"
-          >
-            {t("models.edit")}
-          </button>}
+          {model.source !== "managed" ? (
+            <button
+              className="tc-button tc-button--secondary"
+              data-testid={`settings-edit-${model.id}`}
+              onClick={() => setEditingModelId(model.id)}
+              type="button"
+            >
+              {t("models.edit")}
+            </button>
+          ) : null}
           {model.source === "user" ? (
             <button
               className="tc-button tc-button--secondary"

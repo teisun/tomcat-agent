@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.31
+
+- Choose a model in Magpie for new Tomcat conversations. With the Magpie Agent plugin installed, pick a model under **Agents → Tomcat AI Agent** and start a new session in VS Code or the CLI. No separate Tomcat model setup, API key entry, or Settings refresh is needed. Disconnecting restores your previous default for new sessions without changing existing conversations.
+- **Settings → Models** marks Magpie’s catalog as externally managed and keeps it read-only. `tomcat doctor` recognizes externally supplied keys, and `tomcat init` does not prompt for them.
+- Reopen Tomcat plan previews and Settings after a VS Code extension host restart. Settings returns to its original editor group.
+- Platform-specific packages bundle CLI 0.2.12. If you use the pure extension, update your external CLI to 0.2.12. Let active tasks finish before restarting a shared service that is still running the old CLI. See the [Magpie Agent guide](https://github.com/teisun/tomcat-agent/tree/ext-v0.2.31/tomcat-magpie-plugin) for local installation and same-machine gateway requirements.
+
 ## 0.2.30
 
 - In subagent model settings, **Inherit main conversation model** is now the main label of a searchable option. Selecting it still clears the role’s model override.

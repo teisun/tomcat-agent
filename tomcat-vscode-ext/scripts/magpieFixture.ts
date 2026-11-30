@@ -48,11 +48,14 @@ export async function fixture(baseline = false) {
   let releaseHeld!: () => void;
   const held = new Promise<void>(resolve => { releaseHeld = resolve; });
   const server = await spawnScriptedOpenAiStreamServer(body => {
-    const { messages } = JSON.parse(body);
+    const { messages, model } = JSON.parse(body);
     const tool = messages.some((m: { role: string }) => m.role === 'tool');
+    const reply = messages.some((m: { role: string; content: unknown }) =>
+      m.role === 'user' && JSON.stringify(m.content)?.includes('magpie-visual-'))
+      ? `reply [${model}]` : 'reply';
     return { parts: !tool && body.includes('fixture-tool-round')
       ? [sseToolCall('call_local', 'list_dir', JSON.stringify({path:'.'})), sseFinish('tool_calls'), sseDone()]
-      : [{ ...sseDelta('fixture-'), waitFor:body.includes('fixture-held-request') ? held : undefined }, sseDelta('reply'), sseFinish('stop'), sseDone()] };
+      : [{ ...sseDelta('fixture-'), waitFor:body.includes('fixture-held-request') ? held : undefined }, sseDelta(reply), sseFinish('stop'), sseDone()] };
   }, ['vendor/alpha','beta','original']);
   const receipt = async (name: string, data: unknown) => fs.writeFile(path.join(artifacts,name+'.json'), JSON.stringify(data,null,2));
   let gw: ReturnType<typeof spawn> | undefined;

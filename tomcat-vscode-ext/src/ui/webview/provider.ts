@@ -745,7 +745,8 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
   }
 
   async beginNewSession(cwd?: string | null): Promise<string> {
-    await this.ensureInitialized();
+    // Reload defaults and the shared catalog together before creating the session.
+    await this.refreshModels();
     const sourceSessionId =
       this.view?.visible === true && this.isReady
         ? this.peekState().activeSessionId

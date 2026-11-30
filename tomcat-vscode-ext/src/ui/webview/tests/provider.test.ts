@@ -2983,6 +2983,36 @@ describe("draft fork provider transaction", () => {
   );
 });
 
+it("refreshes the model catalog before a new-session intent creates a session", async () => {
+  let finishRefresh!: (response: unknown) => void;
+  const sendListModels = vi.fn(() => new Promise(resolve => { finishRefresh = resolve; }));
+  const newSession = vi.fn().mockResolvedValue("fresh");
+  const provider = new TomcatWebviewViewProvider({
+    extensionUri: vscode.Uri.file("/workspace/extension"),
+    getDefaultCwd: () => "/workspace",
+    ide: {} as never,
+    initialize: async () => ({
+      attachmentRoot: null, capabilities: ["list_models"], protocolVersion: 2,
+      sessionId: null, serverVersion: "0.2.11",
+    }),
+    messenger: { onEvent: () => ({ dispose() {} }), sendListModels } as never,
+    sessionRouter: { newSession } as never,
+  });
+  vi.spyOn(provider as any, "selectSession").mockResolvedValue(undefined);
+  try {
+    const creation = provider.dispatchTestIntent({ type: "newSession", messageId: "fresh" });
+    await vi.waitFor(() => expect(sendListModels).toHaveBeenCalledOnce());
+    expect(newSession).not.toHaveBeenCalled();
+    finishRefresh({ success: true, payload: { models: [{ id: "magpie/demo", keyPresent: true }] } });
+    await creation;
+    expect(newSession).toHaveBeenCalledExactlyOnceWith("/workspace");
+    expect(sendListModels.mock.invocationCallOrder[0]).toBeLessThan(newSession.mock.invocationCallOrder[0]);
+    expect(provider.currentState().availableModels).toContain("magpie/demo");
+  } finally {
+    provider.dispose();
+  }
+});
+
 describe("serve connection readiness", () => {
   function createProvider(initialize: () => Promise<unknown>) {
     return new TomcatWebviewViewProvider({

@@ -70,6 +70,9 @@ async function restore(action:'off'|'rm'|'default', start:'absent'|'own-pick'|'e
     if(action==='default') await model(f,'default'); else await f.mp('plugin',action,pkg);
     const after=await stage(f,action);
     assert.deepEqual(after.fragment,{}); assert.equal(after.selected,start==='absent'?undefined:start==='own-pick'?'another':'mine');
+    const {warnings = []}=JSON.parse(await f.tc('serve','models'));
+    assert.deepEqual(warnings,[],'an empty disconnected fragment is not a catalog warning');
+    await f.receipt('restored-warnings',warnings);
     if(start==='untouched') assert.equal(after.config,original);
     assert.deepEqual(await preserved(f),protectedBytes);
     if(start!=='own-pick') assert.deepEqual(protectedBytes,before);
@@ -97,6 +100,11 @@ async function cliServe() {
     const offline=await f.tc('serve','models'); assert.ok(!offline.includes(first.fragment.api_key));
     assert.ok(!((await f.tc('model','list')).includes(first.fragment.api_key)));
     assert.ok(JSON.parse(offline).models.some((m:{id:string;source:string})=>m.id===local(A)&&m.source==='managed'));
+    const doctor=await f.tc('doctor');
+    assert.match(doctor,/An external program supplies the key/);
+    assert.ok(doctor.includes(local(A)));
+    assert.doesNotMatch(doctor,/MAGPIE_API_KEY|API key is not configured/);
+    await f.receipt('doctor-managed',{model:local(A),externalKeyReported:true});
     messenger=new TomcatMessenger({executable:f.binary,cwd:f.workspace,env:f.env}); await initializeServe(messenger);
     const pid=async()=>JSON.parse(await f.tc('serve','status')).pid as number;
     const initialPid=await pid(); assert.ok(initialPid>1);

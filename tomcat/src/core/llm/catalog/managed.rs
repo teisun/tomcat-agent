@@ -71,6 +71,10 @@ impl ModelCatalog {
         }
         let data = fs::read(path).map_err(|_| "cannot read model fragment")?;
         let raw: Value = serde_json::from_slice(&data).map_err(|_| "invalid JSON")?;
+        // Disconnecting a producer can leave an empty object instead of removing the file.
+        if raw.as_object().is_some_and(|fields| fields.is_empty()) {
+            return Ok(());
+        }
         let fragment: Fragment = serde_json::from_value(raw)
             .map_err(|_| "expected provider, api, base_url, api_key and models[]")?;
         if [

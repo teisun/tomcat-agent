@@ -152,12 +152,12 @@ pub struct ProviderKeyView {
 
 impl ModelView {
     fn from_entry(catalog: &ModelCatalog, entry: ModelEntry) -> Self {
-        let (api_key_env, key_source) = if catalog.is_managed(&entry.id) {
-            (String::new(), Some(KeySource::Managed))
-        } else {
-            let slot = inferred_api_key_env(&entry);
-            let source = key_source_for_env(&slot);
-            (slot, source)
+        let (api_key_env, key_source) = match key_slot(catalog, &entry) {
+            Some(slot) => {
+                let source = key_source_for_env(&slot);
+                (slot, source)
+            }
+            None => (String::new(), Some(KeySource::Managed)),
         };
         Self {
             id: entry.id.clone(),
@@ -334,14 +334,11 @@ pub fn resolve_provider_key_env_name(catalog: &ModelCatalog, raw: &str) -> Strin
     if is_valid_api_key_env_name(candidate) {
         return candidate.to_string();
     }
-    if let Some(entry) = catalog
-        .entries_in_merge_order()
-        .into_iter()
-        .find(|entry| !catalog.is_managed(&entry.id) && entry.provider == candidate)
-    {
-        return inferred_api_key_env(&entry);
-    }
-    env_name_for_provider(candidate)
+    catalog
+        .iter_in_merge_order()
+        .filter(|entry| entry.provider == candidate)
+        .find_map(|entry| key_slot(catalog, entry))
+        .unwrap_or_else(|| env_name_for_provider(candidate))
 }
 
 pub fn upsert_user_model(
@@ -484,9 +481,7 @@ pub fn remove_provider(
         let slot_entries = current
             .entries_in_merge_order()
             .into_iter()
-            .filter(|entry| {
-                !current.is_managed(&entry.id) && inferred_api_key_env(entry) == key_env
-            })
+            .filter(|entry| key_slot(&current, entry).as_deref() == Some(key_env.as_str()))
             .collect::<Vec<_>>();
         let ids = slot_entries
             .iter()
@@ -684,7 +679,7 @@ pub(crate) fn clear_provider_key(cfg: &AppConfig, env_name: &str) -> Result<bool
         if catalog
             .entries_in_merge_order()
             .iter()
-            .any(|entry| !catalog.is_managed(&entry.id) && inferred_api_key_env(entry) == env_name)
+            .any(|entry| key_slot(catalog, entry).as_deref() == Some(env_name))
         {
             return Err(AppError::Config(format!(
                 "{env_name} is used by a model; manage it in Settings → Models"
@@ -732,14 +727,17 @@ fn validate_mutable_model_entry(entry: &ModelEntry) -> Result<(), AppError> {
     Ok(())
 }
 
-pub(crate) fn inferred_api_key_env(entry: &ModelEntry) -> String {
-    entry
-        .api_key_env
-        .as_deref()
-        .map(str::trim)
-        .filter(|slot| !slot.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| env_name_for_provider(&entry.provider))
+/// The local key slot, or `None` when an external program supplies the model's key.
+pub(crate) fn key_slot(catalog: &ModelCatalog, entry: &ModelEntry) -> Option<String> {
+    (!catalog.is_managed(&entry.id)).then(|| {
+        entry
+            .api_key_env
+            .as_deref()
+            .map(str::trim)
+            .filter(|slot| !slot.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| env_name_for_provider(&entry.provider))
+    })
 }
 
 fn model_entry_to_user_model(entry: &ModelEntry) -> UserModelEntry {

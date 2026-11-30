@@ -4,7 +4,7 @@ export const agent = {
   id: 'tomcat', name: 'Tomcat AI Agent', dir: '~/.tomcat',
   config: '~/.tomcat/models.d/magpie.json', prefix: 'magpie/',
   startup: { config: '~/.tomcat/tomcat.config.toml', model: 'llm.default_model' },
-  notice: 'Start a fresh CLI conversation or refresh the model list in Serve. 在新 CLI 会话中使用，或刷新 Serve 模型列表。',
+  notice: 'New Tomcat conversations use this model. 新建 Tomcat 会话即生效。',
 };
 
 function positiveLimit(n) { return Number.isInteger(n) && n > 0 && n <= 0xffffffff; }
@@ -17,10 +17,10 @@ function entry(m) {
   const efforts = (m.efforts || []).map(e => e === 'none' ? 'off' : e);
   const levels = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].filter(e => efforts.includes(e));
   if (levels.length) row.supported_reasoning_levels = levels;
-  if (m.images || levels.length) {
-    row.capabilities = {};
-    if (m.images === true) row.capabilities.vision = true;
-    if (levels.some(e => e !== 'off')) row.capabilities.reasoning = true;
+  const vision = m.images === true;
+  const reasoning = levels.some(e => e !== 'off');
+  if (vision || reasoning) {
+    row.capabilities = { ...(vision ? { vision } : {}), ...(reasoning ? { reasoning } : {}) };
   }
   return row;
 }

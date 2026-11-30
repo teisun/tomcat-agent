@@ -208,8 +208,11 @@ describe("SettingsApp", () => {
         id: "external/model", source: "managed", keySource: "managed", apiKeyEnv: "",
       })] }));
       const card = screen.getByTestId("settings-card-managed:fcodex");
-      expect(card.textContent).toContain(en("models.managed"));
-      expect(within(card).queryByTestId(/settings-(edit|delete|card-add-model|card-menu)-/)).toBeNull();
+      expect(within(card).getByTestId("settings-card-key-managed:fcodex").textContent).toBe(en("models.managed"));
+      const row = within(card).getByTestId("settings-model-row-external/model");
+      expect([...row.querySelectorAll(".tc-chip")].some((chip) => chip.textContent === en("models.managed"))).toBe(false);
+      expect(within(row).queryByTestId(/settings-(edit|delete)-/)).toBeNull();
+      expect(within(card).queryByTestId(/settings-card-(add-model|menu)-/)).toBeNull();
       expect(screen.getByTestId("settings-edit-fcodex/mine")).toBeTruthy();
       fireEvent.click(screen.getByTestId("settings-default-model-toggle"));
       expect(screen.getByTestId("settings-default-option-external/model")).toBeTruthy();

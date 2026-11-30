@@ -657,6 +657,7 @@
   "cli.doctor.envExists": "✓ .env exists",
   "cli.doctor.envMissing": "⚠ .env is missing (API key is not configured)",
   "cli.doctor.envHint": "  → Run tomcat init to configure an API key",
+  "cli.doctor.keyManaged": "✓ An external program supplies the key for the default model `{id}`.",
   "cli.doctor.keySet": "✓ {name} is set",
   "cli.doctor.keyMissing": "⚠ {name} is not set",
   "cli.doctor.keyHint": "  → Run tomcat init or edit {path}",

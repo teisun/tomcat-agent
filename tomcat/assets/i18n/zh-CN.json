@@ -657,6 +657,7 @@
   "cli.doctor.envExists": "✓ .env 存在",
   "cli.doctor.envMissing": "⚠ .env 不存在（API Key 未配置）",
   "cli.doctor.envHint": "  → 运行 tomcat init 配置 API Key",
+  "cli.doctor.keyManaged": "✓ 默认模型 `{id}` 的 Key 由外部程序提供。",
   "cli.doctor.keySet": "✓ {name} 已设置",
   "cli.doctor.keyMissing": "⚠ {name} 未设置",
   "cli.doctor.keyHint": "  → 运行 tomcat init 或编辑 {path}",

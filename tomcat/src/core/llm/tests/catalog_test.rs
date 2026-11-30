@@ -100,7 +100,8 @@ fn managed_fragments_sort_and_isolate_failures() {
         fs::write(fragments.join(file), data).unwrap();
     }
     let cat = ModelCatalog::load_from_path(&AppConfig::default(), path).unwrap();
-    assert_eq!(cat.diagnostics().len(), 10, "{:?}", cat.diagnostics());
+    assert_eq!(cat.diagnostics().len(), 9, "{:?}", cat.diagnostics());
+    assert!(!cat.diagnostics().iter().any(|d| d.contains("empty.json")));
     assert_eq!(cat.lookup("mine").unwrap().provider, "mine");
     assert_eq!(cat.lookup("shared").unwrap().provider, "earlier");
     assert_eq!(

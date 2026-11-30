@@ -3,7 +3,7 @@ use std::path::Path;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::core::llm::admin::inferred_api_key_env;
+use crate::core::llm::admin::key_slot;
 use crate::core::llm::auth::KeySource;
 use crate::core::tools::web_search::declarations::{
     effective_order, parse_declarations, BackendDeclaration, SEARCH_POINT,
@@ -72,10 +72,9 @@ pub(super) fn read(
             let shared_model_ids = models
                 .iter()
                 .filter(|model| {
-                    !catalog.is_managed(&model.id)
-                        && key_env
-                            .as_ref()
-                            .is_some_and(|slot| &inferred_api_key_env(model) == slot)
+                    key_env
+                        .as_deref()
+                        .is_some_and(|slot| key_slot(&catalog, model).as_deref() == Some(slot))
                 })
                 .map(|model| model.id.clone())
                 .collect();

@@ -76,7 +76,8 @@ async function launchInstalled(f:Fixture, vsix:string, cold=false) {
 export async function vscodeAcceptance(f:Fixture) {
   let agentsFailure: unknown;
   try { await agentsScreenshot(f); } catch (error) { agentsFailure=error; }
-  if(agentsFailure) await f.mp('tomcat','fixture-a/vendor/alpha');
+  // Start VS Code disconnected; the first connection must update an already running host.
+  await f.mp('tomcat','default');
   const ext=path.join(repo,'tomcat-vscode-ext'), vsix=path.join(f.artifacts,'tomcat.vsix');
   packageVsix({extensionRoot:ext,outPath:vsix,skipBuild:true});
   const cold=await fixture(); let coldFailure: unknown;
