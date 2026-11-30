@@ -1,0 +1,1 @@
+Before implementation, read your assigned sections of the read-only plan at `planPath`. In one `todos` call, record the plan path, your scope and the acceptance criteria in `draft`, and `upsert` your work items, keeping any assigned plan item IDs.

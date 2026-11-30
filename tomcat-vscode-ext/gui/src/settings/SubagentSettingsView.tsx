@@ -1,6 +1,7 @@
 import {useEffect} from 'react';
 import {childRoles, childRoleLabel} from '../../../src/shared/backgroundTasks';
 import type {SettingsStateSnapshot,SettingsIntent,VsCodeApiLike} from '../../../src/shared/settingsProtocol';
+import { THINKING_LEVELS } from '../../../src/shared/thinkingLevels';
 import {useT} from '../i18n/LocaleProvider';
 import {thinkingLevelLabel} from '../components/modelLabel';
 import {ModelRolePicker} from './ModelRolePicker';
@@ -14,7 +15,7 @@ export function SubagentSettingsView({state,cards,vscodeApi}:{state:SettingsStat
     if (state.focusRole) document.getElementById(`subagent-${state.focusRole.role}`)?.focus();
   },[state.focusRole?.role,state.focusRole?.revision]);
   const workerModel = state.subagentModels?.worker;
-  const levels = workerModel ? state.models.find(m => m.id === workerModel)?.supportedReasoningLevels ?? [] : ['off','minimal','low','medium','high','xhigh','max'];
+  const levels: readonly string[] = workerModel ? state.models.find(m => m.id === workerModel)?.supportedReasoningLevels ?? [] : THINKING_LEVELS;
   return <SettingsShell state={state} vscodeApi={vscodeApi}><main className="tc-settings-shell__content">
     <header className="tc-settings-shell__header"><h1>{t('settings.subagents')}</h1></header>
     {state.error && <div className="tc-banner tc-banner--warning" role="alert">{state.error}</div>}{state.warnings?.map(w=><div className="tc-banner tc-banner--warning" key={w} role="alert">{w}</div>)}{state.status && <p role="status">{state.status}</p>}

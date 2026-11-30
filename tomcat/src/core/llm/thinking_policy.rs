@@ -313,6 +313,27 @@ pub fn thinking_config_for_request(
     }
 }
 
+/// The effective request tier, or None when the model declares no recognized tiers.
+pub fn effective_request_level(
+    cfg: &ThinkingConfig,
+    requested: ThinkingLevel,
+    supported: &[String],
+) -> Option<ThinkingLevel> {
+    if !supported.iter().any(|s| ThinkingLevel::parse(s).is_some()) {
+        return None;
+    }
+    let applied = thinking_config_for_request(
+        cfg,
+        Some(requested),
+        lowest_supported_reasoning_level(supported),
+    );
+    Some(if applied.enabled {
+        ThinkingLevel::parse(&applied.level).unwrap_or(requested)
+    } else {
+        ThinkingLevel::Off
+    })
+}
+
 /// 把 `ThinkingConfig` + provider 推断出的 `ThinkingFormat` 翻译为具体请求字段。
 ///
 /// 行为：

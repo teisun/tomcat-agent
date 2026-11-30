@@ -84,11 +84,11 @@ impl ServeState {
         let mut view = self.child_view.lock();
         let mut streams = slot.child_streams.lock();
         if let Some(root) = worker_root {
-            use crate::core::plan_runtime::todo_runtime::{observer_todos, TodosRuntime};
+            use crate::core::plan_runtime::todo_runtime::{session_todos_frame, TodosRuntime};
             let todos = TodosRuntime::open(root.into(), id, None);
             if let Some(doc) = todos.snapshot() {
                 self.writer
-                    .send(OutFrame::Event(observer_todos(id, &doc.items)))?;
+                    .send(OutFrame::Event(session_todos_frame(id, &doc.items)))?;
             }
             if let Some(s) = streams.get(id) {
                 for row in s.active_shells.values() {

@@ -1,12 +1,14 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-01 05:58 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-01 07:32 +0800 | ACTIVE | develop | - |
 
 ### 发布候选：CLI 0.2.13 / EXT 0.2.32
 
 - **DONE**：计划内 Worker 在上下文压缩或续接后仍能找到原计划；独立任务以派工说明为准。两类 Worker 都用私有待办记录分工和完成证据。VS Code 的 Worker 只读 Dock 展示自己的后台命令和待办；Worker、Explorer 和 Plan Reviewer 页头显示本次运行绑定的模型及适用的推理档位。
 - **INTERFACE**：`dispatch_agent.tasks[].standalone` 可将无关工作排除在当前执行计划之外。`update_subagent_settings.thinkingLevel` 只用于 Worker：省略保留设置，`null` 恢复跟随主会话；运行中的 Worker 不切档。扩展清单指向内置 CLI `0.2.13`，未变更依赖版本。
-- **BLOCKED**：无已知本地提交阻塞。升版前的隔离验收覆盖了真实压缩后的请求、双 Worker 派工与 VS Code 宽窄屏旁看。按要求本次只核对版本一致性和 Git 差异，未重跑测试、未测覆盖率、未发布。此前记录的扩展编辑错误时间线基线失败本次未复验。
+- **DONE**：两种开工指引移入模板；子会话与设置页复用各自的推理档位定义。隔离环境中，本轮构建的 CLI 派出两个真实 Worker：各自读取原计划、记录逐项证据并提交，父会话合入两份成果后能分别回看完成清单。
+- **INTERFACE**：Worker 的实时与回看 `session.todos` 使用相同条目格式，含 `kind`、`evidence`，不含工作本 `draft`。Explorer 不补发 Worker 清单。
+- **BLOCKED**：无已知提交阻塞。整改阶段定向 Rust 54 项、扩展 Vitest 180 项通过；按要求提交时未重跑测试、未测覆盖率。
 
 ### 已发布：CLI 0.2.10 / EXT 0.2.29
 

@@ -407,13 +407,14 @@ pub(crate) fn build_worker_system_prompt(
     if !rules.is_empty() {
         builder.register(Box::new(UserCustomInstructionsSection(rules)));
     }
+    let start = load_prompt(if ticket["planPath"].is_string() {
+        PromptKey::WorkerStartPlan
+    } else {
+        PromptKey::WorkerStartBrief
+    });
     format!(
         "{}\n\nAvailable tools:\n{lines}\n\n{}\n\nRuntime task context: {ticket}",
-        render_prompt(PromptKey::Worker, &[("start", if ticket["planPath"].is_string() {
-            "Before implementation, read your assigned sections of the read-only plan at `planPath`. In one `todos` call, record the plan path, your scope and the acceptance criteria in `draft`, and `upsert` your work items, keeping any assigned plan item IDs."
-        } else {
-            "Before implementation, in one `todos` call, record the goal, scope and acceptance criteria from the brief in `draft`, and `upsert` your work items."
-        })]).trim_end(),
+        render_prompt(PromptKey::Worker, &[("start", start.trim_end())]).trim_end(),
         builder.build(&context)
     )
 }

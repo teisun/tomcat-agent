@@ -146,7 +146,7 @@ api/chat/context.rs：装配会话服务、role dispatcher、事件投影
 
 ## 6. 配置
 
-可选 `[subagents.worker].thinking_level` 只覆盖 Worker，未设置时取父会话有效档再按子模型能力裁剪。三种可旁看子会话的任务行记录本次启动的 `model` / 可选 `thinkingLevel`，含终态回看。Worker 的 `session.todos` 和后台 Shell 行只沿 childId 转发，打开旁看时补发当前清单与活跃 Shell，不建新的 Shell 历史库。
+可选 `[subagents.worker].thinking_level` 只覆盖 Worker，未设置时取父会话有效档再按子模型能力裁剪。三种可旁看子会话的任务行记录本次启动的 `model` / 可选 `thinkingLevel`，含终态回看。Worker 的 `session.todos` 和后台 Shell 行只沿 childId 转发。打开旁看时，即使 Worker 已结束，也从工作本补发与主会话同格式的清单条目（含 `kind` 和 `evidence`，不含 `draft`）；Explorer 不补发清单。Shell 只补发仍活跃的行，不保存历史快照。
 
 `[subagents.explorer].model`、`[subagents.worker].model`、`[subagents.plan_reviewer].model` 分表保存。没有角色选择时继承派发时父会话的有效模型。Plan Reviewer 兼容旧 `[reviewer].model_override`，**仅当新角色表不存在**时使用；空表意味着明确继承，不让旧值复活。Code Reviewer 继续读取旧配置。适用进程环境覆盖时 `TOMCAT_REVIEWER_MODEL` 优先，Plan Reviewer 的设置只读；共享服务不引入启动者的任意环境作为个人设置。
 

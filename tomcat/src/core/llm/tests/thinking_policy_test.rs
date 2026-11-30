@@ -1,10 +1,11 @@
 //! `thinking_policy` 单测：覆盖 ThinkingLevel/Format 解析与 resolve_request_fields 映射表。
 
 use super::super::thinking_policy::{
-    clamp_reasoning_level, default_thinking_format_for_api, lowest_supported_reasoning_level,
-    resolve_anthropic_request, resolve_request_fields, should_persist_thinking,
-    should_strip_on_resend, strip_anthropic_thinking_blocks, thinking_config_for_request,
-    thinking_format_for_api, ThinkingFormat, ThinkingLevel, ThinkingRequestFields,
+    clamp_reasoning_level, default_thinking_format_for_api, effective_request_level,
+    lowest_supported_reasoning_level, resolve_anthropic_request, resolve_request_fields,
+    should_persist_thinking, should_strip_on_resend, strip_anthropic_thinking_blocks,
+    thinking_config_for_request, thinking_format_for_api, ThinkingFormat, ThinkingLevel,
+    ThinkingRequestFields,
 };
 use crate::infra::config::ThinkingConfig;
 
@@ -13,6 +14,24 @@ fn cfg_with(enabled: bool, level: &str) -> ThinkingConfig {
         enabled,
         level: level.to_string(),
         ..ThinkingConfig::default()
+    }
+}
+
+#[test]
+fn effective_request_level_reflects_model_tiers_and_request_policy() {
+    use ThinkingLevel::{High, Low, Off};
+    for (enabled, supported, expected) in [
+        (true, &[][..], None),
+        (false, &["high", "low"], Some(Low)),
+        (false, &["off"], Some(Off)),
+        (true, &["high", "low"], Some(High)),
+    ] {
+        let tiers = supported.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            effective_request_level(&cfg_with(enabled, "low"), High, &tiers),
+            expected,
+            "enabled={enabled}, supported={supported:?}"
+        );
     }
 }
 

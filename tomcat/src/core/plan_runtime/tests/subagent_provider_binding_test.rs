@@ -1257,7 +1257,7 @@ applied_changes: false
 
 #[tokio::test]
 async fn open_parent_dispatch_reads_refreshed_role_selection() {
-    use crate::infra::config::{load_model_selection_config, write_subagent_model, ModelRole};
+    use crate::infra::config::{load_model_selection_config, write_subagent_settings, ModelRole};
     let _lock = home_lock().lock().unwrap();
     let (first, a) = RecordingProvider::success("fcodex", "first finding");
     let (second, b) = RecordingProvider::success("deepseek", "second finding");
@@ -1270,13 +1270,19 @@ async fn open_parent_dispatch_reads_refreshed_role_selection() {
     assert!(!dispatcher.dispatch(&task).await.aborted);
     let path = fx.workspace.path().join("settings.toml");
     std::fs::write(&path, "[reviewer]\nmodel_override='legacy'\n").unwrap();
-    write_subagent_model(&path, ModelRole::Explorer, Some("deepseek-v4-flash")).unwrap();
+    write_subagent_settings(
+        &path,
+        ModelRole::Explorer,
+        Some(Some("deepseek-v4-flash")),
+        None,
+    )
+    .unwrap();
     let load = || load_model_selection_config(&path, &AppConfig::default()).unwrap();
     assert_eq!(
         ModelRole::PlanReviewer.selected(&load()).as_deref(),
         Some("legacy")
     );
-    write_subagent_model(&path, ModelRole::PlanReviewer, None).unwrap();
+    write_subagent_settings(&path, ModelRole::PlanReviewer, Some(None), None).unwrap();
     assert_eq!(ModelRole::PlanReviewer.selected(&load()), None);
     assert_eq!(load().reviewer.model_override.as_deref(), Some("legacy"));
     fx.resolver.reload_config(load());
@@ -1288,7 +1294,7 @@ async fn open_parent_dispatch_reads_refreshed_role_selection() {
 
 #[tokio::test]
 async fn existing_plan_reviewer_reads_new_role_then_inherits_after_clear() {
-    use crate::infra::config::{load_model_selection_config, write_subagent_model, ModelRole};
+    use crate::infra::config::{load_model_selection_config, write_subagent_settings, ModelRole};
     let _lock = home_lock().lock().unwrap();
     let report =
         "<review>\nsummary: reviewed\nchanges_summary: none\napplied_changes: false\n</review>";
@@ -1299,7 +1305,7 @@ async fn existing_plan_reviewer_reads_new_role_then_inherits_after_clear() {
     let path = fx.workspace.path().join("role.toml");
     std::fs::write(&path, "[reviewer]\nmodel_override='legacy'\n").unwrap();
     for selected in [Some("deepseek-v4-flash"), None] {
-        write_subagent_model(&path, ModelRole::PlanReviewer, selected).unwrap();
+        write_subagent_settings(&path, ModelRole::PlanReviewer, Some(selected), None).unwrap();
         fx.resolver
             .reload_config(load_model_selection_config(&path, &AppConfig::default()).unwrap());
         let result = reviewer

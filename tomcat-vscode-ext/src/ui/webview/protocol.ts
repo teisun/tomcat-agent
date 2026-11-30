@@ -32,6 +32,7 @@ import type {
 } from "../../shared/imagePreviewProtocol";
 import { isChildRole } from '../../shared/backgroundTasks';
 import { isSpeed, type Speed } from "../../shared/modelSpeed";
+import { THINKING_LEVELS } from "../../shared/thinkingLevels";
 import type { PathResolution } from "../../shared/pathResolution";
 export type { FileDiffLine } from "../../serveClient/wire";
 
@@ -625,15 +626,7 @@ export type HostToWebviewFrame =
       messageId: string;
     };
 
-export const THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
+export { THINKING_LEVELS };
 
 export type WebviewThinkingLevel = (typeof THINKING_LEVELS)[number];
 

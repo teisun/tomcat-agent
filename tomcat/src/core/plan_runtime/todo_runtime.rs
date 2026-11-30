@@ -210,13 +210,10 @@ impl TodosRuntime {
     }
 }
 
-/// Public Worker progress only; evidence and the draft stay in the working document.
-pub(crate) fn observer_todos(session_id: &str, items: &[TodoItem]) -> serde_json::Value {
-    let todos: Vec<_> = items
-        .iter()
-        .map(|t| serde_json::json!({"id":t.id,"content":t.content,"status":t.status.as_str()}))
-        .collect();
-    serde_json::json!({"type":"session.todos","sessionId":session_id,"todos":todos})
+/// Publish checklist items, never the document draft.
+pub(crate) fn session_todos_frame(session_id: &str, items: &[TodoItem]) -> serde_json::Value {
+    use crate::core::tools::plan_tool::shared_todo_ops::items_json;
+    serde_json::json!({"type":crate::infra::wire::WIRE_SESSION_TODOS,"sessionId":session_id,"todos":items_json(items)})
 }
 
 pub fn todo_path_for(base_dir: &Path, session_id: &str) -> PathBuf {

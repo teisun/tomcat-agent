@@ -1,0 +1,1 @@
+Before implementation, in one `todos` call, record the goal, scope and acceptance criteria from the brief in `draft`, and `upsert` your work items.

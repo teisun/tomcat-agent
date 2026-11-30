@@ -1916,6 +1916,89 @@ async fn disconnect_discards_queued_follow_up_before_the_next_controller_prompt(
     );
 }
 
+fn save_child_checklist(root: &std::path::Path, child: &str) {
+    use crate::core::plan_runtime::{
+        file_store::{TodoItem, TodoKind, TodoStatus},
+        todo_runtime::TodosRuntime,
+    };
+    TodosRuntime::open(root.into(), child, None)
+        .commit::<crate::AppError>(false, |doc| {
+            doc.draft = "PRIVATE_DRAFT".into();
+            doc.items.push(TodoItem {
+                id: "mine".into(),
+                content: "Saved progress".into(),
+                status: TodoStatus::Completed,
+                kind: TodoKind::Work,
+                evidence: vec!["PRIVATE_EVIDENCE".into()],
+            });
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+#[serial(env_lock)]
+async fn child_view_without_live_stream_replays_only_the_finished_workers_checklist() {
+    use crate::core::{
+        agent_loop::SubagentType, session::subagent_transcript::open_subagent_transcript,
+    };
+    let _key = install_test_api_key();
+    let (runtime, work) = shared_runtime(2);
+    let (viewer, out) = connect(&runtime);
+    new_shared(&viewer, work.path(), "new").await;
+    let parent = viewer.active_session_id().unwrap();
+    let root = crate::resolve_agent_trail_dir(&runtime.cfg).unwrap();
+    for role in [SubagentType::Worker, SubagentType::Explorer] {
+        let child = format!("{parent}-child-{}", role.as_str());
+        let sink = open_subagent_transcript(root.to_str().unwrap(), &child, role, "model", &parent)
+            .unwrap();
+        sink.append_custom_entry(
+            serde_json::json!({"event":"subagent.finished","row":{"id":child,"state":"completed"}}),
+        )
+        .unwrap();
+        save_child_checklist(&root, &child);
+        handle_command(
+            viewer.clone(),
+            ServeCommand::ViewChild {
+                id: Some(child.clone()),
+                session_id: parent.clone(),
+                child_id: child.clone(),
+                cursor: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(frame(&out, |f| f["id"] == child).await["success"], true);
+        // The reply uses the parent's output queue. Fence the child's queue too,
+        // so a missing snapshot cannot pass simply because it hasn't arrived yet.
+        let fence = format!("{child}-fence");
+        viewer
+            .writer
+            .send(OutFrame::Response(ResponseFrame::ok(
+                Some(fence.clone()),
+                Some(child.clone()),
+                None,
+            )))
+            .unwrap();
+        frame(&out, |f| f["id"] == fence).await;
+        let frames = read_ndjson_lines(&out);
+        let mut snapshots = frames
+            .iter()
+            .filter(|f| f["sessionId"] == child && f["type"] == "session.todos");
+        if role == SubagentType::Worker {
+            assert_eq!(
+                snapshots.next().expect("saved Worker checklist")["todos"][0]["id"],
+                "mine"
+            );
+        }
+        assert!(snapshots.next().is_none(), "unexpected {role:?} checklist");
+        assert!(!frames
+            .iter()
+            .any(|f| f["sessionId"] == child && f["row"]["kind"] == "shell"));
+    }
+    runtime.stop_all().await.unwrap();
+}
+
 #[tokio::test]
 #[serial(env_lock)]
 async fn child_view_is_scoped_filters_private_payloads_and_detaches() {
@@ -1968,23 +2051,7 @@ async fn child_view_is_scoped_filters_private_payloads_and_detaches() {
         child_bus.emit_payload("message_update",json!({"type":"message_update","assistantMessageId":"mid","message":{},"assistantMessageEvent":{"kind":"content_delta","delta":text,"signature":"PRIVATE_SIG"}})).unwrap()
     };
     delta("prefix");
-    use crate::core::plan_runtime::{
-        file_store::{TodoItem, TodoKind, TodoStatus},
-        todo_runtime::TodosRuntime,
-    };
-    TodosRuntime::open(dir.clone(), &child, None)
-        .commit::<crate::AppError>(false, |doc| {
-            doc.draft = "PRIVATE_DRAFT".into();
-            doc.items.push(TodoItem {
-                id: "mine".into(),
-                content: "Worker progress".into(),
-                status: TodoStatus::Completed,
-                kind: TodoKind::Work,
-                evidence: vec!["PRIVATE_EVIDENCE".into()],
-            });
-            Ok(())
-        })
-        .unwrap();
+    save_child_checklist(&dir, &child);
     child_bus.emit_payload("background.updated",json!({"type":"background.updated","row":{"kind":"shell","id":"private-job","revision":1,"state":"running"}})).unwrap();
     let view = |request: &str, id: &str| ServeCommand::ViewChild {
         id: Some(request.into()),
@@ -2004,7 +2071,12 @@ async fn child_view_is_scoped_filters_private_payloads_and_detaches() {
     })
     .await;
     assert_eq!(checklist["todos"][0]["id"], "mine");
-    assert!(!checklist.to_string().contains("PRIVATE_"));
+    assert_eq!(checklist["todos"][0]["kind"], "work");
+    assert_eq!(
+        checklist["todos"][0]["evidence"],
+        json!(["PRIVATE_EVIDENCE"])
+    );
+    assert!(!checklist.to_string().contains("PRIVATE_DRAFT"));
     frame(&view_out, |f| {
         f["row"]["id"] == "private-job" && f["sessionId"] == child
     })

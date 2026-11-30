@@ -52,15 +52,6 @@ pub fn write_llm_model_key(
     })
 }
 
-#[cfg(test)]
-pub(crate) fn write_subagent_model(
-    path: &Path,
-    role: super::ModelRole,
-    model: Option<&str>,
-) -> Result<(), AppError> {
-    write_subagent_settings(path, role, Some(model), None)
-}
-
 pub(crate) fn write_subagent_settings(
     path: &Path,
     role: super::ModelRole,

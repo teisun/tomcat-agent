@@ -387,8 +387,8 @@ impl Workers {
                         id.clone(),
                         Some(Arc::new(move |items| {
                             let _ = emitter.emit_payload(
-                                "session.todos",
-                                super::todo_runtime::observer_todos(&owner, items),
+                                crate::infra::wire::WIRE_SESSION_TODOS,
+                                super::todo_runtime::session_todos_frame(&owner, items),
                             );
                         })),
                     ));
