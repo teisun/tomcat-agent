@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.33
+
+- Open a Worker conversation to see its own checklist and active shell commands in a read-only dock. After the Worker finishes, you can reopen its saved checklist. Its completion evidence stays with the checklist items; the private working draft is not included in these updates.
+- Workers assigned to a plan keep the original plan when their conversation is compacted or resumed. A standalone Worker follows its own task brief. **Build** does not automatically dispatch Workers.
+- Worker, Explorer, and Plan Reviewer conversations show the model used for that run and its reasoning level when applicable. Workers follow the main conversation’s reasoning level by default; choose a different level under **Settings → Subagents** for future Worker runs.
+- Platform-specific packages bundle CLI 0.2.14. If you use the pure extension, update your external CLI to 0.2.14. Let active tasks finish before restarting a shared service still running the old CLI.
+
 ## 0.2.31
 
 - Choose a model in Magpie for new Tomcat conversations. With the Magpie Agent plugin installed, pick a model under **Agents → Tomcat AI Agent** and start a new session in VS Code or the CLI. No separate Tomcat model setup, API key entry, or Settings refresh is needed. Disconnecting restores your previous default for new sessions without changing existing conversations.
