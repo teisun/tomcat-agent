@@ -31,6 +31,8 @@ fn managed_calls_bind_a_fragment_key_to_the_same_catalog_as_the_endpoint() {
     cfg.storage.work_dir = Some(work.path().to_string_lossy().into());
     cfg.llm.default_model = "external/chat".into();
     cfg.llm.title_model = Some("external/chat".into());
+    cfg.subagents.explorer = Some(Default::default());
+    cfg.subagents.explorer.as_mut().unwrap().model = Some("external/chat".into());
     let catalog = SharedModelCatalog::load(&cfg).unwrap();
     let resolver = DefaultLlmResolver::new(cfg.clone(), catalog.clone(), model_prefs(work.path()));
     let first = resolver.resolve(LlmScene::Main, None).unwrap();
@@ -43,6 +45,12 @@ fn managed_calls_bind_a_fragment_key_to_the_same_catalog_as_the_endpoint() {
     assert!(!Arc::ptr_eq(&first.provider_impl, &next.provider_impl));
     std::fs::write(dir.join("source.json"), "{}").unwrap();
     catalog.reload(&cfg).unwrap();
+    let role = resolver.subagent_model(crate::infra::config::ModelRole::Explorer, "gpt-5.6");
+    assert_eq!(role, "external/chat");
+    assert!(matches!(
+        resolver.resolve(LlmScene::Main, Some(&role)),
+        Err(crate::AppError::ModelUnavailable { model_id, .. }) if model_id == role
+    ));
     for scene in [LlmScene::Main, LlmScene::Title] {
         assert!(matches!(
             resolver.resolve(scene, None),

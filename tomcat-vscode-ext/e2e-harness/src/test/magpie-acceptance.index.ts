@@ -17,6 +17,22 @@ export async function run():Promise<void> {
   const out=process.env.TOMCAT_ACCEPT_SCREENSHOTS_DIR!;
   const api=(await getTomcatExtensionApi()).__testing;
   assert.equal((await api.getResolvedExecutable()).executable,process.env.TOMCAT_VSCODE_TEST_PATH);
+  if(process.env.TOMCAT_MAGPIE_COLD_DISCOVERY==='1') {
+    // The launcher did not call tomcat init or create ~/.tomcat. Only the
+    // freshly installed extension ran its normal activation/bootstrap.
+    await vscode.commands.executeCommand('tomcat.openSettings','models');
+    // reveal() does not await the handshake; wait on the installed client's
+    // real initialize/list_sessions path, not a timeout or a planted folder.
+    await api.listSessions('live');
+    assert.ok((await fs.stat(path.join(home,'.tomcat'))).isDirectory());
+    assert.throws(()=>execFileSync('/usr/bin/which',['tomcat'],{stdio:'pipe'}),(e:unknown)=>(e as {status?:number}).status===1);
+    const magpie=process.env.TOMCAT_MAGPIE_SCENARIO_BIN!;
+    execFileSync(magpie,['plugin','add',path.join(root,'../tomcat-magpie-plugin')],{cwd:home});
+    const listed=execFileSync(magpie,['ls'],{cwd:home,encoding:'utf8'});
+    assert.equal(listed.match(/Tomcat AI Agent/g)?.length,1);
+    await fs.writeFile(path.join(out,'vscode-first-discovery.json'),JSON.stringify({listed,path:process.env.PATH}));
+    return;
+  }
   const failures:string[]=[];
   for(const [i,ref] of ['fixture-a/vendor/alpha','fixture-b/beta','default'].entries()) {
     if(i) execFileSync(process.env.TOMCAT_MAGPIE_SCENARIO_BIN!,['tomcat',ref],{cwd:home,timeout:20000});
