@@ -2,10 +2,15 @@
 
 [中文](README.zh.md) · This is an **Agent** for Magpie, not a Tomcat plugin or a provider. It has no dependencies, install hook, proxy, watcher or account login. The repository copy can be installed locally; this does not require a marketplace listing.
 
-## Connect and leave
+## Install, connect, and disconnect
 
 1. Use **Tomcat CLI 0.2.12 or later** and, for VS Code, **Tomcat extension 0.2.31 or later**. Magpie's two-file `startup` contract requires **Magpie 0.1.3008 or later**. The integration was tested before release on macOS 26.3.1 x86_64 with Magpie 0.1.5183 and VS Code 1.147.0. For older Tomcat versions without `models.d` support, see the manual alternative below.
-2. Start Tomcat once (CLI **or** VS Code) so `~/.tomcat` exists. A same-named executable on PATH is not evidence of installation. Keep the plugin directory in place and run `magpie plugin add ./tomcat-magpie-plugin` from the repository root. Check it is enabled under Plugins. Installing it does not connect it.
+2. Start Tomcat once (CLI **or** VS Code) so `~/.tomcat` exists. An executable on PATH alone will not make the agent appear. Choose one way to install:
+   - **Browser (npm)**: Paste `magpie://plugin?name=tomcat-magpie-agent` into the address bar, allow the browser to open Magpie, then click **Install** on the plugin details page. The link does not install the plugin automatically.
+   - **Terminal (npm)**: Run `magpie plugin add tomcat-magpie-agent`.
+   - **Local checkout**: Run `magpie plugin add ./tomcat-magpie-plugin` from the repository root and keep the plugin directory in place.
+
+   Check that the plugin is enabled under **Plugins**. Installing it does not change Tomcat's default model.
 3. Open **Agents → Tomcat AI Agent** and select a gateway model. The equivalent command is `magpie tomcat <gateway-model-id>` (do not add the local `magpie/` prefix). The plugin gives Tomcat the full catalog, including routing groups, and Magpie sets `llm.default_model`. No edits to `models.toml` or `assets/.env` are needed.
 4. Start a new Tomcat conversation in the CLI or VS Code to use the selected model. In VS Code, use **New Session**; no Settings refresh or service restart is needed.
 5. Choose the Agent's default/disconnect option (`magpie tomcat default`), or turn off/remove the plugin in Plugins. In the CLI use `magpie plugin off <installed-spec>` / `magpie plugin rm <installed-spec>` (spec from `magpie plugins`). Magpie owns restoration, not a Tomcat cleanup job. A user pick outside `magpie/` is kept. If you changed to another managed model inside Tomcat, restoration of the previous default is by value, not necessarily identical TOML formatting. Start a new conversation to use the restored default.

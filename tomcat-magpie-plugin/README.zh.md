@@ -5,7 +5,12 @@
 ## 安装、切换、退出
 
 1. 使用 **Tomcat CLI 0.2.12 或更新版本**；在 VS Code 中使用时，扩展需为 **0.2.31 或更新版本**。两文件 `startup` 声明需要 **Magpie 0.1.3008 或更新版本**。发版前在 macOS 26.3.1 x86_64、Magpie 0.1.5183 和 VS Code 1.147.0 验收。不支持 `models.d` 的旧版 Tomcat 可参考下方手配示例。
-2. 先启动一次 CLI 或 VS Code 扩展以生成 `~/.tomcat`。仅 PATH 有同名程序不会出现卡片。保留插件目录，在仓库根运行 `magpie plugin add ./tomcat-magpie-plugin`，在 Plugins 确认已启用。仅安装不接管。
+2. 先启动一次 Tomcat CLI 或 VS Code 扩展以生成 `~/.tomcat`。仅 PATH 有同名程序不会出现卡片。任选一种安装方式：
+   - **浏览器（npm）**：在地址栏粘贴 `magpie://plugin?name=tomcat-magpie-agent`，允许浏览器打开 Magpie，然后在插件详情页点 **Install**。链接不会自动安装。
+   - **终端（npm）**：运行 `magpie plugin add tomcat-magpie-agent`。
+   - **本地源码**：在仓库根目录运行 `magpie plugin add ./tomcat-magpie-plugin`，并保留插件目录。
+
+   在 **Plugins** 确认插件已启用。仅安装不会切换 Tomcat 的默认模型。
 3. 在 **Agents → Tomcat AI Agent** 选模型，或运行 `magpie tomcat <网关完整模型ID>`（不加本地 `magpie/` 前缀）。Magpie 将全量模型写入 `~/.tomcat/models.d/magpie.json`，并将 `llm.default_model` 写入原 `tomcat.config.toml`；不动用户 `models.toml` 和 `assets/.env`。
 4. 在 CLI 或 VS Code **新建 Tomcat 会话**即可使用所选模型，无需打开设置页刷新或重启服务。
 5. 在 Agents 断开（`magpie tomcat default`），或在 Plugins 禁用/移除（`magpie plugin off <已安装条目>` / `magpie plugin rm <已安装条目>`，名称见 `magpie plugins`）。新建会话即可使用恢复的默认模型。Magpie 暂存、还原默认值，清单只剩 `{}`；Tomcat 不参与备份。若在 Tomcat 内改选自己的模型，会保留该选择；改选其它受管模型后，恢复原值但不保证 TOML 排版相同。
