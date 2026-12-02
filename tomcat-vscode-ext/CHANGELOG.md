@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.34
+
+- Workers can search and fetch the web and call shared MCP servers when those tools are enabled in the main session. Each Worker keeps its own downloads; stopping one Worker leaves its siblings’ connections intact. Controller-private MCP servers and uncommitted project skills are not inherited. To share a project skill, commit it locally before dispatching the Worker; no push is needed.
+- For managed models that declare an input limit, Tomcat leaves 10% of the input ceiling (up to 32,000 tokens) as headroom before compaction instead of subtracting an output allowance again. Models without a declared input limit keep the previous behavior. For Magpie, update to a plugin that writes `max_input_tokens` and resync the catalog to use the new budget.
+- Platform-specific packages bundle CLI 0.2.15. If you use the pure extension, update your external CLI to 0.2.15. Let active tasks finish before restarting a shared service still running the old CLI.
+
 ## 0.2.33
 
 - Open a Worker conversation to see its own checklist and active shell commands in a read-only dock. After the Worker finishes, you can reopen its saved checklist. Its completion evidence stays with the checklist items; the private working draft is not included in these updates.

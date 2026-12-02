@@ -1,11 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-03 00:02 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-03 00:04 +0800 | ACTIVE | develop | - |
 
-### Worker 外部工具与受管模型输入预算
+### 发布候选：CLI 0.2.15 / EXT 0.2.34
 
 - **DONE**：Worker 可使用父会话已启用的网页工具和已配置的共享 MCP，抓取缓存与落盘按 Worker 分隔；不继承控制器私有 MCP 或未提交的项目技能。
 - **INTERFACE**：受管模型清单可声明 `max_input_tokens`。本地压缩阈值为输入上限预留 10%（最多 32,000 tokens）；没有声明时沿用旧算法。Magpie 插件源码在同步有效模型尺寸时提供此字段，需更新插件并重新同步才能生效。
+- **INTERFACE**：EXT 平台包内置 CLI `0.2.15`，纯扩展仍使用外部 CLI。以已公开的 `ext-v0.2.33` 为基线核对了[本版更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0234)；版本镜像变更不涉及依赖。
 - **BLOCKED**：无已知提交阻塞。此前 `core::plan_runtime` 177 项和 Worker E2E 3 项通过；此次提交不重跑测试，不测覆盖率，不发布 Magpie npm 包。
 
 ### 已发布：CLI 0.2.10 / EXT 0.2.29
