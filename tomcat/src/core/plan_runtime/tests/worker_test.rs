@@ -403,9 +403,20 @@ async fn worker_continues_on_its_branch_and_keeps_its_ledger_and_history() {
     .await;
 }
 
+#[path = "worker_services_test.rs"]
+mod services;
+
+use crate::core::plan_runtime::worker::WorkerServices;
 type ReportQueue = Arc<Mutex<Vec<ChatMessage>>>;
 fn bind_worker_fixture(
     fx: &BindingFixture,
+) -> (&Arc<PlanRuntime>, &Path, String, PathBuf, ReportQueue) {
+    bind_worker_services(fx, WorkerServices::default())
+}
+
+fn bind_worker_services(
+    fx: &BindingFixture,
+    services: WorkerServices,
 ) -> (&Arc<PlanRuntime>, &Path, String, PathBuf, ReportQueue) {
     let rt = &fx.plan_runtime;
     let repo = fx.workspace.path();
@@ -420,7 +431,7 @@ fn bind_worker_fixture(
         "---\nname: project-check\ndescription: Check this project\n---\nlocal skill body\n",
     )
     .unwrap();
-    git(repo, &["add", "AGENTS.md", ".agents/skills"]);
+    git(repo, &["add", "AGENTS.md", ".agents/skills/project-check"]);
     git(repo, &["commit", "--allow-empty", "-qm", "base"]);
     let base = git(repo, &["rev-parse", "HEAD"]);
     std::fs::write(repo.join("AGENTS.md"), "PARENT-ONLY-RULE").unwrap();
@@ -436,7 +447,8 @@ fn bind_worker_fixture(
         )
         .with_session_cwd(repo.to_owned()),
     );
-    rt.workers.bind(deps);
+    *deps.skill_set.write() = crate::core::skill::discovery::discover(&AppConfig::default(), repo);
+    rt.workers.bind(deps, services);
     rt.workers
         .set_parent_tools(&builtin_tool_surface_with_policy(true).function_definitions);
     let followups = Arc::new(Mutex::new(vec![]));
@@ -447,6 +459,107 @@ fn bind_worker_fixture(
         "parent-binding".into(),
     );
     (rt, repo, base, path, followups)
+}
+
+#[tokio::test]
+async fn worker_uses_only_committed_project_skills_and_rejects_unavailable_tools() {
+    let _guard = home_lock().lock().unwrap();
+    let (main, requests) = RecordingProvider::success("fcodex", "done");
+    let (other, unused) = RecordingProvider::success("deepseek", "unused");
+    let fx = build_fixture(main.clone(), other, requests.clone(), unused, false);
+    let repo = fx.workspace.path();
+    let skill = repo.join(".agents/skills/task-guide");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: task-guide\ndescription: Temporary task guide\n---\nWORKER-SKILL-MARKER\n",
+    )
+    .unwrap();
+    assert!(
+        crate::core::skill::discovery::discover(&AppConfig::default(), repo)
+            .resolve("task-guide")
+            .is_some()
+    );
+    let (rt, _, _, _, queue) = bind_worker_fixture(&fx);
+    let mut parent =
+        crate::core::tools::contract::catalog::builtin_tool_surface_with_policies(true, true)
+            .function_definitions;
+    parent.push(json!({"type":"function","function":{"name":"example_plugin_tool","parameters":{"type":"object"}}}));
+    rt.workers.set_parent_tools(&parent);
+    let denied = [
+        "example_plugin_tool",
+        "web_search",
+        "web_fetch",
+        "tool_search",
+        "tool_describe",
+        "tool_call",
+        "tool_run_code",
+        "package_install",
+        "config_set",
+        "ask_question",
+        "dispatch_agent",
+    ];
+    let job =
+        json!({"type":"worker", "description":"check tools", "prompt":"check delegated resources"});
+    for committed in [false, true] {
+        if committed {
+            git(repo, &["add", ".agents/skills/task-guide"]);
+            git(repo, &["commit", "-qm", "share task guide"]);
+        }
+        let mut script = vec![tool("guide", "load_skill", json!({"name":"task-guide"}))];
+        if !committed {
+            script.extend(denied.iter().map(|n| tool(n, n, json!({}))));
+        }
+        script.push(RecordingStreamPlan::Immediate(vec![
+            Ok(StreamEvent::ContentDelta {
+                delta: "checked".into(),
+            }),
+            Ok(StreamEvent::FinishReason {
+                reason: "stop".into(),
+            }),
+        ]));
+        *main.streams.lock() = script;
+        rt.workers.dispatch(rt, &job, "resources").await.unwrap();
+        assert_eq!(report(rt, &queue).await["status"], "completed");
+        let reqs = std::mem::take(&mut *requests.lock());
+        assert_eq!(
+            reqs[0]
+                .messages
+                .iter()
+                .filter_map(|m| m.text_content())
+                .any(|s| s.contains("task-guide")),
+            committed
+        );
+        let req = reqs.last().unwrap();
+        let result = |id: &str| {
+            req.messages
+                .iter()
+                .find(|m| m.tool_call_id.as_deref() == Some(id))
+                .unwrap()
+                .text_content()
+                .unwrap()
+        };
+        assert!(result("guide").contains(if committed {
+            "WORKER-SKILL-MARKER"
+        } else {
+            "Unknown Skill"
+        }));
+        if !committed {
+            for name in denied {
+                assert!(!req
+                    .tools
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .any(|t| t["function"]["name"] == name));
+                assert!(
+                    result(name).contains("Worker may not call"),
+                    "{name}: {}",
+                    result(name)
+                );
+            }
+        }
+    }
 }
 
 #[tokio::test]

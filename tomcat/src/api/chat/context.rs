@@ -1019,7 +1019,19 @@ impl ChatContext {
             fallback_model: config.llm.default_model.clone(),
             max_turns: reviewer_max_turns,
         };
-        plan_runtime.workers.bind(coding_child_deps.clone());
+        plan_runtime.workers.bind(
+            coding_child_deps.clone(),
+            plan_runtime::worker::WorkerServices {
+                web_fetch: Some(web_fetch_runtime.clone()),
+                web_search: Some(web_search_runtime.clone()),
+                mcp: shared_scope_runtime
+                    .connector_registry
+                    .as_ref()
+                    .map(|r| r.mcp_manager()),
+                plugin_engine: PluginEngineConfig::from_config(&config),
+                plugin_manager: plugin_manager.clone(),
+            },
+        );
         let prod_explorer = plan_runtime::prod_reviewer::ProdExplorerDispatcher::new(
             "chat_context",
             coding_child_deps,
@@ -1664,12 +1676,9 @@ fn build_plugin_runtime(
             plugin_manager_strong_count
         ))
     })?;
-    inner.set_plugin_engine(PluginEngine::global(Some(PluginEngineConfig {
-        quickjs_heap_mb: config.plugin.js_heap_mb,
-        call_timeout_ms: config.plugin.call_timeout_ms,
-        interrupt_budget: config.plugin.interrupt_budget,
-        idle_ttl_ms: config.plugin.idle_ttl_ms,
-    }))?);
+    inner.set_plugin_engine(PluginEngine::global(Some(
+        PluginEngineConfig::from_config(config),
+    ))?);
     let runtime_manager: SharedPluginRuntimeManager =
         Arc::new(PluginRuntimeManager::with_idle_ttl(
             std::time::Duration::from_millis(config.plugin.idle_ttl_ms),

@@ -40,7 +40,7 @@ impl ChildSession {
         spawn: SubagentSpawnContext,
         level: ThinkingLevel,
         brief: String,
-        setup: super::worker::WorkerSession,
+        setup: super::worker::WorkerSession<'_>,
     ) -> Self {
         Self::assemble(deps, runtime, spawn, level, None, brief, Some(setup))
     }
@@ -51,7 +51,7 @@ impl ChildSession {
         level: ThinkingLevel,
         review_plan: Option<Arc<PlanRuntime>>,
         brief: String,
-        mut worker: Option<super::worker::WorkerSession>,
+        mut worker: Option<super::worker::WorkerSession<'_>>,
     ) -> Self {
         let root = &deps.agent_trail_dir;
         let id = &spawn.child_session_id;
@@ -203,6 +203,26 @@ impl ChildSession {
         )
         .with_todos_runtime(todos);
         let shell = if let Some(w) = worker {
+            let has = |name: &str| w.tools.iter().any(|t| t["function"]["name"] == name);
+            if let Some(fetch) = w.services.web_fetch.as_ref().filter(|_| has("web_fetch")) {
+                agent = agent.with_web_fetch_runtime(Arc::new(fetch.for_child(w.results_dir)));
+            }
+            if let Some(search) = w.services.web_search.as_ref().filter(|_| has("web_search")) {
+                agent = agent.with_web_search_runtime(search.clone());
+            }
+            if let Some(shared) = w
+                .services
+                .mcp
+                .as_ref()
+                .filter(|_| super::child_tools::CONNECTOR_TOOLS.into_iter().any(has))
+            {
+                agent = agent
+                    .with_connector_tools(crate::core::connector::mcp::manager::McpToolView::new(
+                        shared.clone(),
+                        None,
+                    ))
+                    .with_plugin_engine_config(w.services.plugin_engine.clone());
+            }
             agent = agent
                 .with_bash_task_registry(w.shell.clone())
                 .with_shared_steering_queue(w.inbox);

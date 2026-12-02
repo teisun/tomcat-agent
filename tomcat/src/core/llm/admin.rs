@@ -254,6 +254,7 @@ impl ModelEntryInput {
             capabilities: self.capabilities,
             context_window: self.context_window,
             context_window_options,
+            max_input_tokens: None,
             max_output_tokens: self.max_output_tokens,
             description,
             thinking_format,

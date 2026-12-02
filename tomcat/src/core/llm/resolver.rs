@@ -85,6 +85,8 @@ impl LimitSource {
     }
 }
 
+const DECLARED_INPUT_HEADROOM_MAX: usize = 32_000;
+
 /// The single runtime interpretation of a model's context and output limits.
 ///
 /// Model capability stays in `ModelEntry`; this structure combines it with
@@ -129,12 +131,19 @@ impl EffectiveModelLimits {
         };
         validate_model_limit_values(&entry.id, context_window, model_max_output_tokens)?;
 
-        let local_unknown_reserve = (context_window / 4).min(128_000);
-        let model_or_local_reserve = model_max_output_tokens.unwrap_or(local_unknown_reserve);
-        let output_reserve_tokens = config
-            .output_reserve_tokens
-            .unwrap_or(0)
-            .max(model_or_local_reserve);
+        let output_reserve_tokens = if let Some(input) = entry.max_input_tokens {
+            // A prompt ceiling is already net of any separate output allowance.
+            let ceiling = context_window.min(input as usize);
+            let headroom = (ceiling / 10).min(DECLARED_INPUT_HEADROOM_MAX);
+            context_window - (ceiling - headroom)
+        } else {
+            let local_unknown_reserve = (context_window / 4).min(128_000);
+            let model_or_local_reserve = model_max_output_tokens.unwrap_or(local_unknown_reserve);
+            config
+                .output_reserve_tokens
+                .unwrap_or(0)
+                .max(model_or_local_reserve)
+        };
         if output_reserve_tokens >= context_window {
             return Err(AppError::Config(tr(
                 "model.reserveInvalid",

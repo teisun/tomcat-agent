@@ -1088,12 +1088,8 @@ async fn run_chat_turn_with_message_and_tool_definitions(
     if let Some(connectors) = ctx.connector_tools() {
         agent_loop = agent_loop.with_connector_tools(connectors);
     }
-    agent_loop = agent_loop.with_plugin_engine_config(crate::ext::PluginEngineConfig {
-        quickjs_heap_mb: ctx.config.plugin.js_heap_mb,
-        call_timeout_ms: ctx.config.plugin.call_timeout_ms,
-        interrupt_budget: ctx.config.plugin.interrupt_budget,
-        idle_ttl_ms: ctx.config.plugin.idle_ttl_ms,
-    });
+    agent_loop = agent_loop
+        .with_plugin_engine_config(crate::ext::PluginEngineConfig::from_config(&ctx.config));
     if let Some(backend) = ctx.global_services.config_backend.clone() {
         agent_loop = agent_loop.with_config_backend(backend);
     }

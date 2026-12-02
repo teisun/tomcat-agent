@@ -23,6 +23,8 @@
 {"provider":"magpie","api":"openai","base_url":"http://127.0.0.1:3425/v1","api_key":"[redacted]","models":[{"id":"magpie/fixture-a/vendor/alpha","model_name":"fixture-a/vendor/alpha"}]}
 ```
 
+对每个尺寸有效的 Magpie 模型，插件把尺寸同时写入 `context_window` 和 `max_input_tokens`，已知输出上限单独保留。支持新字段的 Tomcat 按输入上限留 10% 余量（最多 32,000 tokens），不再扣全局输出预留。例如 300K 的本地输入预算为 270K，不代表上游保证接受这个长度。旧 Tomcat 忽略新键；旧插件、未提供尺寸的模型沿用旧算法。两端都更新并重新同步模型清单后，新预算才会生效。
+
 ## 不装插件的手配示例
 
 请将端口与 `--model-name` 换成本机网关 `/v1/models` 给出的实际值。手配本地 ID 不占用 `magpie/` 前缀：
@@ -35,3 +37,5 @@ tomcat model key set magpie magpie-tomcat
 交互会话用 `/model use magpie-manual-demo`。`magpie-tomcat` 是网关回环归属标记，不是个人密钥。原版 CLI 实测：Usage 的 agent 为 `tomcat`，请求模型为 `fixture-a/vendor/alpha`；上游实际收到 `vendor/alpha`，路径 `/v1/chat/completions`，第二个流式请求含工具返回值。此基线并非 VS Code 或插件端到端验收。
 
 本目录执行 `node --test`、`npm pack --dry-run`。源码仓库中的 `tomcat-magpie-plugin/ACCEPTANCE.md` 提供复验步骤，`tomcat-magpie-plugin/community/` 提供社区收录材料。发布、向社区申请、市场实际可装、Magpie 主程序内置分别处理。
+
+**维护者发布**（在本插件目录）：先确认 `package.json` 版本尚未发布。运行 `npm run release:npm -- --dry-run` 可测试并预览包而不上传；登录 npm 官方仓库后运行 `npm run release:npm`，测试通过才会公开发布为 `latest`。脚本不自动改版本、不打 Git 标签。

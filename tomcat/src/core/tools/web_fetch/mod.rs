@@ -54,6 +54,22 @@ impl WebFetchRuntime {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_test_client(mut self, client: reqwest::Client) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Share the HTTP pool, never cached paths or output files from another session.
+    pub(crate) fn for_child(&self, persist_dir: PathBuf) -> Self {
+        Self {
+            client: self.client.clone(),
+            config: self.config.clone(),
+            cache: WebFetchCache::new(&self.config),
+            persist_dir,
+        }
+    }
+
     /// 执行一次 `web_fetch`。
     pub async fn fetch(&self, args: WebFetchArgs) -> Result<WebFetchOutput, AppError> {
         let request = WebFetchRequest::from_tool_args(args)?;

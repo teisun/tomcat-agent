@@ -65,6 +65,46 @@ fn inherited_speeds_survive_when_user_changes_builtin_protocol() {
 }
 
 #[test]
+fn input_ceiling_is_managed_only_and_invalid_values_are_isolated() {
+    use serde_json::json;
+    use std::fs;
+    let work = tempfile::tempdir().unwrap();
+    let path = work.path().join("models.toml");
+    fs::write(&path, "[[models]]\nid='user'\napi='openai'\nprovider='p'\ncontext_window=300000\nmax_input_tokens=1\n").unwrap();
+    let dir = work.path().join("models.d");
+    fs::create_dir(&dir).unwrap();
+    let invalid = [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!("secret-value"),
+        json!(null),
+        json!(1u64 << 32),
+        json!(101),
+    ];
+    let mut rows: Vec<_> = invalid
+        .iter()
+        .enumerate()
+        .map(|(i, v)| json!({"id":format!("bad{i}"), "context_window":100, "max_input_tokens":v}))
+        .collect();
+    rows.push(json!({"id":"missing-window", "max_input_tokens":1}));
+    rows.push(json!({"id":"valid", "context_window":100, "max_input_tokens":90}));
+    fs::write(dir.join("p.json"), json!({"provider":"p", "api":"openai", "base_url":"http://localhost:1", "api_key":"secret-key", "models":rows}).to_string()).unwrap();
+    let catalog = ModelCatalog::load_from_path(&AppConfig::default(), path).unwrap();
+    assert_eq!(catalog.lookup("user").unwrap().max_input_tokens, None);
+    assert_eq!(catalog.lookup("valid").unwrap().max_input_tokens, Some(90));
+    for i in 0..invalid.len() {
+        assert!(catalog.lookup(&format!("bad{i}")).is_none());
+    }
+    assert!(catalog.lookup("missing-window").is_none());
+    let diagnostics = catalog.diagnostics();
+    assert_eq!(diagnostics.len(), invalid.len() + 1);
+    assert!(diagnostics
+        .iter()
+        .all(|d| d.contains("max_input_tokens") && !d.contains("secret")));
+}
+
+#[test]
 fn managed_fragments_sort_and_isolate_failures() {
     use std::fs;
     let dir = tempfile::tempdir().unwrap();

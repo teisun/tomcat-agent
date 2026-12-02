@@ -23,6 +23,17 @@ pub struct PluginEngineConfig {
     pub idle_ttl_ms: u64,
 }
 
+impl PluginEngineConfig {
+    pub(crate) fn from_config(config: &crate::infra::AppConfig) -> Self {
+        Self {
+            quickjs_heap_mb: config.plugin.js_heap_mb,
+            call_timeout_ms: config.plugin.call_timeout_ms,
+            interrupt_budget: config.plugin.interrupt_budget,
+            idle_ttl_ms: config.plugin.idle_ttl_ms,
+        }
+    }
+}
+
 impl Default for PluginEngineConfig {
     fn default() -> Self {
         Self {

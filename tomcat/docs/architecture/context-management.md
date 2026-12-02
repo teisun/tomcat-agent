@@ -46,7 +46,13 @@ token 超过 5%，才按 provider profile 评估回退，不作全局位置切�
 ## 2026-08 模型额度与运行时尾巴整改
 
 `context_window` 和 `max_output_tokens` 是模型能力，不再由全局上下文配置冒充。模型目录解析出
-`EffectiveModelLimits` 后，`ContextState` 使用 `input_budget = context_window - max(model_max_output_tokens, output_reserve_tokens)` 作为压缩水位线的分母。
+`EffectiveModelLimits` 后，`ContextState` 使用 `input_budget` 作为压缩水位线的分母：
+
+- `models.d` 受管行声明 `max_input_tokens` 时，取 `ceiling = min(max_input_tokens, 当前窗口)`，`input_budget = ceiling − min(ceiling / 10, 32_000)`（整数除法）。这是已声明的提示容量，不再叠加全局输出预留。300K 行预算为 270K，1M 行为 968K；它们是本地阈值，不是上游承诺。
+- 无此声明时沿用原公式：从当前窗口扣去全局输出预留与模型最大输出（未知时取协议兜底）中的较大值。内置模型、`models.toml` 和旧清单不变。
+
+余量用于覆盖一轮新增内容的估算误差。事故会话重建的 57 对未跨压缩请求中，少估量中位数约 2.3K、最大约 10.8K；这不是未来误差的上限。大窗口的余量封顶 32K，避免按比例闲置过多输入空间。
+
 `[context].context_window_fallback` 与 `output_reserve_tokens` 只服务未知模型和额外安全余量；旧键仍可读取，但新配置不得再把它们当成模型事实上报。
 
 Anthropic 必须发送 `max_tokens`，因此它取模型目录的输出能力（显式请求只能缩小）；OpenAI 未显式限长时不发送
@@ -572,7 +578,7 @@ provider usage 的误差；收集到按语言、provider、请求阶段分组的
 **设计原则**：
 
 - **回复后不等待模型生成**：只启动后台预热或应用已完成的摘要，成功切换后才执行 L0。
-- 因为 `input_budget = context_window - max_output_tokens`，LLM 回复完成时实际还有 `max_output_tokens` 的空间余量，ratio 超过 1.0 不代表立即 Context Overflow
+- ratio 超过 1.0 表示估算超过本地输入预算，不等于上游已经溢出。显式声明输入上限的受管行留的是 `min(上限 / 10, 32_000)` 的估算余量，而不是 `max_output_tokens`。
 - **只有即将做前台摘要 B 时才可能等 A**。输入放得下就直接发（含 98%–100%）；不存在单独的高水位等待阈值。
 
 **触发总表**（含 Layer 0 细节）：

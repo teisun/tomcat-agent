@@ -38,13 +38,29 @@ const ZH_NAMES: &[&str] = &[
     "秃头的程序猿",
 ];
 type Inbox = Arc<Mutex<SteeringInbox>>;
+/// Bound the plugin VM shutdown so a stuck backend cannot hold back the Worker's report.
+/// Same budget as closing a shared-service session.
+const PLUGIN_CLEANUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Session services a Worker may use. Never capture the parent's private MCP view or tool registry.
+#[derive(Clone, Default)]
+pub(crate) struct WorkerServices {
+    pub web_fetch: Option<Arc<crate::core::tools::web_fetch::WebFetchRuntime>>,
+    pub web_search: Option<Arc<crate::core::tools::web_search::WebSearchRuntime>>,
+    pub mcp: Option<Arc<crate::core::connector::mcp::manager::McpManager>>,
+    pub plugin_engine: crate::ext::PluginEngineConfig,
+    pub plugin_manager: Option<Arc<crate::ext::PluginManager>>,
+}
+
 #[derive(Default)]
 pub(crate) struct Workers {
-    deps: OnceLock<ProdReviewerDeps>,
+    deps: OnceLock<(ProdReviewerDeps, WorkerServices)>,
     tools: RwLock<Vec<Value>>,
     active: Arc<Mutex<HashMap<String, (String, Inbox)>>>,
 }
-pub(super) struct WorkerSession {
+pub(super) struct WorkerSession<'a> {
+    pub services: &'a WorkerServices,
+    pub results_dir: PathBuf,
     pub system: String,
     pub todos: Arc<TodosRuntime>,
     pub tools: Vec<Value>,
@@ -145,11 +161,11 @@ impl PlanRuntime {
     }
 }
 impl Workers {
-    pub(crate) fn bind(&self, deps: ProdReviewerDeps) {
-        let _ = self.deps.set(deps);
+    pub(crate) fn bind(&self, deps: ProdReviewerDeps, services: WorkerServices) {
+        let _ = self.deps.set((deps, services));
     }
     pub(crate) fn set_parent_tools(&self, tools: &[Value]) {
-        *self.tools.write() = super::child_tools::worker_tools(tools);
+        tools.clone_into(&mut *self.tools.write());
     }
     // Erase this future at the dispatch boundary: ChildSession runs the same AgentLoop
     // whose tool dispatcher calls here (the Worker role guard prevents actual recursion).
@@ -208,7 +224,7 @@ impl Workers {
                     return Ok(json!({"id":id,"appended":true}));
                 }
             }
-            let deps = self
+            let (deps, services) = self
                 .deps
                 .get()
                 .ok_or("Worker dispatcher not installed")?
@@ -260,7 +276,7 @@ impl Workers {
             let root = crate::infra::platform::normalize_path("~/.tomcat/worktrees")
                 .map_err(|e| e.to_string())?;
             let (model, level) = deps.resolve_model_settings(rt, Some(ModelRole::Worker));
-            let tools = self.tools.read().clone();
+            let tools = super::child_tools::worker_tools(&self.tools.read(), &services);
             let runtime = resolve_subagent_runtime(
                 deps.llm_resolver.as_ref(),
                 &deps.context_config,
@@ -360,11 +376,12 @@ impl Workers {
                         parent: deps.confirmation.clone(),
                         source: format!("{name} · {description}"),
                     });
+                    let results_dir = PathBuf::from(&deps.agent_trail_dir)
+                        .join("tool-results/subagent-worker")
+                        .join(&id);
                     let shell = build_bash_task_registry(
                         &deps.bash_config,
-                        PathBuf::from(&deps.agent_trail_dir)
-                            .join("tool-results/subagent-worker")
-                            .join(&id),
+                        results_dir.clone(),
                         gate.clone(),
                         confirm.clone(),
                         deps.audit.clone(),
@@ -467,6 +484,8 @@ impl Workers {
                         level,
                         brief,
                         WorkerSession {
+                            services: &services,
+                            results_dir,
                             system,
                             todos,
                             tools,
@@ -502,6 +521,17 @@ impl Workers {
                     .catch_unwind()
                     .await
                     .unwrap_or_else(|_| Err("Worker panicked during setup or execution".into()));
+                if let Some(manager) = &services.plugin_manager {
+                    match tokio::time::timeout(PLUGIN_CLEANUP_TIMEOUT, manager.end_session(&id))
+                        .await
+                    {
+                        Ok(Ok(())) => (),
+                        Ok(Err(e)) => {
+                            tracing::warn!(child = %id, error = %e, "Worker plugin cleanup failed")
+                        }
+                        Err(_) => tracing::warn!(child = %id, "Worker plugin cleanup timed out"),
+                    }
+                }
                 if let Some(w) = workspace {
                     details
                         .as_object_mut()

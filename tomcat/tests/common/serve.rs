@@ -757,7 +757,10 @@ fn session_title_response_json(request: &str, title: &str) -> String {
 pub fn sse_delta(content: &str) -> ScriptedPart {
     ScriptedPart {
         delay_ms: 0,
-        body: format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{content}\"}}}}]}}\n\n"),
+        body: format!(
+            "data: {}\n\n",
+            serde_json::json!({"choices":[{"delta":{"content":content}}]})
+        ),
     }
 }
 

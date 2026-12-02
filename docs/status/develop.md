@@ -1,14 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-01 07:33 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-03 00:02 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.14 / EXT 0.2.33
+### Worker 外部工具与受管模型输入预算
 
-- **DONE**：计划内 Worker 在上下文压缩或续接后仍能找到原计划；独立任务以派工说明为准。两类 Worker 都用私有待办记录分工和完成证据。VS Code 的 Worker 只读 Dock 展示自己的后台命令和待办；Worker、Explorer 和 Plan Reviewer 页头显示本次运行绑定的模型及适用的推理档位。
-- **INTERFACE**：`dispatch_agent.tasks[].standalone` 可将无关工作排除在当前执行计划之外。`update_subagent_settings.thinkingLevel` 只用于 Worker：省略保留设置，`null` 恢复跟随主会话；运行中的 Worker 不切档。EXT `0.2.33` 的平台包固定内置 CLI `0.2.14`；仅同步版本镜像，未变更依赖。
-- **DONE**：两种开工指引移入模板；子会话与设置页复用各自的推理档位定义。隔离环境中，本轮构建的 CLI 派出两个真实 Worker：各自读取原计划、记录逐项证据并提交，父会话合入两份成果后能分别回看完成清单。
-- **INTERFACE**：Worker 的实时与回看 `session.todos` 使用相同条目格式，含 `kind`、`evidence`，不含工作本 `draft`。Explorer 不补发 Worker 清单。
-- **BLOCKED**：无已知提交阻塞。整改阶段定向 Rust 54 项、扩展 Vitest 180 项通过；提交和升版未重跑本地测试、未测覆盖率。[0.2.33 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0233) 以实际公开的 `ext-v0.2.31` 为基线，`0.2.32` 未单独发布。
+- **DONE**：Worker 可使用父会话已启用的网页工具和已配置的共享 MCP，抓取缓存与落盘按 Worker 分隔；不继承控制器私有 MCP 或未提交的项目技能。
+- **INTERFACE**：受管模型清单可声明 `max_input_tokens`。本地压缩阈值为输入上限预留 10%（最多 32,000 tokens）；没有声明时沿用旧算法。Magpie 插件源码在同步有效模型尺寸时提供此字段，需更新插件并重新同步才能生效。
+- **BLOCKED**：无已知提交阻塞。此前 `core::plan_runtime` 177 项和 Worker E2E 3 项通过；此次提交不重跑测试，不测覆盖率，不发布 Magpie npm 包。
 
 ### 已发布：CLI 0.2.10 / EXT 0.2.29
 

@@ -97,6 +97,18 @@ impl ModelCatalog {
                 {
                     return Err("connection fields belong to the fragment".to_owned());
                 }
+                // Only managed fragments declare prompt capacity. In models.toml this
+                // remains an unknown field, preserved by the admin editor.
+                let input_limit = row
+                    .get("max_input_tokens")
+                    .map(|value| {
+                        value
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .filter(|&n| n > 0)
+                            .ok_or("invalid max_input_tokens")
+                    })
+                    .transpose()?;
                 let mut model: UserModelEntry =
                     serde_json::from_value(row).map_err(|_| "invalid model fields")?;
                 let id = model.id.trim();
@@ -109,7 +121,17 @@ impl ModelCatalog {
                 model.api = Some(fragment.api.clone());
                 model.provider = Some(fragment.provider.clone());
                 model.base_url = Some(fragment.base_url.clone());
-                merge_user_model(model, None, context, false).map_err(|e| e.to_string())
+                let mut entry =
+                    merge_user_model(model, None, context, false).map_err(|e| e.to_string())?;
+                if let Some(limit) = input_limit {
+                    if entry.context_window.is_none_or(|window| limit > window) {
+                        return Err(
+                            "max_input_tokens requires a context_window at least as large".into(),
+                        );
+                    }
+                    entry.max_input_tokens = Some(limit);
+                }
+                Ok(entry)
             })();
             match merged {
                 Ok(model) => {

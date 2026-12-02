@@ -66,6 +66,9 @@ pub struct ModelEntry {
     pub context_window: Option<u32>,
     #[serde(default)]
     pub context_window_options: Vec<u32>,
+    /// Explicit prompt capacity from a managed catalog, before local headroom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_tokens: Option<u32>,
     #[serde(default)]
     pub max_output_tokens: Option<u32>,
     #[serde(default)]
@@ -545,6 +548,7 @@ fn merge_user_model(
         capabilities: Capabilities::default(),
         context_window: None,
         context_window_options: Vec::new(),
+        max_input_tokens: None,
         max_output_tokens: None,
         description: None,
         thinking_format: None,

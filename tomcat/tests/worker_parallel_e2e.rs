@@ -390,3 +390,6 @@ fn explicitly_requested_workers_with_unbound_names_merge_before_acceptance() {
 fn chat_workers_return_independently_then_verify_once() {
     drive(false)
 }
+
+#[path = "support/worker_external_tools.rs"]
+mod external_tools;

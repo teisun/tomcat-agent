@@ -137,6 +137,7 @@ enum RecordingStreamPlan {
     Gated(tokio::sync::oneshot::Receiver<String>),
     Panic,
     KeepaliveOnlyIdle { interval_ms: u64, timeout_sec: u64 },
+    Deferred(Box<dyn FnOnce(&ChatRequest) -> RecordingStreamPlan + Send>),
 }
 
 struct RecordingProvider {
@@ -219,7 +220,17 @@ impl LlmProvider for RecordingProvider {
         if guard.is_empty() {
             return Err(AppError::Llm("no streams left".into()));
         }
-        let stream = match guard.remove(0) {
+        let plan = match guard.remove(0) {
+            // Build this turn from the request that reached it (arguments known only at run time).
+            RecordingStreamPlan::Deferred(next) => {
+                next(self.requests.lock().last().expect("request recorded above"))
+            }
+            plan => plan,
+        };
+        let stream = match plan {
+            RecordingStreamPlan::Deferred(_) => {
+                panic!("a deferred turn must resolve to a concrete one")
+            }
             RecordingStreamPlan::Panic => panic!("fixture provider panic"),
             RecordingStreamPlan::Gated(gate) => Box::new(Box::pin(
                 futures_util::stream::once(async {

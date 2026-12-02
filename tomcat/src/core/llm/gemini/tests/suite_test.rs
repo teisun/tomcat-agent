@@ -25,6 +25,7 @@ fn gemini_entry(base_url: Option<&str>) -> ModelEntry {
         },
         context_window: Some(1_048_576),
         context_window_options: vec![],
+        max_input_tokens: None,
         max_output_tokens: None,
         description: None,
     }

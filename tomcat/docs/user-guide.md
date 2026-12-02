@@ -993,6 +993,10 @@ Each Worker starts from the committed HEAD of **one repository**, not from your 
 
 Plan-bound Workers retain the original plan path through compaction and resume; standalone Workers use the brief. Each records its own checklist and item evidence, and the report includes its working document path. Open a child conversation to see its bound model and selectable effort. A Worker view also shows its own active shell jobs and checklist; the checklist remains available after completion.
 
+**Which external tools can a Worker use?** On dispatch or restart, a Worker takes `web_search`, `web_fetch` and the shared MCP gateways (`tool_search`, `tool_describe`, `tool_call`, `tool_run_code`) from the parent’s latest tool list. The gateways require a configured shared server. Searches can reuse cached hits; downloaded files go to each Worker’s own directory. Sending a running Worker more instructions does not refresh its tool list. Connector permissions are still checked at call time. Stopping a Worker does not disconnect its siblings or undo actions an external service has already taken.
+
+The main Agent handles installation and configuration. Workers do not inherit controller-private MCP servers or directly registered plugin tools. To share a project skill, **commit it locally before dispatching a new Worker**; no push is needed. Uncommitted skills in the parent checkout stay there. Readable agent-level and managed skills remain available.
+
 The parent runs integration tests after merging. File-tool writes are scoped to the worktree; Bash uses the usual command checks and approvals, **not an OS sandbox**.
 
 **User confirmation prompt** (when `require_approval_for_all_write = true`):

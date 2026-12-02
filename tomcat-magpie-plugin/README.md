@@ -27,6 +27,8 @@ Only Magpie writes `~/.tomcat/models.d/magpie.json` and the startup key. For exa
 
 An empty `{}` after disconnect contributes no entries and produces no warning. For any external producer Tomcat reads sorted `<work_dir>/models.d/*.json` after built-ins and `models.toml`; duplicates lose, malformed fragments/rows produce diagnostics, and keys stay out of model views. Do not put connection fields in individual rows. `model_name` is the **gateway ID**, not the provider's final wire name. A model's upstream must support streaming/tools for those features to work.
 
+For every positive, valid Magpie context size the plugin writes both `context_window` and `max_input_tokens`; a known output limit remains separate. Tomcat versions that recognize the new field leave 10% of the input ceiling (up to 32,000 tokens) as headroom instead of subtracting the global output reserve. A 300K entry thus has a 270K local input budget, not a guarantee the upstream accepts every request of that size. Older Tomcat versions ignore the field; older plugins and rows without a size keep the previous behavior. Both components must be updated and the catalog resynced for the new budget to apply.
+
 ## Manual alternative (stock Tomcat)
 
 Read the full ID from **your** gateway's `/v1/models` and substitute it and the loopback port below. Keep the local ID outside `magpie/`:

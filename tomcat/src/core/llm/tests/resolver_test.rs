@@ -74,6 +74,7 @@ fn limit_test_entry(
         capabilities: Capabilities::default(),
         context_window,
         context_window_options: Vec::new(),
+        max_input_tokens: None,
         max_output_tokens,
         description: None,
         supported_speeds: Vec::new(),
@@ -196,6 +197,62 @@ fn compaction_falls_back_to_the_session_model_after_compaction_and_default() {
     unsafe {
         std::env::remove_var("DEEPSEEK_API_KEY");
         std::env::remove_var("OPENAI_API_KEY");
+    }
+}
+
+#[test]
+fn declared_input_budget_uses_the_smaller_ceiling_and_capped_headroom() {
+    let cfg = ContextConfig {
+        output_reserve_tokens: Some(128_000),
+        ..Default::default()
+    };
+    for (window, input, output, selected, expected) in [
+        (300_000, 300_000, None, None, 270_000),
+        (272_000, 272_000, Some(128_000), None, 244_800),
+        (300_000, 300_000, None, Some(272_000), 244_800),
+        (400_000, 272_000, None, None, 244_800),
+        (320_000, 320_000, None, None, 288_000),
+        (1_000_000, 1_000_000, None, None, 968_000),
+        (1, 1, None, None, 1),
+    ] {
+        let mut entry = limit_test_entry("openai", Some(window), output);
+        entry.max_input_tokens = Some(input);
+        if let Some(tier) = selected {
+            entry.context_window_options = vec![tier, window];
+        }
+        let limits =
+            EffectiveModelLimits::resolve_with_context_window(&entry, &cfg, selected).unwrap();
+        assert_eq!(limits.input_budget_tokens, expected);
+        assert_eq!(
+            limits.output_reserve_tokens,
+            selected.unwrap_or(window) as usize - expected
+        );
+        assert_eq!(limits.model_max_output_tokens, output.map(|n| n as usize));
+    }
+}
+
+#[test]
+fn managed_input_budget_changes_compaction_but_not_wire_output() {
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path().join("models.d");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("magpie.json"), serde_json::json!({
+        "provider":"magpie", "api":"openai", "api_key":"fixture", "base_url":"http://localhost:1",
+        "models":[{"id":"new", "context_window":300000, "max_input_tokens":300000},
+                  {"id":"old", "context_window":300000}]
+    }).to_string()).unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.context.output_reserve_tokens = Some(128_000);
+    let catalog = ModelCatalog::load_from_path(&cfg, work.path().join("models.toml")).unwrap();
+    let resolver = DefaultLlmResolver::new(cfg, Arc::new(catalog), model_prefs(work.path()));
+    for (id, budget) in [("new", 270_000), ("old", 172_000)] {
+        let limits = resolver
+            .resolve_metadata(LlmScene::Main, Some(id))
+            .unwrap()
+            .limits;
+        assert_eq!(limits.context_window, 300_000);
+        assert_eq!(limits.input_budget_tokens, budget);
+        assert_eq!(limits.wire_output_limit_for_request("openai", None).0, None);
     }
 }
 

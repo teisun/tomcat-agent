@@ -51,25 +51,36 @@ pub(crate) fn for_role(role: SubagentType, expose_skills: bool) -> Option<Vec<Va
     }
 }
 
-pub(crate) fn worker_tools(parent: &[Value]) -> Vec<Value> {
-    // External tools need a scope-aware backend, not the parent's plugin host.
+/// Gateways backed by the shared MCP view. Projection and backend injection must agree.
+pub(crate) const CONNECTOR_TOOLS: [&str; 4] =
+    ["tool_search", "tool_describe", "tool_call", "tool_run_code"];
+
+pub(crate) fn worker_tools(
+    parent: &[Value],
+    services: &super::worker::WorkerServices,
+) -> Vec<Value> {
+    let shared_mcp = services
+        .mcp
+        .as_ref()
+        .is_some_and(|m| m.has_configured_servers());
     ChildToolPolicy::InheritExcept(&[
         "create_plan",
         "update_plan",
         "start_plan",
         "config_get",
-        "web_search",
-        "web_fetch",
         "config_set",
         "package_install",
-        "tool_call",
-        "tool_run_code",
-        "tool_search",
-        "tool_describe",
     ])
     .resolve(parent)
     .into_iter()
-    .filter(|v| tool_name(v).is_some_and(|n| builtin_tool_by_name(n).is_some()))
+    .filter(|v| {
+        tool_name(v).is_some_and(|name| match name {
+            "web_search" => services.web_search.is_some(),
+            "web_fetch" => services.web_fetch.is_some(),
+            name if CONNECTOR_TOOLS.contains(&name) => shared_mcp,
+            _ => builtin_tool_by_name(name).is_some(),
+        })
+    })
     .collect()
 }
 

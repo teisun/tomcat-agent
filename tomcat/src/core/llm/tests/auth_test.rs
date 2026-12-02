@@ -16,6 +16,7 @@ fn entry(provider: &str, api_key_env: Option<&str>) -> ModelEntry {
         capabilities: Default::default(),
         context_window: None,
         context_window_options: Vec::new(),
+        max_input_tokens: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: Vec::new(),
