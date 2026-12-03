@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.35
 
 - Right-click a `.plan.md` editor tab and choose **Add File to Tomcat Chat** to add that file to the current draft without sending it. This works in both the plan preview and the Markdown editor.
+- In ordinary chats that use a checklist, the agent is now instructed to mark each task when it starts and when it finishes, even if other tasks are still running. Formal plan checklists are unchanged.
+- Platform-specific packages bundle CLI 0.2.16. If you use the pure extension, update your external CLI to 0.2.16 for the new checklist guidance. Let active tasks finish before restarting a shared service running the old CLI.
 
 ## 0.2.34
 

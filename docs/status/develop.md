@@ -1,11 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-04 01:17 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-04 06:05 +0800 | ACTIVE | develop | - |
 
-### 普通聊天待办与计划文件标签
+### 发布候选：CLI 0.2.16 / EXT 0.2.35
 
 - **DONE**：普通聊天按每项工作的实际开始和完成更新进度，不等其他并行任务。右键计划文件标签可以把该文件加入当前草稿，不自动发送。
 - **INTERFACE**：仅调整 `todos` 的用法说明并在 `editor/title/context` 复用 `tomcat.addFileToChat`；工具参数、正式计划和资源管理器菜单不变。
+- **发布范围**：从上一公开扩展 `ext-v0.2.34` 到本次仅含 `74dfae77` 的功能改动。平台包内置 CLI `0.2.16`，纯扩展使用外部 CLI；[本版更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0235) 与版本镜像同批提交，依赖未变。
 - **BLOCKED**：无。此前 38 项聚焦检查、真实模型时序和 macOS 宿主两种编辑模式的验收通过；提交时未重跑测试或测量覆盖率。
 
 ### 已发布：CLI 0.2.15 / EXT 0.2.34
