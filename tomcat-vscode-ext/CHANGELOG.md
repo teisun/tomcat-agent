@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Right-click a `.plan.md` editor tab and choose **Add File to Tomcat Chat** to add that file to the current draft without sending it. This works in both the plan preview and the Markdown editor.
+
 ## 0.2.34
 
 - Workers can search and fetch the web and call shared MCP servers when those tools are enabled in the main session. Each Worker keeps its own downloads; stopping one Worker leaves its siblings’ connections intact. Controller-private MCP servers and uncommitted project skills are not inherited. To share a project skill, commit it locally before dispatching the Worker; no push is needed.

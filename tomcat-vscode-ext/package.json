@@ -139,6 +139,13 @@
           "group": "navigation@20"
         }
       ],
+      "editor/title/context": [
+        {
+          "command": "tomcat.addFileToChat",
+          "when": "resourceFilename =~ /\\.plan\\.md$/",
+          "group": "2_chat@2"
+        }
+      ],
       "editor/title": [
         {
           "command": "tomcat.plan.build",

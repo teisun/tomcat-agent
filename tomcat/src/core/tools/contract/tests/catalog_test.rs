@@ -205,6 +205,19 @@ fn create_plan_schema_requests_complete_body_without_changing_argument_shape() {
 }
 
 #[test]
+fn todos_description_explains_when_to_update_session_items() {
+    let description = desc_of("todos");
+    for rule in [
+        "use `update_plan` for its todos",
+        "`in_progress` as you start it",
+        "Multiple items may be `in_progress`",
+        "`completed` without waiting for other items",
+    ] {
+        assert!(description.contains(rule), "missing todos guidance: {rule}");
+    }
+}
+
+#[test]
 fn todo_set_status_schema_accepts_evidence() {
     let update_plan = BUILTIN_TOOL_CATALOG
         .iter()

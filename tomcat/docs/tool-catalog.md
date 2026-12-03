@@ -675,7 +675,9 @@ Parameters:
 - Destructive: `false`
 - Search hint: `todos upsert set_status remove scratchpad new_todos replace`
 
-Manage this Agent session's private working document, not the active PlanFile (use `update_plan` for its todos). Saves before returning items, document identity, title and absolute `todos_path`. Use `read` on that path for the Markdown and evidence. Reviewer documents are isolated.
+Manage this Agent session's private working document, not the active PlanFile (use `update_plan` for its todos). Saves before returning items, document identity, title and absolute `todos_path`. Use `read` on that path for the Markdown and evidence.
+
+When tracking work with `todos`, mark each item `in_progress` as you start it. Multiple items may be `in_progress` at once. As soon as you know an item is done, mark it `completed` without waiting for other items or the final reply. Leave unstarted items `pending`, and do not mark an item complete while a result it needs is still pending.
 
 Parameters:
 
@@ -1329,6 +1331,10 @@ Parameters:
           "prompt": {
             "type": "string",
             "description": "State the goal, scope and expected result; the child cannot see this chat."
+          },
+          "standalone": {
+            "type": "boolean",
+            "description": "Worker only: set true for work unrelated to the executing plan."
           },
           "repo": {
             "type": [

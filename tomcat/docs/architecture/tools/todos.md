@@ -13,6 +13,8 @@ Explorer / Plan Reviewer ── 自己的 TodosRuntime ── todos/<child_sessi
 
 ## 1. 怎么用
 
+每项开工时标为 `in_progress`（可同时有多项），没开工的保持 `pending`；确认哪一项做完就立即把它标为 `completed`，不等其他项或最终回复，也不提前勾选还在等结果的项。
+
 ```json
 {
   "title": "修复登录",

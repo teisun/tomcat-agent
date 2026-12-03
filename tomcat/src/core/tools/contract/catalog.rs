@@ -528,7 +528,7 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "todos",
         label: "Todos",
-        description: "Manage this Agent session's private working document, not the active PlanFile (use `update_plan` for its todos). Saves before returning items, document identity, title and absolute `todos_path`. Use `read` on that path for the Markdown and evidence. Reviewer documents are isolated.\n",
+        description: "Manage this Agent session's private working document, not the active PlanFile (use `update_plan` for its todos). Saves before returning items, document identity, title and absolute `todos_path`. Use `read` on that path for the Markdown and evidence.\n\nWhen tracking work with `todos`, mark each item `in_progress` as you start it. Multiple items may be `in_progress` at once. As soon as you know an item is done, mark it `completed` without waiting for other items or the final reply. Leave unstarted items `pending`, and do not mark an item complete while a result it needs is still pending.\n",
         display_summary: Some("Maintain this Agent's saved Todos document; returns items and todos_path."),
         parameters: todos_parameters,
         scope: PermissionScope::Write,

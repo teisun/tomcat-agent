@@ -160,15 +160,16 @@ describe("extension manifest contract", () => {
     const commands = manifest.contributes?.commands ?? [];
     const editorMenus = manifest.contributes?.menus?.["editor/context"] ?? [];
     const explorerMenus = manifest.contributes?.menus?.["explorer/context"] ?? [];
+    const tabMenus = manifest.contributes?.menus?.["editor/title/context"] ?? [];
     const keybindings = manifest.contributes?.keybindings ?? [];
 
     expect(commands).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ command: "tomcat.openSettings" }),
         expect.objectContaining({ command: "tomcat.addSelectionToChat" }),
-        expect.objectContaining({ command: "tomcat.addFileToChat" }),
       ]),
     );
+    expect(commands.filter((entry) => entry.command === "tomcat.addFileToChat")).toHaveLength(1);
     expect(editorMenus).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ command: "tomcat.addSelectionToChat" }),
@@ -183,6 +184,9 @@ describe("extension manifest contract", () => {
       (entry: { command?: string; when?: string }) => entry.command === "tomcat.addFileToChat",
     );
     expect(explorerAddFileMenu?.when).toBeUndefined();
+    expect(tabMenus.filter((entry) => entry.command === "tomcat.addFileToChat")).toEqual([
+      expect.objectContaining({ when: "resourceFilename =~ /\\.plan\\.md$/", group: "2_chat@2" }),
+    ]);
     expect(keybindings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

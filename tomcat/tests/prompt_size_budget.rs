@@ -34,13 +34,10 @@ const SYSTEM_TEMPLATES: &[(&str, PromptKey)] = &[
     ("workspace_state", PromptKey::SystemWorkspaceState),
 ];
 
-// Current accepted contract baseline (chars). Keep one character above the latest measured
-// footprint so an unreviewed prompt-growth regression fails this test.
-const BASELINE_CHAT_TOOLDEFS: usize = 33_198;
-// v5 adds the declared acceptance-command contract and ratcheted green-build evidence to the
-// plan tools (32,004 -> 33,197; 36,549 -> 37,742). The chat and full catalogs share that schema
-// growth; keep one character above each measured footprint as a strict ceiling.
-const BASELINE_FULL_TOOLDEFS: usize = 37_743;
+// Includes the longer `todos` description for per-item start and completion timing.
+// Keep each ceiling one character above its measured footprint (32,996 / 37,541).
+const BASELINE_CHAT_TOOLDEFS: usize = 32_997;
+const BASELINE_FULL_TOOLDEFS: usize = 37_542;
 
 #[test]
 fn print_prompt_static_sizes() {
