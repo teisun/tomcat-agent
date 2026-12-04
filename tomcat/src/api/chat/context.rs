@@ -892,7 +892,10 @@ impl ChatContext {
             ));
 
         let agent_registry = overrides.shared_agent_registry.unwrap_or_else(|| {
-            crate::core::agent_registry::AgentRegistry::new().attach_event_bus(event_bus.clone())
+            crate::core::agent_registry::AgentRegistry::with_config(
+                (&config.subagents.worker).into(),
+            )
+            .attach_event_bus(event_bus.clone())
         });
         let root_agent_guard = agent_registry
             .register_root(current_session_entry.session_id.clone())

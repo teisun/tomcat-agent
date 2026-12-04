@@ -1,4 +1,5 @@
-import {useEffect} from 'react';
+import {useEffect, useState} from 'react';
+import {isWorkerLimit} from '../../../src/shared/settingsProtocol';
 import {childRoles, childRoleLabel} from '../../../src/shared/backgroundTasks';
 import type {SettingsStateSnapshot,SettingsIntent,VsCodeApiLike} from '../../../src/shared/settingsProtocol';
 import { THINKING_LEVELS } from '../../../src/shared/thinkingLevels';
@@ -8,6 +9,28 @@ import {ModelRolePicker} from './ModelRolePicker';
 import type {ProviderCard} from './providerCards';
 import {SettingsShell} from './SettingsShell';
 import {send} from './settingsShared';
+
+function WorkerLimitFields({limits, disabled, vscodeApi}: {
+  limits: NonNullable<SettingsStateSnapshot['workerLimits']>; disabled:boolean; vscodeApi:VsCodeApiLike<SettingsIntent>;
+}) {
+  const t = useT();
+  const fields = ['maxPerSession', 'maxTotal'] as const;
+  const [draft, setDraft] = useState({maxPerSession:String(limits.maxPerSession), maxTotal:String(limits.maxTotal)});
+  const valid = (field:typeof fields[number]) => /^\d+$/.test(draft[field]) && isWorkerLimit(Number(draft[field]));
+  const changed = fields.filter(field => Number(draft[field]) !== limits[field]);
+  return <div>
+    {fields.map(field => <section className="tc-settings-role" key={field}>
+      <label className="tc-settings-role__label" htmlFor={`worker-${field}`}>{t(`worker.${field}`)}</label>
+      <div className="tc-settings-role__control"><input id={`worker-${field}`} className="tc-input" inputMode="numeric" value={draft[field]}
+        aria-invalid={!valid(field)} aria-describedby={valid(field) ? 'worker-limit-hint' : `worker-${field}-error`} disabled={disabled}
+        onChange={e => setDraft({...draft, [field]:e.currentTarget.value})}/>
+        {!valid(field) && <small className="tc-field__hint" id={`worker-${field}-error`}>{t('worker.limitInvalid')}</small>}
+      </div></section>)}
+    <p className="tc-field__hint" id="worker-limit-hint">{t('worker.limitsHint')}</p>
+    <button type="button" className="tc-button" disabled={disabled || !fields.every(valid) || !changed.length}
+      onClick={() => send(vscodeApi, {type:'updateSubagentSettings', data:{role:'worker', ...Object.fromEntries(changed.map(f => [f, Number(draft[f])]))}})}>{t('worker.saveLimits')}</button>
+  </div>;
+}
 
 export function SubagentSettingsView({state,cards,vscodeApi}:{state:SettingsStateSnapshot;cards:ProviderCard[];vscodeApi:VsCodeApiLike<SettingsIntent>}) {
   const t=useT();
@@ -32,6 +55,9 @@ export function SubagentSettingsView({state,cards,vscodeApi}:{state:SettingsStat
             {levels.map(level=><option key={level} value={level}>{thinkingLevelLabel(level,t)}</option>)}
           </select><small className="tc-field__hint" id="settings-worker-effort-hint">{t('worker.effortHint')}</small></div>
         </section>}
+        {role === 'worker' && state.workerLimits && state.capabilities.updateSubagentSettings && <WorkerLimitFields
+          key={`${state.workerLimits.maxPerSession}/${state.workerLimits.maxTotal}`} limits={state.workerLimits}
+          disabled={!state.ready || !!state.workerLimitsSaving} vscodeApi={vscodeApi}/>}
         {locked && <p className="tc-muted">{t('subagent.envLocked')}</p>}
       </section>;
     })}</div>

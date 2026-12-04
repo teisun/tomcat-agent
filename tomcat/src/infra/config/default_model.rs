@@ -57,7 +57,14 @@ pub(crate) fn write_subagent_settings(
     role: super::ModelRole,
     model: Option<Option<&str>>,
     thinking_level: Option<Option<crate::core::llm::ThinkingLevel>>,
+    max_per_session: Option<std::num::NonZeroU32>,
+    max_total: Option<std::num::NonZeroU32>,
 ) -> Result<(), AppError> {
+    if (max_per_session.is_some() || max_total.is_some()) && role != super::ModelRole::Worker {
+        return Err(AppError::Config(
+            "Concurrency limits are Worker-only settings".into(),
+        ));
+    }
     if thinking_level.is_some() && role != super::ModelRole::Worker {
         return Err(AppError::Config(
             "thinkingLevel is a Worker-only setting".into(),
@@ -83,6 +90,14 @@ pub(crate) fn write_subagent_settings(
             .ok_or_else(|| {
                 AppError::Config(format!("expected [subagents.{}] table", role.key()))
             })?;
+        for (key, value) in [
+            ("max_per_session", max_per_session),
+            ("max_total", max_total),
+        ] {
+            if let Some(value) = value {
+                section.insert(key.into(), i64::from(value.get()).into());
+            }
+        }
         for (key, change) in [
             ("model", model),
             (

@@ -1,6 +1,39 @@
 use crate::infra::config::{write_llm_model_key, AppConfig};
 
 #[test]
+fn worker_limits_default_independently_and_write_only_the_requested_field() {
+    use crate::infra::config::{write_subagent_settings, ModelRole};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let old = "[subagents.worker]\nmodel='mine'\nthinking_level='high'\n";
+    for text in ["", old] {
+        let worker = toml::from_str::<AppConfig>(text).unwrap().subagents.worker;
+        assert_eq!(
+            (worker.max_per_session.get(), worker.max_total.get()),
+            (16, 80)
+        );
+    }
+    for raw in ["0", "-1", "4294967296"] {
+        assert!(toml::from_str::<AppConfig>(&format!("{old}max_total={raw}")).is_err());
+    }
+    std::fs::write(&path, old).unwrap();
+    let limit = std::num::NonZeroU32::new(u32::MAX);
+    assert!(write_subagent_settings(&path, ModelRole::Explorer, None, None, None, limit).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+    write_subagent_settings(&path, ModelRole::Worker, None, None, None, limit).unwrap();
+    let worker = toml::from_str::<AppConfig>(&std::fs::read_to_string(path).unwrap())
+        .unwrap()
+        .subagents
+        .worker;
+    assert_eq!(
+        (worker.max_per_session.get(), worker.max_total.get()),
+        (16, u32::MAX)
+    );
+    assert_eq!(worker.model.as_deref(), Some("mine"));
+    assert_eq!(worker.thinking_level.unwrap().as_str(), "high");
+}
+
+#[test]
 fn default_model_write_creates_only_the_requested_key_and_preserves_other_tables() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("nested/config.toml");

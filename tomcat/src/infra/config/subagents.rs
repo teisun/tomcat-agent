@@ -3,6 +3,7 @@
 use super::AppConfig;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -35,7 +36,7 @@ impl ModelRole {
                     .explorer
                     .as_ref()
                     .and_then(|r| r.model.clone()),
-                Self::Worker => cfg.subagents.worker.as_ref().and_then(|r| r.model.clone()),
+                Self::Worker => cfg.subagents.worker.model.clone(),
                 Self::PlanReviewer => match &cfg.subagents.plan_reviewer {
                     Some(r) => r.model.clone(),
                     None => cfg.reviewer.model_override.clone(),
@@ -47,9 +48,30 @@ impl ModelRole {
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct SubagentConfig {
     pub explorer: Option<RoleConfig>,
-    pub worker: Option<RoleConfig>,
+    #[serde(default)]
+    pub worker: WorkerConfig,
     pub plan_reviewer: Option<RoleConfig>,
 }
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct WorkerConfig {
+    pub model: Option<String>,
+    pub thinking_level: Option<crate::core::llm::ThinkingLevel>,
+    pub max_per_session: NonZeroU32,
+    pub max_total: NonZeroU32,
+}
+
+impl Default for WorkerConfig {
+    fn default() -> Self {
+        Self {
+            model: None,
+            thinking_level: None,
+            max_per_session: NonZeroU32::new(16).unwrap(),
+            max_total: NonZeroU32::new(80).unwrap(),
+        }
+    }
+}
+
 #[derive(Default, Debug, Clone, Deserialize, Serialize)]
 pub struct RoleConfig {
     pub model: Option<String>,

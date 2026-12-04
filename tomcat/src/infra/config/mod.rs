@@ -12,7 +12,7 @@ pub mod lock;
 mod subagents;
 mod types;
 pub(crate) use default_model::write_subagent_settings;
-pub use subagents::{ModelRole, SubagentConfig};
+pub use subagents::{ModelRole, SubagentConfig, WorkerConfig};
 pub mod ui;
 
 #[cfg(test)]

@@ -1219,7 +1219,14 @@ fn dispatch_parameters_for_mode(allow_worker: bool) -> Value {
         &["tasks"],
     );
     if allow_worker {
-        let p = &mut schema["properties"]["tasks"]["items"]["properties"];
+        let tasks = &mut schema["properties"]["tasks"];
+        tasks.as_object_mut().unwrap().remove("maxItems");
+        tasks["description"] = format!(
+            "One role per batch; at most {} Explorers.",
+            crate::core::agent_registry::MAX_CHILDREN_PER_AGENT
+        )
+        .into();
+        let p = &mut tasks["items"]["properties"];
         p["type"] = serde_json::json!({"type":"string","enum":["explorer","worker"],"description":"Investigate or implement."});
         p["standalone"] = serde_json::json!({"type":"boolean","description":"Worker only: set true for work unrelated to the executing plan."});
         p["repo"] = serde_json::json!({"type":["string","null"],"description":"Worker repo; default parent cwd."});

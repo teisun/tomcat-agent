@@ -22,6 +22,13 @@ show_search_tools_ui = false
 # 是否显示 git 预检的 [git] 提示；默认后台执行但不打扰终端。
 show_git_ui = false
 
+# 只限制正在启动或运行的 Worker，不占 Explorer / Reviewer 的配额。
+# 共用 ~/.tomcat/worktrees 且启动时 max_total 相同的进程合计计数。
+# 保存后须重启相关 CLI / Serve 才生效，不会停止已有 Worker。
+[subagents.worker]
+max_per_session = 16
+max_total = 80
+
 [checkpoint]
 # 影子 git checkpoint 保留策略：最多保留最近 50 个、且不超过 7 天。
 retention_max = 50

@@ -104,7 +104,18 @@ fn choose(
             return Ok(choices[index as usize].to_owned());
         }
     }
-    Err("no free Worker display name".into())
+    // At most active.len() suffixes can already be occupied.
+    let used: std::collections::HashSet<_> = active
+        .values()
+        .map(|(name, _)| name.to_ascii_lowercase())
+        .collect();
+    for suffix in 2.. {
+        let name = format!("{}-{suffix}", groups[0][0]);
+        if !used.contains(&name.to_ascii_lowercase()) {
+            return Ok(name);
+        }
+    }
+    unreachable!()
 }
 
 impl PlanRuntime {
@@ -121,9 +132,6 @@ impl PlanRuntime {
             .as_array()
             .filter(|v| !v.is_empty())
             .ok_or("tasks must be a non-empty array")?;
-        if items.len() > crate::core::agent_registry::MAX_CHILDREN_PER_AGENT as usize {
-            return Err("too many dispatch tasks".into());
-        }
         if args
             .get("run_in_background")
             .is_some_and(|v| !v.is_boolean())
@@ -275,6 +283,8 @@ impl Workers {
             };
             let root = crate::infra::platform::normalize_path("~/.tomcat/worktrees")
                 .map_err(|e| e.to_string())?;
+            // Reserve outside the registry lock, before publishing any child row.
+            let slot = WorkerSlot::reserve(&root, deps.agent_registry.config().worker_total)?;
             let (model, level) = deps.resolve_model_settings(rt, Some(ModelRole::Worker));
             let tools = super::child_tools::worker_tools(&self.tools.read(), &services);
             let runtime = resolve_subagent_runtime(
@@ -301,7 +311,6 @@ impl Workers {
                 let mut workspace = None;
                 let mut sink = None;
                 let mut details = json!({});
-                let mut slot = None;
                 let mut lease = None;
                 let result = async {
                     let inbox = Inbox::default();
@@ -344,15 +353,13 @@ impl Workers {
                         }
                         w.base_commit = s.workspace.base_commit.clone();
                     }
-                    let s = WorkerSlot::reserve(&root)?;
-                    let number = s.number.to_string();
+                    let number = slot.number.to_string();
                     let base = match deps.primitive.child_environment() {
                         Some(v) => v,
                         None => {
                             Arc::new(EnvironmentSnapshot::capture().map_err(|e| e.to_string())?)
                         }
                     };
-                    slot = Some(s);
                     if token.is_cancelled() {
                         return Err("Worker stopped during setup".into());
                     }
@@ -599,6 +606,16 @@ impl Workers {
 #[cfg(test)]
 mod name_tests {
     use super::*;
+
+    #[test]
+    fn worker_names_outlive_both_name_pools() {
+        let mut active = HashMap::new();
+        for id in 0..20 {
+            let name = choose(None, Locale::En, &active).unwrap();
+            assert!(!active.values().any(|(n, _)| n == &name));
+            active.insert(id.to_string(), (name, Inbox::default()));
+        }
+    }
 
     #[test]
     fn prefers_locale_then_other_group_and_reuses_only_available_saved_names() {

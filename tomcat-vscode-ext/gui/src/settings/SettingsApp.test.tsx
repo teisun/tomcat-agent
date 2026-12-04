@@ -172,6 +172,33 @@ it('sets and clears Worker effort independently and hides the control for an old
   expect(sent(postMessage,'updateSubagentSettings').map(m=>m.data)).toEqual([{role:'worker',thinkingLevel:'high'},{role:'worker',thinkingLevel:null}]);
 });
 
+it('edits Worker limits without writing partial input or overwriting the other limit', async () => {
+  const {postMessage} = mount();
+  const base = readyState({route:'subagents',subagentModels:{worker:''}});
+  base.capabilities.updateSubagentSettings = true;
+  await emitState(base);
+  expect(screen.queryByRole('button',{name:'Save limits'})).toBeNull();
+  const state = {...base,workerLimits:{maxPerSession:16,maxTotal:80}};
+  await emitState(state);
+  const field = screen.getByLabelText('Concurrent Workers per session');
+  const save = screen.getByRole('button',{name:'Save limits'});
+  for (const value of ['', '0', '1.5', '4294967296']) {
+    fireEvent.change(field,{target:{value}});
+    expect(save).toHaveProperty('disabled',true);
+  }
+  fireEvent.change(field,{target:{value:'2'}});
+  expect(sent(postMessage,'updateSubagentSettings')).toHaveLength(0);
+  fireEvent.click(save);
+  expect(sent(postMessage,'updateSubagentSettings')[0].data).toEqual({role:'worker',maxPerSession:2});
+  await emitState({...state,workerLimitsSaving:true});
+  expect(save).toHaveProperty('disabled',true);
+  await emitState({...state,error:'disk full'});
+  expect(field).toHaveProperty('value','2');
+  expect(save).toHaveProperty('disabled',false);
+  await emitState({...state,workerLimits:{maxPerSession:2,maxTotal:3}});
+  expect(screen.getByLabelText('Total concurrent Workers')).toHaveProperty('value','3');
+});
+
 function input(testId: string): HTMLInputElement {
   return screen.getByTestId(testId) as HTMLInputElement;
 }

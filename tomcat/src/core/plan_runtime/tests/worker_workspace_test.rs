@@ -92,15 +92,21 @@ fn worker_owns_one_branch_and_never_discards_dirty_files() {
 fn worker_slot_leases_are_exclusive_and_recycle() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("worktrees");
-    let one = WorkerSlot::reserve(&root).unwrap();
-    let two = WorkerSlot::reserve(&root).unwrap();
+    let max = crate::infra::config::WorkerConfig::default().max_total;
+    let take = || WorkerSlot::reserve(&root, max);
+    let one = take().unwrap();
+    let two = take().unwrap();
     assert_eq!((one.number, two.number), (1, 2));
-    let _rest: Vec<_> = (3..=16)
-        .map(|_| WorkerSlot::reserve(&root).unwrap())
-        .collect();
-    assert!(WorkerSlot::reserve(&root).is_err());
+    let _rest: Vec<_> = (3..=80).map(|_| take().unwrap()).collect();
+    assert!(take().err().unwrap().contains("80"));
+    assert!(
+        WorkerSlot::reserve(&root, std::num::NonZeroU32::new(3).unwrap())
+            .err()
+            .unwrap()
+            .contains('3')
+    );
     // Hold a duplicate of the file description, as a forked child does before exec.
     let _inherited = one.lock.try_clone().unwrap();
     drop(one);
-    assert_eq!(WorkerSlot::reserve(&root).unwrap().number, 1);
+    assert_eq!(take().unwrap().number, 1);
 }

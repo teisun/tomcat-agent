@@ -697,13 +697,28 @@ export class SettingsPanel implements vscode.Disposable {
         return;
       case 'updateSubagentSettings': {
         if (this.route !== 'subagents') return;
+        const limits = intent.data.maxPerSession !== undefined || intent.data.maxTotal !== undefined;
+        if (limits && this.state.workerLimitsSaving) return;
         try {
+          if (limits) {
+            if (!this.state.ready || !this.state.workerLimits || !this.state.capabilities.updateSubagentSettings) throw new Error(t('models.child.readOnly'));
+            this.state = {...this.state, workerLimitsSaving:true, status:null, error:null};
+            this.postState();
+          }
           if (!this.state.capabilities.updateSubagentSettings || (intent.data.thinkingLevel !== undefined && this.state.workerThinkingLevel === undefined)) throw new Error(t('models.child.readOnly'));
           const response=await this.deps.messenger.request({type:'update_subagent_settings',...intent.data});
           if (!response.success) throw new Error(response.error ?? t('error.unknown'));
           const warnings=isRecord(response.payload) ? parseStringArray(response.payload.warnings) : [];
           await this.refreshState(null,t('subagent.saved'),warnings);
-        } catch(error) {await this.refreshState(String(error));}
+        } catch(error) {
+          if (limits) this.state = {...this.state, error:String(error), status:null};
+          else await this.refreshState(String(error));
+        } finally {
+          if (limits) {
+            this.state = {...this.state, workerLimitsSaving:false};
+            this.postState();
+          }
+        }
         return;
       }
       case "setUtilityModel":
@@ -1670,7 +1685,7 @@ export class SettingsPanel implements vscode.Disposable {
         : { error: null, providerKeys: [] };
       const modelsResult = capabilities.listModels
         ? await this.fetchModels(this.state.models, this.state.defaultModelId, this.state.utilityModelId)
-        : { catalogWarnings: [], error: null, models: [], defaultModelId: undefined, utilityModelId: undefined, subagentModels:undefined, workerThinkingLevel:undefined, planReviewerModelLocked:undefined };
+        : { catalogWarnings: [], error: null, models: [], defaultModelId: undefined, utilityModelId: undefined, subagentModels:undefined, workerThinkingLevel:undefined, workerLimits:undefined, planReviewerModelLocked:undefined };
       if (viewEpoch !== this.viewEpoch) return;
       this.state = {
         ...this.state,
@@ -1683,6 +1698,7 @@ export class SettingsPanel implements vscode.Disposable {
         utilityModelId: modelsResult.utilityModelId,
         subagentModels:modelsResult.subagentModels,
         workerThinkingLevel:modelsResult.workerThinkingLevel,
+        workerLimits:modelsResult.workerLimits,
         planReviewerModelLocked:modelsResult.planReviewerModelLocked,
         modelRemovalReceipt,
         providerKeys: providerKeysResult.providerKeys,
@@ -1740,6 +1756,7 @@ export class SettingsPanel implements vscode.Disposable {
     utilityModelId: string | undefined;
     subagentModels?:SettingsStateSnapshot['subagentModels'];
     workerThinkingLevel?:string|null;
+    workerLimits?:SettingsStateSnapshot['workerLimits'];
     planReviewerModelLocked?:boolean;
   }> {
     const failed = (error: string) => ({
@@ -1764,6 +1781,7 @@ export class SettingsPanel implements vscode.Disposable {
         utilityModelId: typeof utilityModelId === "string" ? utilityModelId : undefined,
         subagentModels: response.payload?.subagentModels,
         workerThinkingLevel: response.payload?.workerThinkingLevel,
+        workerLimits: response.payload?.workerLimits ?? undefined,
         planReviewerModelLocked: response.payload?.planReviewerModelLocked,
       };
     } catch (error) {

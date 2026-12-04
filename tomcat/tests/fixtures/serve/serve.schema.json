@@ -1086,6 +1086,22 @@
               "null"
             ]
           },
+          "maxPerSession": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1.0
+          },
+          "maxTotal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 1.0
+          },
           "model": {
             "type": [
               "string",
@@ -1094,6 +1110,12 @@
           },
           "role": {
             "$ref": "#/definitions/ModelRole"
+          },
+          "thinkingLevel": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "type": {
             "type": "string",
@@ -7370,6 +7392,23 @@
         "items": {
           "type": "string"
         }
+      },
+      "workerLimits": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/WorkerLimits"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "workerThinkingLevel": {
+        "default": null,
+        "type": [
+          "string",
+          "null"
+        ]
       }
     },
     "definitions": {
@@ -7550,6 +7589,25 @@
           "standard",
           "fast"
         ]
+      },
+      "WorkerLimits": {
+        "type": "object",
+        "required": [
+          "maxPerSession",
+          "maxTotal"
+        ],
+        "properties": {
+          "maxPerSession": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1.0
+          },
+          "maxTotal": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 1.0
+          }
+        }
       }
     }
   },

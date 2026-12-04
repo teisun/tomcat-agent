@@ -32,7 +32,38 @@ fn small_registry() -> Arc<AgentRegistry> {
         max_spawn_depth: 1,
         max_concurrent_agents: 3,
         max_children_per_agent: 2,
+        ..Default::default()
     })
+}
+
+#[test]
+fn worker_quota_is_atomic_and_independent_of_other_roles() {
+    let reg = fresh_registry();
+    let _a = reg.register_root_for_test("a").unwrap();
+    let _b = reg.register_root_for_test("b").unwrap();
+    reg.admit("a", SubagentType::Worker, 15, None, &[]).unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        let last = || {
+            barrier.wait();
+            reg.admit("a", SubagentType::Worker, 1, None, &[]).is_ok()
+        };
+        let one = scope.spawn(last);
+        assert_ne!(last(), one.join().unwrap());
+    });
+    reg.admit("b", SubagentType::Worker, 1, None, &[]).unwrap();
+    reg.admit("a", SubagentType::Explorer, 8, None, &[])
+        .unwrap();
+    assert!(matches!(
+        reg.admit("a", SubagentType::Explorer, 1, None, &[]),
+        Err(SpawnError::ChildrenPerAgentExceeded { max: 8, .. })
+    ));
+    reg.admit("b", SubagentType::Explorer, 6, None, &[])
+        .unwrap();
+    assert!(matches!(
+        reg.admit("b", SubagentType::Explorer, 1, None, &[]),
+        Err(SpawnError::GlobalConcurrencyExceeded { max: 16, .. })
+    ));
 }
 
 #[test]
@@ -271,6 +302,7 @@ fn concurrent_preflight_and_register_respects_global_limit_atomically() {
         max_spawn_depth: 4,
         max_concurrent_agents: 2,
         max_children_per_agent: 16,
+        ..Default::default()
     });
     let _g = reg.register_root_for_test("root").unwrap();
     let barrier = Arc::new(std::sync::Barrier::new(8));
@@ -316,6 +348,7 @@ fn concurrent_preflight_and_register_respects_children_limit_atomically() {
         max_spawn_depth: 4,
         max_concurrent_agents: 16,
         max_children_per_agent: 1,
+        ..Default::default()
     });
     let _g = reg.register_root_for_test("root").unwrap();
     let barrier = Arc::new(std::sync::Barrier::new(8));

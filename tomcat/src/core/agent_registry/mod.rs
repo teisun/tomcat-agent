@@ -47,11 +47,21 @@ pub struct AgentRegistryConfig {
     pub max_spawn_depth: u32,
     pub max_concurrent_agents: u32,
     pub max_children_per_agent: u32,
+    pub worker_per_session: std::num::NonZeroU32,
+    pub worker_total: std::num::NonZeroU32,
 }
 
 impl Default for AgentRegistryConfig {
     fn default() -> Self {
+        Self::from(&crate::infra::config::WorkerConfig::default())
+    }
+}
+
+impl From<&crate::infra::config::WorkerConfig> for AgentRegistryConfig {
+    fn from(worker: &crate::infra::config::WorkerConfig) -> Self {
         Self {
+            worker_per_session: worker.max_per_session,
+            worker_total: worker.max_total,
             max_spawn_depth: MAX_SPAWN_DEPTH,
             max_concurrent_agents: MAX_CONCURRENT_AGENTS,
             max_children_per_agent: MAX_CHILDREN_PER_AGENT,
@@ -642,20 +652,39 @@ impl AgentRegistry {
         }
 
         // 4) 全局并发：与 insert 共持 `handles.write()`，避免多个并发 spawn 同时越过配额。
-        let current = handles.len() as u32;
-        if handles.len().saturating_add(count) > self.config.max_concurrent_agents as usize {
-            return Err(SpawnError::GlobalConcurrencyExceeded {
-                current,
-                max: self.config.max_concurrent_agents,
-            });
+        let worker = subagent_type == SubagentType::Worker;
+        if !worker {
+            let current = handles
+                .values()
+                .filter(|h| h.subagent_type != SubagentType::Worker)
+                .count();
+            if current.saturating_add(count) > self.config.max_concurrent_agents as usize {
+                return Err(SpawnError::GlobalConcurrencyExceeded {
+                    current: current as u32,
+                    max: self.config.max_concurrent_agents,
+                });
+            }
         }
 
         let mut children = parent.children.lock();
-        if children.len().saturating_add(count) > self.config.max_children_per_agent as usize {
+        let current = children
+            .iter()
+            .filter(|id| {
+                handles
+                    .get(*id)
+                    .is_some_and(|h| (h.subagent_type == SubagentType::Worker) == worker)
+            })
+            .count();
+        let max = if worker {
+            self.config.worker_per_session.get()
+        } else {
+            self.config.max_children_per_agent
+        };
+        if current.saturating_add(count) > max as usize {
             return Err(SpawnError::ChildrenPerAgentExceeded {
                 parent: parent_session_id.into(),
-                current: children.len() as u32,
-                max: self.config.max_children_per_agent,
+                current: current as u32,
+                max,
             });
         }
         let mut admitted = Vec::with_capacity(count);

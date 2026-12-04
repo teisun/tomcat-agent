@@ -40,8 +40,9 @@ fn explorer_tool_surface_keeps_usage_and_dispatch_guidance() {
     let description = desc_of("dispatch_agent");
     let schema = super::dispatch_agent_parameters();
     let tasks = &schema["properties"]["tasks"];
+    assert!(tasks.get("maxItems").is_none());
     assert_eq!(
-        tasks["maxItems"],
+        super::dispatch_parameters_for_mode(false)["properties"]["tasks"]["maxItems"],
         crate::core::agent_registry::MAX_CHILDREN_PER_AGENT
     );
     assert!(tasks["items"]["properties"].get("id").is_none());

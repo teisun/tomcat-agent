@@ -65,6 +65,11 @@ Name chapters after user outcomes, not technical layers or file lists. For inter
 
 Use separate Markdown headings in the order and hierarchy below, following the levels in the chapter table. Bold text and list items are not substitutes for headings. Keep every required subsection, even in a small plan.
 
+问题章、需求章和独立可选章都分两层，标题与计划同语种：
+
+- **给人看：** 说人话+界面图(若有)。
+- **给 Agent 看（默认收起）：** 如下例所示，用一个 `<details>` 放 `Issue N` 或 `Requirement N` 的具体内容，`<summary>` 点明内容。
+
 ```text
 Issue N: Description                  Requirement N: Description
 ├─ Problem Symptoms                   ├─ Requirement Description

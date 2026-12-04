@@ -527,6 +527,27 @@ describe("settings panel model management flow", () => {
       } finally { legacy.panel.dispose(); }
     });
 
+    it('only sends Worker limits to a backend that exposes them and reads back the saved limits', async () => {
+      const request = vi.fn().mockResolvedValue({success:true});
+      const sendListModels = vi.fn();
+      const snapshot = (workerLimits?:{maxPerSession:number;maxTotal:number}) => ({success:true,payload:{models:[],subagentModels:{worker:''},workerLimits}});
+      sendListModels.mockResolvedValue(snapshot());
+      const {panel}=createPanel({ensureInitialized:initializeWith(['list_models','update_subagent_settings']),messenger:{request,sendListModels}});
+      const ready = {type:'settings.ready',messageId:'ready',data:{route:'subagents'}} as const;
+      const update = {type:'updateSubagentSettings',messageId:'save',data:{role:'worker',maxTotal:3}} as const;
+      try {
+        await panel.__testingDispatchIntent(ready);
+        await panel.__testingDispatchIntent(update);
+        expect(request).not.toHaveBeenCalled();
+        sendListModels.mockResolvedValue(snapshot({maxPerSession:16,maxTotal:80}));
+        await panel.__testingDispatchIntent(ready);
+        sendListModels.mockResolvedValue(snapshot({maxPerSession:16,maxTotal:3}));
+        await panel.__testingDispatchIntent(update);
+        expect(request).toHaveBeenCalledWith({type:'update_subagent_settings',role:'worker',maxTotal:3});
+        expect(panel.__testingSnapshot().state.workerLimits).toEqual({maxPerSession:16,maxTotal:3});
+      } finally {panel.dispose();}
+    });
+
     it('retains the role selection and surfaces a rejected subagent write',async()=>{
       const request=vi.fn().mockResolvedValue({success:false,error:'disk full'});
       const {panel}=createPanel({ensureInitialized:initializeWith(['list_models','update_subagent_settings']),messenger:{request,sendListModels:vi.fn().mockResolvedValue({success:true,payload:{models:[],subagentModels:{explorer:'saved'}}})}});

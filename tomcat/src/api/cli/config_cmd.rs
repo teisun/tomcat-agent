@@ -117,6 +117,26 @@ pub(crate) fn run_config(sub: ConfigSub, cfg: &AppConfig) -> Result<(), AppError
                 crate::infra::i18n::tr("ui.saved", &[("language", language.as_str())])
             );
         }
+        ConfigSub::Set { key, value }
+            if matches!(
+                key.as_str(),
+                "subagents.worker.max_per_session" | "subagents.worker.max_total"
+            ) =>
+        {
+            let limit = value.parse::<std::num::NonZeroU32>().map_err(|_| {
+                AppError::Config(format!("{key}: expected an integer in 1..={}", u32::MAX))
+            })?;
+            let per_session = key == "subagents.worker.max_per_session";
+            crate::infra::config::write_subagent_settings(
+                &config_file_path()?,
+                crate::infra::config::ModelRole::Worker,
+                None,
+                None,
+                per_session.then_some(limit),
+                (!per_session).then_some(limit),
+            )?;
+            println!("{key} = {limit}");
+        }
         ConfigSub::Set { key, value } => {
             let path = config_file_path()?;
             if !path.exists() {

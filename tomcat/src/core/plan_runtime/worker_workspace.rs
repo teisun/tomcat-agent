@@ -13,7 +13,7 @@ use std::{
 /// File locks bound concurrency across standalone processes sharing this storage root.
 /// The file is intentionally not unlinked: close releases the lease even on process exit.
 pub(crate) struct WorkerSlot {
-    pub number: u8,
+    pub number: u32,
     lock: fs::File,
 }
 impl Drop for WorkerSlot {
@@ -23,10 +23,10 @@ impl Drop for WorkerSlot {
     }
 }
 impl WorkerSlot {
-    pub fn reserve(root: &Path) -> Result<Self, String> {
+    pub fn reserve(root: &Path, max_total: std::num::NonZeroU32) -> Result<Self, String> {
         let dir = root.join("slots");
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        for number in 1..=crate::core::agent_registry::MAX_CONCURRENT_AGENTS as u8 {
+        for number in 1..=max_total.get() {
             let lock = fs::OpenOptions::new()
                 .create(true)
                 .truncate(false)
@@ -40,7 +40,9 @@ impl WorkerSlot {
                 Err(e) => return Err(format!("cannot reserve Worker slot: {e}")),
             }
         }
-        Err("all Worker slots are in use".into())
+        Err(format!(
+            "Worker total limit reached: all {max_total} slots are in use"
+        ))
     }
 }
 

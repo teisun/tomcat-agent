@@ -602,10 +602,7 @@ async fn standalone_worker_does_not_adopt_the_executing_plan() {
     let (rt, _, _, _, followups) = bind_worker_fixture(&fx);
     // Parent's saved Off beats the target's High preference and clamps to its lowest level (Low).
     let mut cfg = AppConfig::default();
-    cfg.subagents
-        .worker
-        .get_or_insert_with(Default::default)
-        .model = Some("deepseek-v4-flash".into());
+    cfg.subagents.worker.model = Some("deepseek-v4-flash".into());
     fx.model_prefs
         .set_reasoning("fcodex/gpt-5.6-sol", ThinkingLevel::Off)
         .unwrap();
@@ -624,10 +621,7 @@ async fn standalone_worker_does_not_adopt_the_executing_plan() {
     assert_worker_system_ticket(&target_requests.lock()[0], &ticket);
     // A finished Worker rebinds effort but keeps its original (standalone) assignment.
     let mut cfg = AppConfig::default();
-    cfg.subagents
-        .worker
-        .get_or_insert_with(Default::default)
-        .thinking_level = Some(ThinkingLevel::Off);
+    cfg.subagents.worker.thinking_level = Some(ThinkingLevel::Off);
     fx.resolver.reload_config(cfg);
     let resumed = rt
         .workers
@@ -685,7 +679,7 @@ async fn exercise_worker_history(
     assert!(admission(vec![task.clone(), stale])
         .unwrap_err()
         .contains("resume_agent"));
-    assert!(admission(vec![task.clone(), task.clone()]).is_ok());
+    assert!(admission(vec![task.clone(); 17]).is_ok());
     assert!(git(repo, &["branch", "--list", "tomcat/worker-*"]).is_empty());
     // A repository-provided script is not part of Worker startup.
     let legacy = repo.join(".agents/worker.env");
@@ -717,10 +711,7 @@ async fn exercise_worker_history(
     .await
     .unwrap();
     let mut cfg = AppConfig::default();
-    cfg.subagents
-        .worker
-        .get_or_insert_with(Default::default)
-        .thinking_level = Some(ThinkingLevel::Off);
+    cfg.subagents.worker.thinking_level = Some(ThinkingLevel::Off);
     fx.resolver.reload_config(cfg);
     let second_brief = json!({"id":id,"prompt":"additional instruction"});
     main.streams

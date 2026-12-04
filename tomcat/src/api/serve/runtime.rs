@@ -45,7 +45,8 @@ impl ServeRuntime {
     ) -> Result<Arc<Self>, AppError> {
         let registry = Arc::new(ChatContextRegistry::new(cfg.serve.max_sessions));
         let shared_event_bus = Arc::new(FanoutEventBus::new());
-        let shared_agent_registry = AgentRegistry::new().attach_event_bus(shared_event_bus.clone());
+        let shared_agent_registry = AgentRegistry::with_config((&cfg.subagents.worker).into())
+            .attach_event_bus(shared_event_bus.clone());
         let shared_model_catalog = crate::core::llm::SharedModelCatalog::load(&cfg)?;
         Ok(Arc::new_cyclic(|runtime| {
             let route = ControllerRoute::Runtime(runtime.clone());

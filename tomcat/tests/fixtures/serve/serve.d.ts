@@ -459,6 +459,10 @@ export interface TurnFailure {
 }
 export type UiLanguage = "auto" | "en" | "zh-CN";
 
+export interface WorkerLimits {
+  maxPerSession: number;
+  maxTotal: number;
+}
 export interface ConnectorRecoveryProgress {
   maxAttempts: number;
   phase: string;
@@ -520,6 +524,8 @@ export interface ListModelsPayload {
   subagentModels?: Record<string, string>;
   utilityModelId: string;
   warnings?: string[];
+  workerLimits?: WorkerLimits | null;
+  workerThinkingLevel?: null | string;
 }
 export interface ListProviderKeysPayload {
   keys: ProviderKeyView[];
@@ -726,6 +732,14 @@ export type ServeCommand = {
   type: "set_thinking_level";
 } | {
   id?: null | string;
+  maxPerSession?: null | number;
+  maxTotal?: null | number;
+  model?: null | string;
+  role: ModelRole;
+  thinkingLevel?: null | string;
+  type: "update_subagent_settings";
+} | {
+  id?: null | string;
   messageId: string;
   sessionId: string;
   type: "preview_rewind";
@@ -749,11 +763,6 @@ export type ServeCommand = {
   model: string;
   sessionId?: null | string;
   type: "set_model";
-} | {
-  id?: null | string;
-  model?: null | string;
-  role: ModelRole;
-  type: "update_subagent_settings";
 } | {
   id?: null | string;
   modelId: string;

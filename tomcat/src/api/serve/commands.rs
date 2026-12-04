@@ -1982,6 +1982,8 @@ pub(crate) async fn handle_command(
             role,
             model,
             thinking_level,
+            max_per_session,
+            max_total,
         } => {
             if model.is_some() || thinking_level.is_some() {
                 if role.env_override().is_some() {
@@ -2014,8 +2016,19 @@ pub(crate) async fn handle_command(
                         role,
                         model,
                         level,
+                        max_per_session,
+                        max_total,
                     )
                 })?;
+            } else if max_per_session.is_some() || max_total.is_some() {
+                crate::infra::config::write_subagent_settings(
+                    &state.config_path,
+                    role,
+                    None,
+                    None,
+                    max_per_session,
+                    max_total,
+                )?;
             }
             let warnings: Vec<_> = refresh_all_model_catalogs(&state)
                 .err()
@@ -3095,11 +3108,14 @@ pub(crate) fn list_models_payload(
             None => crate::core::llm::list_model_views(catalog),
         },
         default_model_id: config.llm.default_model.trim().to_owned(),
+        worker_limits: Some(super::types::WorkerLimits {
+            max_per_session: config.subagents.worker.max_per_session,
+            max_total: config.subagents.worker.max_total,
+        }),
         worker_thinking_level: config
             .subagents
             .worker
-            .as_ref()
-            .and_then(|w| w.thinking_level)
+            .thinking_level
             .map(|l| l.as_str().into()),
         subagent_models: [
             crate::infra::config::ModelRole::Explorer,

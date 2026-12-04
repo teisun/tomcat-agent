@@ -851,7 +851,7 @@ impl DefaultLlmResolver {
 
 impl LlmResolver for DefaultLlmResolver {
     fn worker_thinking_level(&self) -> Option<crate::core::llm::ThinkingLevel> {
-        self.config.read().subagents.worker.as_ref()?.thinking_level
+        self.config.read().subagents.worker.thinking_level
     }
 
     fn subagent_model(&self, role: crate::infra::config::ModelRole, inherited: &str) -> String {

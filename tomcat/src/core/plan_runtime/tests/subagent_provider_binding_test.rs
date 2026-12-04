@@ -320,12 +320,7 @@ impl FakeResolver {
 
 impl LlmResolver for FakeResolver {
     fn worker_thinking_level(&self) -> Option<ThinkingLevel> {
-        self.selections
-            .read()
-            .subagents
-            .worker
-            .as_ref()?
-            .thinking_level
+        self.selections.read().subagents.worker.thinking_level
     }
 
     fn selected_model_id(&self, session: Option<&str>) -> String {
@@ -1286,6 +1281,8 @@ async fn open_parent_dispatch_reads_refreshed_role_selection() {
         ModelRole::Explorer,
         Some(Some("deepseek-v4-flash")),
         None,
+        None,
+        None,
     )
     .unwrap();
     let load = || load_model_selection_config(&path, &AppConfig::default()).unwrap();
@@ -1293,7 +1290,7 @@ async fn open_parent_dispatch_reads_refreshed_role_selection() {
         ModelRole::PlanReviewer.selected(&load()).as_deref(),
         Some("legacy")
     );
-    write_subagent_settings(&path, ModelRole::PlanReviewer, Some(None), None).unwrap();
+    write_subagent_settings(&path, ModelRole::PlanReviewer, Some(None), None, None, None).unwrap();
     assert_eq!(ModelRole::PlanReviewer.selected(&load()), None);
     assert_eq!(load().reviewer.model_override.as_deref(), Some("legacy"));
     fx.resolver.reload_config(load());
@@ -1316,7 +1313,15 @@ async fn existing_plan_reviewer_reads_new_role_then_inherits_after_clear() {
     let path = fx.workspace.path().join("role.toml");
     std::fs::write(&path, "[reviewer]\nmodel_override='legacy'\n").unwrap();
     for selected in [Some("deepseek-v4-flash"), None] {
-        write_subagent_settings(&path, ModelRole::PlanReviewer, Some(selected), None).unwrap();
+        write_subagent_settings(
+            &path,
+            ModelRole::PlanReviewer,
+            Some(selected),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
         fx.resolver
             .reload_config(load_model_selection_config(&path, &AppConfig::default()).unwrap());
         let result = reviewer

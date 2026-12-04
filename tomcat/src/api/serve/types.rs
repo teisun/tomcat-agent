@@ -217,7 +217,16 @@ pub struct GetMessagesParams {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkerLimits {
+    pub max_per_session: std::num::NonZeroU32,
+    pub max_total: std::num::NonZeroU32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ListModelsPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_limits: Option<WorkerLimits>,
     pub models: Vec<ModelView>,
     /// Effective default after the config file and environment are merged; empty when unset.
     pub default_model_id: String,
@@ -663,6 +672,10 @@ pub enum ServeCommand {
             skip_serializing_if = "Option::is_none"
         )]
         thinking_level: Option<Option<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_per_session: Option<std::num::NonZeroU32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_total: Option<std::num::NonZeroU32>,
     },
     #[serde(rename_all = "camelCase")]
     SetUtilityModel {

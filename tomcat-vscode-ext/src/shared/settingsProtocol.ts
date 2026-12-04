@@ -153,6 +153,8 @@ export interface SettingsStateSnapshot {
   utilityModelId?: string;
   subagentModels?: Partial<Record<SubagentRole,string>>;
   workerThinkingLevel?: string | null;
+  workerLimits?: import('../serveClient/wire').WorkerLimits;
+  workerLimitsSaving?: boolean;
   planReviewerModelLocked?: boolean;
   focusRole?: {role:SubagentRole; revision:number};
   modelSaveReceipt?: { requestId: string; success: boolean };
@@ -198,7 +200,7 @@ export type SettingsHostFrame = {
 };
 
 export type SettingsIntent =
-  | {messageId:string; type:'updateSubagentSettings'; data:{role:SubagentRole;model?:string|null;thinkingLevel?:string|null}}
+  | {messageId:string; type:'updateSubagentSettings'; data:{role:SubagentRole;model?:string|null;thinkingLevel?:string|null;maxPerSession?:number;maxTotal?:number}}
   | { messageId: string; type: "setWebSearchRouting"; data: { backends: string[] } }
   | { messageId: string; type: "clearSearchKey"; data: { backendId: string } }
   | { messageId: string; type: "saveSearchKey"; data: { backendId: string; value: string } }
@@ -391,6 +393,10 @@ function isSettingsProviderKeyInput(value: unknown): value is SettingsProviderKe
   return isRecord(value) && typeof value.envName === "string" && typeof value.value === "string";
 }
 
+export function isWorkerLimit(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffffffff;
+}
+
 export function isSettingsIntent(value: unknown): value is SettingsIntent {
   if (!isRecord(value) || typeof value.messageId !== "string" || typeof value.type !== "string") {
     return false;
@@ -398,7 +404,9 @@ export function isSettingsIntent(value: unknown): value is SettingsIntent {
   switch (value.type) {
     case 'updateSubagentSettings':
       return isRecord(value.data) && isChildRole(value.data.role)
-        && (value.data.model !== undefined || value.data.thinkingLevel !== undefined)
+        && (value.data.model !== undefined || value.data.thinkingLevel !== undefined || value.data.maxPerSession !== undefined || value.data.maxTotal !== undefined)
+        && (value.data.maxPerSession === undefined || (value.data.role === 'worker' && isWorkerLimit(value.data.maxPerSession)))
+        && (value.data.maxTotal === undefined || (value.data.role === 'worker' && isWorkerLimit(value.data.maxTotal)))
         && (value.data.model == null || typeof value.data.model === 'string')
         && (value.data.thinkingLevel === undefined || (value.data.role === 'worker' && (value.data.thinkingLevel === null || typeof value.data.thinkingLevel === 'string')));
     case "setUiLanguage":
