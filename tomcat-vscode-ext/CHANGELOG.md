@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.36
+
+- Set concurrent Worker limits in **Settings → Subagents → Worker** or with `tomcat config set`. The defaults are 16 per main session and 80 across CLI and Serve processes that share the same Worker directory and total limit. Workers no longer use Explorer or Reviewer capacity. Saving does not stop running Workers; restart the affected CLI and Serve processes to apply the new limits.
+- The planning guide now asks for a plain-language summary before collapsible implementation details, so readers can review the outcome without opening the technical notes.
+- Platform-specific packages bundle CLI 0.2.17. If you use the pure extension, update your external CLI to 0.2.17 to see the new settings; older backends keep the controls hidden.
+
 ## 0.2.35
 
 - Right-click a `.plan.md` editor tab and choose **Add File to Tomcat Chat** to add that file to the current draft without sending it. This works in both the plan preview and the Markdown editor.

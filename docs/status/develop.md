@@ -2,10 +2,11 @@
 | :--- | :--- | :--- | :--- | :--- |
 | Tomcat Agent | 2026-12-05 00:22 +0800 | ACTIVE | develop | - |
 
-### Worker 并发上限
+### 发布候选：CLI 0.2.17 / EXT 0.2.36
 
 - **DONE**：Worker 默认每个主会话最多 16 个；存储目录和总上限相同的 CLI / Serve 进程合计最多 80 个。不占 Explorer 或 Reviewer 的名额。规划模板将面向读者的说明与可折叠的实现细节分开。
 - **INTERFACE**：CLI 和 VS Code「子 Agent → Worker」共用 `subagents.worker.max_per_session` / `max_total`。修改后须重启相关进程，已有任务不受影响；旧服务不显示新控件。
+- **发布范围**：相对已公开的 `ext-v0.2.35`，包含 `679e3712` 的 Worker 上限和规划模板更新。平台包内置 CLI `0.2.17`，纯扩展使用外部 CLI；[0.2.36 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0236) 与版本镜像同批提交，未变更依赖。
 - **BLOCKED**：无。此前双 Serve 争用与补位、旧配置写入、Worker 回归和设置页验收通过。本次提交按要求不重跑测试，未测覆盖率。
 
 ### 已发布：CLI 0.2.15 / EXT 0.2.34
