@@ -82,7 +82,7 @@ Issue N: Description                  Requirement N: Description
 ```
 
 - 需求部分不填写根本原因和佐证材料；问题解释，必要时附上图示(ASCII 或 Mermaid)。
-- 方案说明能用图示(ASCII 或 Mermaid)表达的就都用图示表达，若须配套文字说明时请简明扼要。
+- 方案说明能用图示(ASCII 或 Mermaid)表达的就都用图示表达。图里讲清的流程不再用文字复述，文字只补图里没说清的限制 简明扼要。
 - UI 原型是方案下的独立子章节，仅在需要时添加。
 
 ### 2.2 Key Decisions: Read the Question, Choice, and Cost Together

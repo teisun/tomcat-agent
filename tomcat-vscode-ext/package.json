@@ -2,7 +2,7 @@
   "name": "tomcat-vscode-ext",
   "displayName": "Tomcat AI Agent",
   "description": "%extension.description%",
-  "version": "0.2.37",
+  "version": "0.2.38",
   "publisher": "tomcat-agent",
   "license": "MIT",
   "repository": {
@@ -10,7 +10,7 @@
     "url": "https://github.com/teisun/tomcat-agent.git"
   },
   "tomcat": {
-    "bundledCliVersion": "0.2.18"
+    "bundledCliVersion": "0.2.19"
   },
   "categories": [
     "Other"

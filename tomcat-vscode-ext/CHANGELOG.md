@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.38
+
+- The planning guide now asks authors to skip prose that repeats a diagram and to use the accompanying text only for constraints the diagram leaves unclear.
+- Platform-specific packages bundle CLI 0.2.19. If you use the pure extension, update your external CLI to 0.2.19 for this guidance.
+
 ## 0.2.37
 
 - The planning guide now favors ASCII or Mermaid diagrams for solution flows, with brief text where the diagram needs explanation. It keeps root-cause analysis for reported problems and UI mockups for changes that need them.
