@@ -81,10 +81,9 @@ Issue N: Description                  Requirement N: Description
 └─ Test Cases
 ```
 
-- Do not invent a root cause for a new requirement.
-- Omit Root Cause and Evidence for requirements. For issues, include text and add a diagram as needed.
-- Solution Explanation includes a diagram and text（说人话，文字简明扼要，能用图例表达的就不需要用文字）.
-- UI Mockup is a separate subsection under Solution, included only as needed.
+- 需求部分不填写根本原因和佐证材料；问题解释，必要时附上图示(ASCII 或 Mermaid)。
+- 方案说明能用图示(ASCII 或 Mermaid)表达的就都用图示表达，若须配套文字说明时请简明扼要。
+- UI 原型是方案下的独立子章节，仅在需要时添加。
 
 ### 2.2 Key Decisions: Read the Question, Choice, and Cost Together
 

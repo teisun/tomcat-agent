@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.37
+
+- The planning guide now favors ASCII or Mermaid diagrams for solution flows, with brief text where the diagram needs explanation. It keeps root-cause analysis for reported problems and UI mockups for changes that need them.
+- Platform-specific packages bundle CLI 0.2.18. If you use the pure extension, update your external CLI to 0.2.18 for the revised planning guide.
+
 ## 0.2.36
 
 - Set concurrent Worker limits in **Settings → Subagents → Worker** or with `tomcat config set`. The defaults are 16 per main session and 80 across CLI and Serve processes that share the same Worker directory and total limit. Workers no longer use Explorer or Reviewer capacity. Saving does not stop running Workers; restart the affected CLI and Serve processes to apply the new limits.

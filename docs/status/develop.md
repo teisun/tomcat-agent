@@ -1,13 +1,13 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-05 00:22 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-05 21:16 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.17 / EXT 0.2.36
+### 发布候选：CLI 0.2.18 / EXT 0.2.37
 
-- **DONE**：Worker 默认每个主会话最多 16 个；存储目录和总上限相同的 CLI / Serve 进程合计最多 80 个。不占 Explorer 或 Reviewer 的名额。规划模板将面向读者的说明与可折叠的实现细节分开。
-- **INTERFACE**：CLI 和 VS Code「子 Agent → Worker」共用 `subagents.worker.max_per_session` / `max_total`。修改后须重启相关进程，已有任务不受影响；旧服务不显示新控件。
-- **发布范围**：相对已公开的 `ext-v0.2.35`，包含 `679e3712` 的 Worker 上限和规划模板更新。平台包内置 CLI `0.2.17`，纯扩展使用外部 CLI；[0.2.36 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0236) 与版本镜像同批提交，未变更依赖。
-- **BLOCKED**：无。此前双 Serve 争用与补位、旧配置写入、Worker 回归和设置页验收通过。本次提交按要求不重跑测试，未测覆盖率。
+- **DONE**：`write-plans` 优先用 ASCII 或 Mermaid 讲清方案，配文从简。隔离环境的真实模型首稿在问题章解释了根因，两个需求章没有另写根因；三章都有方案图，但取消流程的配文仍有重复。
+- **INTERFACE**：仅调整内置技能写作指引，不改工具接口或计划文件格式。平台 VSIX 内置 CLI `0.2.18`；纯扩展使用外部 CLI。
+- **发布范围**：相对已公开的 `ext-v0.2.36`，用户侧变化仅为上述技能指引；[0.2.37 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0237) 与版本镜像同批提交，未变更依赖。
+- **BLOCKED**：发版前按要求不跑测试、不测覆盖率。已知部分单测仍匹配被替换的英文原句，未在本次修改；此前的索引实验不涉及 UI 原型。
 
 ### 已发布：CLI 0.2.15 / EXT 0.2.34
 
