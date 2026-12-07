@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.39
+
+- Web fetch no longer blows up on pages laid out with nested tables. Newspaper pages that previously produced tens of megabytes of padding spaces, or ran out of memory, now convert to a few dozen kilobytes with all text and links kept. Markdown output differs slightly in style: headings use `#`, and table cells are no longer padded for alignment.
+- The composer's model control shows the full model ID whenever there is room, and only shortens it when space runs out. Hover the control for the full name; in the model menu, long IDs wrap so that models differing only in their suffix can be told apart.
+- In Plan mode, the main session can now create and edit investigation scripts under the current project's `.agents/scripts/`. It still cannot delete them, sub-agents still cannot write there, and running a script still requires the usual command approval.
+- Platform-specific packages bundle CLI 0.2.20. If you use the pure extension, update your external CLI to 0.2.20 for the web fetch and Plan changes.
+
 ## 0.2.38
 
 - The planning guide now asks authors to skip prose that repeats a diagram and to use the accompanying text only for constraints the diagram leaves unclear.
