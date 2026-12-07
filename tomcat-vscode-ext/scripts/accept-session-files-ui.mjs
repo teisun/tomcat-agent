@@ -12,11 +12,14 @@ const outIndex=process.argv.indexOf("--out");assert.ok(outIndex>=0,"Pass --out <
 const out=path.resolve(process.argv[outIndex+1]);await mkdir(out,{recursive:true});
 process.env.PLAYWRIGHT_BROWSERS_PATH=resolveBrowserPath(verifyUrl.href);
 const {chromium}=createRequire(verifyUrl)("playwright");
+// Two IDs that differ only in their suffix: the label must let users tell them apart.
+const LONG_MODELS=["magpie/cursor/claude-opus-5-5-thinking@300k","magpie/cursor/claude-opus-5-5-thinking@1m"];
 function fixture(scenario) {
   const files=Array.from({length:scenario.long?120:4},(_,i)=>({path:`/workspace/src/file-${i}.ts`,displayPath:`src/file-${i}.ts`,status:"modified",added:i+2,removed:1,restorable:i!==2,blockedReason:i===2?"backup_missing":undefined}));
   const session={sessionId:"s1",ownedByThisFrontend:true,busy:!!scenario.busy,model:"gpt-5.4",agentMode:"chat",activePlan:null,planTodos:[],sessionTodos:scenario.busy?Array.from({length:20},(_,i)=>({id:`t${i}`,content:`Task ${i+1}`,status:i===0?"in_progress":"pending"})):[],pendingAttachments:[],composerDraft:{text:"Keep this draft\nSecond line",segments:[{type:"text",text:"Keep this draft\nSecond line"}]},sessionFiles:scenario.todos?undefined:scenario.empty?{sourceTurnId:null,files:[]}:scenario.error?{sourceTurnId:null,files:[],error:"Unavailable"}:{sourceTurnId:"u1",files},timeline:Array.from({length:40},(_,i)=>({id:`m${i}`,type:"message",kind:i%2?"assistant":"user",text:`History ${i}: ${"Conversation context. ".repeat(8)}`}))};
+  if(scenario.model){session.agentMode="plan";session.model=LONG_MODELS[0];}
   if(scenario.question){session.pendingAttachments=[{id:"file",kind:"file",blobSha:"fixture",mimeType:"text/plain",filename:"README.md",label:"README.md",path:"/workspace/README.md"}];session.timeline.push({id:"approval",type:"approval",live:true,resolved:false,sessionId:"s1",request:{requestId:"r1",responseEvent:"answer",questions:[{id:"q",prompt:"Which approach should be used?",options:[{id:"a",label:"Keep the simpler option",recommended:true},{id:"b",label:"Choose the alternative"}]}]}});}
-  return {activeSessionId:"s1",sessionFilesSupported:true,availableModels:["gpt-5.4"],ready:true,modelAdminSupported:false,mediaRoots:[],sessions:[{sessionId:"s1",title:"Files acceptance",ownedByThisFrontend:true,isCurrent:true,busy:session.busy},{sessionId:"s2",title:"Other session",ownedByThisFrontend:true,isCurrent:false,busy:false}],sessionViews:{s1:session,s2:{...session,sessionId:"s2",busy:false,sessionTodos:[],composerDraft:{text:"Other draft",segments:[{type:"text",text:"Other draft"}]},timeline:[],pendingAttachments:[]}}};
+  return {activeSessionId:"s1",sessionFilesSupported:true,availableModels:scenario.model?LONG_MODELS:["gpt-5.4"],ready:true,modelAdminSupported:false,mediaRoots:[],sessions:[{sessionId:"s1",title:"Files acceptance",ownedByThisFrontend:true,isCurrent:true,busy:session.busy},{sessionId:"s2",title:"Other session",ownedByThisFrontend:true,isCurrent:false,busy:false}],sessionViews:{s1:session,s2:{...session,sessionId:"s2",busy:false,sessionTodos:[],composerDraft:{text:"Other draft",segments:[{type:"text",text:"Other draft"}]},timeline:[],pendingAttachments:[]}}};
 }
 function theme(light){return `:root{--vscode-font-family:-apple-system,BlinkMacSystemFont,sans-serif;--vscode-font-size:13px;--vscode-foreground:${light?"#333":"#ccc"};--vscode-descriptionForeground:${light?"#616161":"#999"};--vscode-disabledForeground:#777;--vscode-sideBar-background:${light?"#f3f3f3":"#181818"};--vscode-editor-background:${light?"#fff":"#181818"};--vscode-editorWidget-background:${light?"#fff":"#202020"};--vscode-editorWidget-border:${light?"#c8c8c8":"#333"};--vscode-panel-border:${light?"#c8c8c8":"#333"};--vscode-input-background:${light?"#fff":"#202020"};--vscode-input-foreground:${light?"#333":"#ccc"};--vscode-focusBorder:#267fa4;--vscode-charts-green:${light?"#28752b":"#73c991"};--vscode-errorForeground:#f14c4c;--vscode-list-hoverBackground:${light?"#e4e4e4":"#2a2d2e"};--vscode-scrollbarSlider-background:#88888866;--vscode-button-background:#267fa4;--vscode-button-foreground:#fff}body{font-size:13px}`;}
 const vite=spawn(process.execPath,[path.join(root,"gui/node_modules/vite/bin/vite.js"),"--host","127.0.0.1","--port","0"],{cwd:path.join(root,"gui"),stdio:["ignore","pipe","pipe"]});
@@ -25,7 +28,7 @@ const results=[];
 try {
   const url=await new Promise((resolve,reject)=>{let output="";const timer=setTimeout(()=>reject(new Error("Vite readiness timeout")),30_000);vite.stdout.on("data",chunk=>{output+=chunk.toString();const match=output.match(/http:\/\/127\.0\.0\.1:\d+\//);if(match){clearTimeout(timer);resolve(match[0]);}});vite.stderr.on("data",chunk=>process.stderr.write(chunk));vite.once("error",reject);});
   console.log(`Vite ready: ${url}`);browser=await chromium.launch({headless:true,ignoreDefaultArgs:["--hide-scrollbars"],...await resolveLaunchOptions(verifyUrl.href)});
-  const scenarios=[{name:"wide-files",width:1440,height:900},{name:"narrow-files",width:390,height:844},{name:"narrow-light",width:390,height:844,light:true},{name:"busy-both",width:390,height:844,busy:true},{name:"short-question",width:390,height:320,busy:true,question:true,long:true},{name:"long-files",width:390,height:844,long:true},{name:"todo-only",width:390,height:844,busy:true,todos:true},{name:"tight-menu",width:289,height:844,empty:true,menu:true},{name:"empty",width:390,height:844,empty:true},{name:"error",width:390,height:844,error:true}];
+  const scenarios=[{name:"wide-files",width:1440,height:900},{name:"narrow-files",width:390,height:844},{name:"narrow-light",width:390,height:844,light:true},{name:"busy-both",width:390,height:844,busy:true},{name:"short-question",width:390,height:320,busy:true,question:true,long:true},{name:"long-files",width:390,height:844,long:true},{name:"todo-only",width:390,height:844,busy:true,todos:true},{name:"tight-menu",width:289,height:844,empty:true,menu:true},{name:"empty",width:390,height:844,empty:true},{name:"error",width:390,height:844,error:true},{name:"model-wide",width:1440,height:900,empty:true,model:true},{name:"model-390",width:390,height:844,empty:true,model:true},{name:"model-289",width:289,height:844,empty:true,model:true}];
   for(const scenario of scenarios){
     const page=await browser.newPage({viewport:{width:scenario.width,height:scenario.height}});page.setDefaultTimeout(15_000);
     const consoleEvents=[];page.on("console",msg=>consoleEvents.push({level:msg.type(),text:msg.text()}));page.on("pageerror",e=>consoleEvents.push({level:"error",text:e.message}));
@@ -82,6 +85,21 @@ try {
         const bounds=await page.getByTestId("model-dropdown").boundingBox();
         assert.ok(bounds.x>=0&&bounds.x+bounds.width<=scenario.width+1&&bounds.y>=0&&bounds.y+bounds.height<=scenario.height+1,"Model menu must fit narrow sidebar viewport");
         await capture("model-dropdown");await page.keyboard.press("Escape");
+      }
+      if(scenario.model){
+        const trigger=page.getByTestId("model-select");
+        assert.equal(await trigger.getAttribute("title"),LONG_MODELS[0],"Trigger hover text must be the full ID");
+        const bar=await page.evaluate(()=>{const box=s=>document.querySelector(s)?.getBoundingClientRect().toJSON();const label=document.querySelector('[data-testid="model-select"] .tc-model-picker-trigger-label');return {mode:box('[data-testid="mode-select"]'),model:box('.tc-field--model'),context:box('[data-testid="context-ratio"]'),send:box('[data-testid="send-button"]'),bar:box('.tc-composer__bar'),labelTruncated:label.scrollWidth>label.clientWidth};});
+        assert.ok(bar.mode.right<=bar.model.left+1&&bar.model.right<=bar.context.left+1&&bar.context.right<=bar.send.left+1&&bar.send.right<=bar.bar.right+1,`Composer controls must not overlap: ${JSON.stringify(bar)}`);
+        if(scenario.width>=1000)assert.equal(bar.labelTruncated,false,"Wide composer must show the whole model ID");
+        await trigger.focus();await page.keyboard.press("Enter");
+        const menu=page.getByTestId("model-dropdown");await menu.waitFor();
+        const rows=await menu.locator(".tc-model-picker-option-id").evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect(),m=n.closest('[data-testid="model-dropdown"]').getBoundingClientRect();return {text:n.textContent,clipped:n.scrollWidth>n.clientWidth+1,inside:r.left>=m.left-1&&r.right<=m.right+1};}));
+        assert.deepEqual(rows.map(r=>r.text),LONG_MODELS);
+        assert.ok(rows.every(r=>!r.clipped&&r.inside),`Every menu row must show the whole ID: ${JSON.stringify(rows)}`);
+        const bounds=await menu.boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=scenario.width+1,"Model menu must fit the viewport");
+        await capture("model-menu");await page.keyboard.press("Escape");
+        results.push({scenario:`${scenario.name}-model`,bar,rows,passed:true});
       }
       await capture("expanded");results.push({scenario:scenario.name,geometry,passed:true});
       if(scenario.name==="busy-both"){

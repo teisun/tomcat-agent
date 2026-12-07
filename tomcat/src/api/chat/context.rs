@@ -866,6 +866,9 @@ impl ChatContext {
         plan_runtime.set_verify_gate_mode(config.plan.verify_gate.clone());
         plan_runtime.set_max_code_review_rounds(config.plan.max_code_review_rounds);
         plan_runtime.attach_workspace_root(agent_workspace_dir.clone());
+        if let Some(project_root) = session_project_root.clone() {
+            plan_runtime.attach_project_root(project_root);
+        }
         plan_runtime.attach_bash_task_registry(bash_task_registry.clone());
         plan_runtime.set_expose_skills_to_reviewer(config.skills.expose_to_reviewer);
         plan_runtime.attach_checkpoint_store(checkpoint_store.clone());

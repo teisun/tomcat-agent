@@ -47,8 +47,9 @@ fn plan_mode_rejects_writes_outside_plans_dir() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    let err = enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, &outside)
-        .expect_err("PLAN 期写 plans/ 外路径应拒");
+    let err =
+        enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, &outside, None)
+            .expect_err("PLAN 期写 plans/ 外路径应拒");
     assert!(matches!(err, WritePathDenied::PlanModeOnlyPlanFiles { .. }));
 }
 
@@ -57,7 +58,7 @@ fn plan_mode_allows_writes_inside_plans_dir() {
     let _g = home_lock().lock().unwrap();
     let home = setup_home();
     let target = home.path.join(".tomcat/plans/foo.plan.md");
-    enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, &target)
+    enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, &target, None)
         .expect("PLAN 期写 plans/ 内 .md 应放行");
 }
 
@@ -66,7 +67,7 @@ fn exec_mode_rejects_writes_to_any_plans_dir_file() {
     let _g = home_lock().lock().unwrap();
     let home = setup_home();
     let target = home.path.join(".tomcat/plans/foo.plan.md");
-    let err = enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &target)
+    let err = enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &target, None)
         .expect_err("EXEC 期写任何 plans/ 路径都应拒");
     assert!(matches!(
         err,
@@ -79,7 +80,7 @@ fn executing_plan_write_denial_describes_lifecycle_and_keeps_update_plan_hint() 
     let _g = home_lock().lock().unwrap();
     let home = setup_home();
     let target = home.path.join(".tomcat/plans/foo.plan.md");
-    let err = enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &target)
+    let err = enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &target, None)
         .expect_err("an executing plan must reject raw writes");
     let message = err.to_string();
     assert!(!message.contains("EXEC"));
@@ -92,7 +93,7 @@ fn exec_mode_allows_writes_outside_plans_dir() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &outside)
+    enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &outside, None)
         .expect("EXEC 期写 plans/ 外路径应放行");
 }
 
@@ -101,7 +102,7 @@ fn chat_mode_does_not_restrict() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    enforce_write_path_policy(AgentMode::Chat, false, SubagentKind::Other, &outside)
+    enforce_write_path_policy(AgentMode::Chat, false, SubagentKind::Other, &outside, None)
         .expect("CHAT 期不做路径限制");
 }
 
@@ -135,7 +136,7 @@ fn old_plan_state_equivalents_preserve_the_raw_write_guard_matrix() {
 
     for (old_state, mode, executing, path, allowed) in cases {
         assert_eq!(
-            enforce_write_path_policy(mode, executing, SubagentKind::Other, path).is_ok(),
+            enforce_write_path_policy(mode, executing, SubagentKind::Other, path, None).is_ok(),
             allowed,
             "{old_state} equivalent must preserve its raw-write decision for {}",
             path.display()
@@ -148,9 +149,14 @@ fn reviewer_subagent_must_target_plan_files() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    let err =
-        enforce_write_path_policy(AgentMode::Chat, false, SubagentKind::PlanReviewer, &outside)
-            .expect_err("reviewer 不能写 plans/ 外路径");
+    let err = enforce_write_path_policy(
+        AgentMode::Chat,
+        false,
+        SubagentKind::PlanReviewer,
+        &outside,
+        None,
+    )
+    .expect_err("reviewer 不能写 plans/ 外路径");
     assert!(matches!(err, WritePathDenied::ReviewerOnlyPlanFiles));
 }
 
@@ -159,8 +165,14 @@ fn reviewer_subagent_allows_tilde_expanded_plan_file() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let target = std::path::PathBuf::from("~/.tomcat/plans/foo.plan.md");
-    enforce_write_path_policy(AgentMode::Chat, false, SubagentKind::PlanReviewer, &target)
-        .expect("reviewer 应接受 ~ 展开的 plans 路径");
+    enforce_write_path_policy(
+        AgentMode::Chat,
+        false,
+        SubagentKind::PlanReviewer,
+        &target,
+        None,
+    )
+    .expect("reviewer 应接受 ~ 展开的 plans 路径");
 }
 
 #[test]
@@ -168,10 +180,113 @@ fn code_reviewer_is_always_read_only() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let target = std::path::PathBuf::from("/tmp/foo.txt");
-    let err =
-        enforce_write_path_policy(AgentMode::Chat, false, SubagentKind::CodeReviewer, &target)
-            .expect_err("code reviewer 任意写路径都应拒绝");
+    let err = enforce_write_path_policy(
+        AgentMode::Chat,
+        false,
+        SubagentKind::CodeReviewer,
+        &target,
+        None,
+    )
+    .expect_err("code reviewer 任意写路径都应拒绝");
     assert!(matches!(err, WritePathDenied::CodeReviewerReadOnly));
+}
+
+/// A project with real `.agents/{scripts,skills}` dirs, a business file, and a sibling
+/// directory whose name shares the `scripts` prefix.
+fn project_fixture() -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap();
+    for dir in [
+        ".agents/scripts",
+        ".agents/skills",
+        ".agents/scripts-old",
+        "src",
+    ] {
+        std::fs::create_dir_all(project.path().join(dir)).unwrap();
+    }
+    project
+}
+
+fn plan_write(target: &std::path::Path, root: Option<&std::path::Path>) -> bool {
+    enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, target, root).is_ok()
+}
+
+#[test]
+fn plan_mode_allows_project_scripts_including_new_nested_dirs() {
+    let _g = home_lock().lock().unwrap();
+    let _home = setup_home();
+    let project = project_fixture();
+    let root = project.path();
+    for target in [
+        root.join(".agents/scripts/probe.py"),
+        root.join(".agents/scripts/not/yet/created/probe.sh"),
+    ] {
+        assert!(
+            plan_write(&target, Some(root)),
+            "{} should be allowed",
+            target.display()
+        );
+    }
+}
+
+#[test]
+fn plan_mode_script_exception_does_not_widen_anything_else() {
+    let _g = home_lock().lock().unwrap();
+    let _home = setup_home();
+    let project = project_fixture();
+    let other = project_fixture();
+    let root = project.path();
+    let denied = [
+        root.join("src/main.rs"),
+        root.join(".agents/skills/x/SKILL.md"),
+        root.join(".agents/scripts-old/probe.py"),
+        root.join(".agents/scripts"),
+        root.join(".agents/scripts/../../src/main.rs"),
+        root.join(".agents/mcp.json"),
+        other.path().join(".agents/scripts/probe.py"),
+    ];
+    for target in &denied {
+        assert!(
+            !plan_write(target, Some(root)),
+            "{} must stay denied",
+            target.display()
+        );
+    }
+    // Without a session project root the exception does not exist.
+    assert!(!plan_write(&root.join(".agents/scripts/probe.py"), None));
+    // Reviewers never get it, even when a root is passed.
+    let target = root.join(".agents/scripts/probe.py");
+    for subagent in [SubagentKind::PlanReviewer, SubagentKind::CodeReviewer] {
+        assert!(
+            enforce_write_path_policy(AgentMode::Plan, false, subagent, &target, Some(root))
+                .is_err()
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn plan_mode_rejects_scripts_dir_or_entries_linking_out_of_project() {
+    let _g = home_lock().lock().unwrap();
+    let _home = setup_home();
+    let outside = tempfile::tempdir().unwrap();
+
+    // `.agents/scripts` itself is a link to somewhere else.
+    let linked_root = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(linked_root.path().join(".agents")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), linked_root.path().join(".agents/scripts")).unwrap();
+    assert!(!plan_write(
+        &linked_root.path().join(".agents/scripts/probe.py"),
+        Some(linked_root.path())
+    ));
+
+    // A link inside the scripts dir that points at business code.
+    let project = project_fixture();
+    let root = project.path();
+    std::os::unix::fs::symlink(root.join("src"), root.join(".agents/scripts/src-link")).unwrap();
+    assert!(!plan_write(
+        &root.join(".agents/scripts/src-link/main.rs"),
+        Some(root)
+    ));
 }
 
 const SAMPLE_PLAN: &str =

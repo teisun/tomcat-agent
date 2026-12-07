@@ -4,13 +4,17 @@ use regex::Regex;
 
 use super::types::WebFetchFormat;
 
-static HTML_NOISE_REGEXES: LazyLock<[Regex; 4]> = LazyLock::new(|| {
-    [
-        Regex::new(r"(?is)<script\b[^>]*>.*?</script>").expect("valid script cleanup regex"),
-        Regex::new(r"(?is)<style\b[^>]*>.*?</style>").expect("valid style cleanup regex"),
-        Regex::new(r"(?is)<nav\b[^>]*>.*?</nav>").expect("valid nav cleanup regex"),
-        Regex::new(r"(?is)<footer\b[^>]*>.*?</footer>").expect("valid footer cleanup regex"),
-    ]
+/// One shared converter: noise elements are skipped on the parsed DOM, and table
+/// cells are never padded, so nested layout tables stay proportional to their text.
+static HTML_TO_MARKDOWN: LazyLock<htmd::HtmlToMarkdown> = LazyLock::new(|| {
+    htmd::HtmlToMarkdown::builder()
+        .options(htmd::options::Options {
+            pad_table_cells: false,
+            ul_bullet_spacing: 1,
+            ..Default::default()
+        })
+        .skip_tags(vec!["script", "style", "nav", "footer"])
+        .build()
 });
 
 static MARKDOWN_CLEANUP_RULES: LazyLock<[(Regex, &'static str); 7]> = LazyLock::new(|| {
@@ -57,8 +61,11 @@ pub(crate) fn render_textual_body(
 ) -> String {
     let raw = String::from_utf8_lossy(body);
     if looks_like_html(content_type, &raw) {
-        let cleaned = strip_html_noise(&raw);
-        let markdown = normalize_text(&html2md::parse_html(&cleaned));
+        // Parsing from memory cannot hit I/O; keep the source rather than panic if it ever does.
+        let converted = HTML_TO_MARKDOWN
+            .convert(raw.as_ref())
+            .unwrap_or_else(|_| raw.clone().into_owned());
+        let markdown = normalize_text(&converted);
         return match format {
             WebFetchFormat::Markdown => markdown,
             WebFetchFormat::Text => markdown_to_text(&markdown),
@@ -87,14 +94,6 @@ fn looks_like_html(content_type: &str, raw: &str) -> bool {
         || lower.starts_with("<html")
         || lower.contains("<body")
         || lower.contains("<article")
-}
-
-fn strip_html_noise(raw: &str) -> String {
-    let mut out = raw.to_string();
-    for re in HTML_NOISE_REGEXES.iter() {
-        out = re.replace_all(&out, "").into_owned();
-    }
-    out
 }
 
 fn markdown_to_text(markdown: &str) -> String {

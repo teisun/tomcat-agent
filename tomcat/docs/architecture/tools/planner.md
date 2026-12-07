@@ -283,7 +283,7 @@ ACP 使用 `agent_mode`、`plan_review`、`question_policy`、`plan_start` 四�
 | `current_mode()` | 稳定 LLM 工具目录下的 handler policy | `write/edit` 路径约束 | 说人话 |
 |-------------------|--------------------------|------------------------|--------|
 | `Chat` | 所有稳定内置工具下发；`create_plan` handler 引导先进入 PLAN | 任意路径（写 `~/.tomcat/plans/*.plan.md` 的 frontmatter 仍被 raw 拦截） | 普通 Agent：每个工具都可见，调用是否允许看策略。 |
-| `Planning` | 所有稳定内置工具下发；handler 允许 `create_plan` / `ask_question` | `write/edit/hashline_edit/delete` **仅允许** `~/.tomcat/plans/*.plan.md`；frontmatter 仍被 raw 拦截 | 调研、写计划、问用户、用 `update_plan` 调 todos；写工具只能动 plans/。 |
+| `Planning` | 所有稳定内置工具下发；handler 允许 `create_plan` / `ask_question` | `write/edit/hashline_edit/delete` **仅允许** `~/.tomcat/plans/*.plan.md`（主会话另可写/编辑、不可删当前项目 `.agents/scripts/` 下的调查脚本）；frontmatter 仍被 raw 拦截 | 调研、写计划、问用户、用 `update_plan` 调 todos；写工具只能动 plans/。 |
 | `Executing` | 所有稳定内置工具下发；handler 拒绝生命周期不允许的 `create_plan` / `ask_question` | **拒绝任何对 `~/.tomcat/plans/*` 的写**（含正文与 frontmatter） | 推进 plan 用 `update_plan`（默认指向 active plan）；plan 文件全禁写。 |
 | `Completed` | 同 `Chat` policy（瞬时态，通常不会停留到下一轮） | 同 `Chat` | 计划结束后立即收口回 Chat(retain)。 |
 | `Pending` | 同 `Chat` policy | 同 `Chat` | 等待 `/plan build` 续跑。 |

@@ -221,19 +221,31 @@
 
   | 候选 crate | wasm 兼容 | 体积 | 噪声剥离能力 | 决策 |
   |------------|-----------|------|---------------|------|
-  | [`html2md`](https://crates.io/crates/html2md) | ✅ | 小 | 中（默认剥 `<script>`/`<style>`） | **MVP 选**——成熟、API 简单、无 unsafe |
+  | [`htmd`](https://crates.io/crates/htmd) | ✅ | 小（+0.9 MB release） | DOM 级 `skip_tags` | **现用（2026-12）**——嵌套表格线性、Apache-2.0 |
+  | [`html2md`](https://crates.io/crates/html2md) 0.2.17 | ✅ | 小 | 中（默认剥 `<script>`/`<style>`） | ✗ 已替换：嵌套表格指数膨胀；GPL-3.0+ |
+  | `fast_html2md` 0.0.66 | ✅ | 中（+2.4 MB、108 crate） | lol_html 流式 | ✗ 段落不空行、feature 组合编译失败 |
   | `pulldown-cmark` 反向 | ✅ | 小 | 无（cmark 是 md→html 单向） | ✗ 反向需自写 |
   | 自写 turndown 子集 | ✅ | 大（自带规则集） | 完全可控 | ✗ 维护成本高 |
   | `scraper` + 手写规则 | ✅ | 中 | 完全可控 | ✗ 手写规则多 |
 
-  **MVP 选 `html2md`**；输出后追加一道 post-process（regex 删 `<style>...</style>`、`<script>...</script>`、`<nav>...</nav>` 残留），与 cc-fork-01 turndown rules（`removeAttributes` / `removeStyleTags` / `removeScriptTags` / `removeNavTags` / `removeFooterTags`）等价。
+  **现用 `htmd`**（`markdownify.rs` 的 `HTML_TO_MARKDOWN`）：`pad_table_cells=false`（表格不为对齐补空格）、`ul_bullet_spacing=1`，`skip_tags(["script","style","nav","footer"])` 在 DOM 上跳过噪声元素，取代旧的 4 条正则（正则会被嵌套 `<nav>` 与脚本内 `"</script>"` 字样骗过），与 cc-fork-01 turndown rules 等价。
+
+  **为什么换掉 `html2md`（2026-12）**：报纸版面用表格套表格排版，`html2md` 每层都为列对齐补空格并把下层已补的空格再算进列宽。同一批原页实测：
+
+  | 输入 | html2md 0.2.17 | htmd 0.7 |
+  |---|---|---|
+  | cnstock A14（45 KB） | 72 MB，96.7% 空格，0.8 s | 12.5 KB，汉字 1,790/1,790 |
+  | epaper A14（45 KB） | 6 s 内超 1 GiB 被杀 | 11.1 KB，汉字 1,130/1,130 |
+  | epaper A02（101 KB） | 6 s 内超 1 GiB 被杀 | 29.6 KB，汉字 1,510/1,510 |
+
+  普通页（Rust Book ch03-02、RFC 9110）新旧输出的词与链接基本一致；差异只在写法：标题用 `# `、表格不补空格、URL 中 `'` 编码为 `%27`、`<url>` 自动链接渲染为链接。离线复测：`TOMCAT_WEB_FETCH_SAMPLES=<含 .htm/.html 的目录> cargo test --lib real_page_samples -- --ignored --nocapture`。回归由 `markdownify_test.rs` 的 8 层嵌套表格用例把关。
 
 - **缓存**（[`cache.rs`](../../../src/core/tools/web_fetch/cache.rs)）：MokaCache `<CacheKey, WebFetchOutput>`，key=`(canonical_url, format)`；TTL=15 min；total_weight 上限 50 MB（按 `result` + `persisted_output_path` 元数据估算）；命中 → `cached=true` 不发 HTTP，**也不**重新落盘（直接返回上次的 `persisted_output_path`）。
 - **正文体积分流**（替代旧「纯尾部截断」）：markdownify 后按 `MAX_MARKDOWN_LENGTH (=100_000)` 字符**分流**——
   - `result.chars().count() ≤ MAX_MARKDOWN_LENGTH` → 整篇 inline 进 `result`，`persisted_output_path=null`、`total_chars=result.chars().count()`（最常见，1 轮拿到全文）。
   - `> MAX_MARKDOWN_LENGTH` → **不截断丢内容**：把**完整 md** 落盘到 `tool-results/web-fetch-<hash>.md`（与二进制落盘同一目录/注入框架，见 §2.4.4），`result` 仅放前 `MARKDOWN_HEAD_CHARS (=2_000)` 字符的 **head 预览**（在 UTF-8 字符边界切），并填 `persisted_output_path`、`total_chars=完整字符数`、`warnings += "markdown_persisted"`；head 尾部追加提示句「...full markdown persisted to <path> (total <N> chars); use search_files(target=content) to locate then read(offset=...) to page through」。
   - **为何不再纯截断**：落盘点在 `agent_trail_readonly_dirs` 内，对 `read` / `search_files`（均 `PermissionScope::Read`）由 gate Layer 3 直接 Allow（[`gate.rs::in_agent_readonly_set`](../../../src/core/permission/gate.rs)），模型可无损地分页精读，避免「超大页丢后半」。
-- **HTTP body 上限**：响应流式读 → 累计 byte 数 > `MAX_HTTP_CONTENT_LENGTH=10 MiB` → 中断读取并 `truncated=true + warnings += "http_oversize"`；不解 markdownify 完整文档（`html2md` 只接收前 10 MiB 字节）。
+- **HTTP body 上限**：响应流式读 → 累计 byte 数 > `MAX_HTTP_CONTENT_LENGTH=10 MiB` → 中断读取并 `truncated=true + warnings += "http_oversize"`；不解 markdownify 完整文档（转换器只接收前 10 MiB 字节）。
 
 ```text
   validate(url) → ok / Err(URL校验 / SSRF 守卫)
@@ -254,7 +266,7 @@
         ▼
   content-type 路由（PR-WF-B）：
         │
-        ├─ text/* / json / xml ──▶ html2md → post-process → 体积分流(inline / 落盘+head) → result
+        ├─ text/* / json / xml ──▶ htmd（DOM 级去噪）→ 体积分流(inline / 落盘+head) → result
         │
         └─ 其它 ──▶ persist → persisted_output_path
         │
@@ -264,7 +276,7 @@
 
 > **当前开发批次说明**：PR-WF-D 的 host 级权限 gate 暂不接入此流程；本期网络安全边界仅由 `validate.rs` 的 URL 校验 / SSRF 守卫承担。
 
-**说人话**：URL 先过校验（长度、凭证、scheme、hostname 形态、**IP literal（含公网）**——最后一项是 tomcat 比 cc-fork 客户端更严的地方），**http 入参在首跳前就地升 https**（对齐 cc-fork `getURLMarkdownContent`），缓存命中早返；reqwest **不**自动 follow redirect，自己一跳跳查 `isPermittedRedirect`（**含跨协议 Location → 停**）；正文走 `html2md` + 后处理删 script/style/nav；二进制走 PR-WF-B 落盘路径；正文超 100k 字符**整篇落盘**（不丢内容）+ 回执给 head 预览 + 路径 + `total_chars` + warning，模型再用 `search_files`/`read` 分页精读。
+**说人话**：URL 先过校验（长度、凭证、scheme、hostname 形态、**IP literal（含公网）**——最后一项是 tomcat 比 cc-fork 客户端更严的地方），**http 入参在首跳前就地升 https**（对齐 cc-fork `getURLMarkdownContent`），缓存命中早返；reqwest **不**自动 follow redirect，自己一跳跳查 `isPermittedRedirect`（**含跨协议 Location → 停**）；正文走 `htmd`（解析时跳过 script/style/nav/footer）；二进制走 PR-WF-B 落盘路径；正文超 100k 字符**整篇落盘**（不丢内容）+ 回执给 head 预览 + 路径 + `total_chars` + warning，模型再用 `search_files`/`read` 分页精读。
 
 #### 2.4.3 PR-WF-D：域名权限（`PermissionGate::Domain`，路线图后置；当前开发批次不做）
 
@@ -413,7 +425,7 @@
 | 术语 | 语义（大白话） | 数据载体 | 行为约束 | 说人话 |
 |------|----------------|----------|----------|--------|
 | **`url`** | 模型给的目标地址 | `WebFetchArgs.url: String` | 必填、长度 ≤2000、有 scheme + host、不含凭证、host 必须有 `.` 且**不能是任意 IP literal（私网 / 公网均拒）** | 一个标准 http(s):// URL，不许带密码，也不许直接写 IP。 |
-| **`markdownify`** | HTML → Markdown 的过程 | `web_fetch/markdownify.rs` | 走 `html2md` + post-process（删 `<script>`/`<style>`/`<nav>`/`<footer>` 残留）；与 cc-fork-01 turndown 规则等价 | 把网页的代码壳子剥掉，留下文字。 |
+| **`markdownify`** | HTML → Markdown 的过程 | `web_fetch/markdownify.rs` | 走 `htmd`，解析时用 `skip_tags` 跳过 `<script>`/`<style>`/`<nav>`/`<footer>`；与 cc-fork-01 turndown 规则等价 | 把网页的代码壳子剥掉，留下文字。 |
 | **preapproved hosts** | 启动即放行、不需问用户的域名 | `[tools.web_fetch] preapproved_hosts: Vec<String>` | gate 决策链 step 2；命中 → `Allow(grant=BuiltinDefault)` | 「这几个站永远直接抓，别问」。 |
 | **domain rule** | gate 决策链上对域名的判断条件 | [`permission/path_rule.rs`](../../../src/core/permission/path_rule.rs) 同框架的 domain 子集 | 优先级：blocked > preapproved > session > allowed > 默认 | 几条规则按顺序对照，命中谁谁说了算。 |
 | **redirect off-host** | 重定向到非同源/非 `www.` 的目标 | `redirect.rs::isPermittedRedirect` 返 false | 不 follow，返回结构化 `RedirectInfo { original_url, redirect_url, status_code }` 给模型 | 跨域跳转就停下来，让模型自己拿新 url 重发。 |
@@ -589,7 +601,7 @@ RedirectInfo {
 │  ├ validate.rs       • validate_url: 长度 / 凭证 / scheme / 任意 IP literal / 单段 host│
 │  ├ redirect.rs       • isPermittedRedirect + redirect 循环（≤10 跳）        │
 │  ├ fetcher.rs        • reqwest GET 主流程 + content-type 路由                │
-│  ├ markdownify.rs    • html2md + 后处理（剥 script/style/nav）               │
+│  ├ markdownify.rs    • htmd + skip_tags（剥 script/style/nav/footer） │
 │  ├ cache.rs          • Moka LRU + TTL；50 MB / 15 min                       │
 │  └ persist.rs        • 二进制落盘到 tool-results/，复用 resolve_agent_trail_dir│
 └───────────────────────────────┬────────────────────────────────────────────┘
@@ -659,7 +671,7 @@ LLM        tool_exec      web_fetch/mod   validate   gate      fetcher    redire
  │             │                │                                  │  └─ off-host ─▶ return RedirectInfo│                  │
  │             │                │                                  │  ◀──────── 200 ────│              │                  │
  │             │                │                                  │ inspect content-type              │                  │
- │             │                │                                  │  ┌─ text/* ─▶─────────────────────▶│ html2md + 分流   │
+ │             │                │                                  │  ┌─ text/* ─▶─────────────────────▶│ htmd + 分流      │
  │             │                │                                  │  │                                 │                  │
  │             │                │                                  │  └─ binary ─▶─────────────────────▶│ persist 落盘     │
  │             │                │◀─────────────────────────────────│ WebFetchOutput                    │                  │
@@ -805,7 +817,7 @@ LLM        tool_exec      web_fetch/mod   validate   gate      fetcher    redire
                                                  │
                 ┌───────────────┬─────────────────┴────────────────┐
                 ▼               ▼                                  ▼
-          html2md             persist                      markdown 超阈值落盘
+          htmd               persist                      markdown 超阈值落盘
           失败                 失败（IO/磁盘满）              warnings+="markdown_persisted"
           warnings+=          AppError::Tool                result=head 预览
           "markdownify_       ("persist failed: ...")        + persisted_output_path

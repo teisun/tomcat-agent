@@ -174,7 +174,8 @@ struct ToolExecCtx<'a> {
 
 impl ToolExecCtx<'_> {
     /// Check the resolved write target, including reviewer calls without a parent runtime.
-    fn enforce_write_path_policy(&self, path: &str) -> Result<(), String> {
+    /// `creates_or_edits` is false for delete, which never gets the project-script exception.
+    fn enforce_write_path_policy(&self, path: &str, creates_or_edits: bool) -> Result<(), String> {
         use crate::core::agent_loop::types::SubagentType;
         use crate::core::plan_runtime::safety::{enforce_write_path_policy, SubagentKind};
         use crate::core::session::manager::AgentMode;
@@ -187,12 +188,17 @@ impl ToolExecCtx<'_> {
         if self.plan_runtime.is_none() && subagent == SubagentKind::Other {
             return Ok(());
         }
+        let project_scripts_root = self
+            .plan_runtime
+            .filter(|_| creates_or_edits && self.subagent_type == SubagentType::User)
+            .and_then(|rt| rt.project_root());
         enforce_write_path_policy(
             self.plan_runtime.map_or(AgentMode::Chat, |rt| rt.mode()),
             self.plan_runtime
                 .is_some_and(|rt| rt.executing_plan_id().is_some()),
             subagent,
             std::path::Path::new(path),
+            project_scripts_root.as_deref(),
         )
         .map_err(|denied| denied.to_string())
     }
@@ -561,7 +567,7 @@ async fn execute_tool_tuple_full(
             .and_then(|v| v.as_str())
             .filter(|p| !p.is_empty())
         {
-            if let Err(denied) = ctx.enforce_write_path_policy(path) {
+            if let Err(denied) = ctx.enforce_write_path_policy(path, tc.name != "delete") {
                 return (denied, true, Vec::new());
             }
         }

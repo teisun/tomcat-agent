@@ -1,8 +1,14 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-05 22:01 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-08 01:45 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.19 / EXT 0.2.38
+### 发布候选：CLI 0.2.20 / EXT 0.2.39
+
+- **DONE**：`web_fetch` 的 HTML 转换从 `html2md 0.2.17` 换成 `htmd 0.7`，表格不再为对齐补空格，去噪改在 DOM 上跳过 `script/style/nav/footer`。三份报纸原页由 72 MB / 超 1 GiB 内存降到 11–30 KB，汉字无丢失。Composer 模型控件去掉 260px 上限，菜单行换行显示完整 ID，触发器悬停显示全名。Plan 主会话可写/编辑当前项目 `.agents/scripts/`（不可删除，子角色、链接出项目、无项目根时拒绝）。
+- **INTERFACE**：`enforce_write_path_policy` 新增 `project_scripts_root` 参数；`PlanRuntime::attach_project_root` 只接会话显式项目根。依赖：移除 `html2md`（连带 `jni`、`html5ever 0.39` 组），新增 `htmd`。输出写法变化：标题用 `# `、表格不补空格。
+- **BLOCKED**：无本次引入的阻塞。gate-fast 中 clippy（`tests/worker_quota_e2e.rs:141`）、lib 3 项（`prompts::load_test`）、integration 5 项（prompt 体积、工具目录文档、集成分类、后台 follow-up）在未改动的 `6e21133d` 上同样失败。未测覆盖率；Windows 链接用例与三平台构建由 CI 验证。
+
+### 已发布：CLI 0.2.19 / EXT 0.2.38
 
 - **DONE**：保留选定的 `write-plans` 文案：图中已讲清的流程不再用文字复述，配文只补未讲清的限制。隔离实验的模型首稿仍有少量复述；这是写作指引，不是自动去重。
 - **INTERFACE**：平台 VSIX 内置 CLI `0.2.19`，纯扩展需更新外部 CLI 才能使用新版指引。相对 `ext-v0.2.37` 无接口、格式或依赖变更；见 [0.2.38 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0238)。

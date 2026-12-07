@@ -286,6 +286,7 @@ export function ModelPicker({
         ].join(" ")}
         data-testid={testId}
         disabled={disabled || models.length === 0}
+        title={triggerLabel}
         onClick={() => {
           setOpen((value) => {
             const nextOpen = !value;

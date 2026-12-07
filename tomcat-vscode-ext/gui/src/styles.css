@@ -913,11 +913,14 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
   min-width: 0;
 }
 
+/* Menu rows: long IDs often differ only in their suffix, so wrap instead of ellipsizing. */
+.tc-model-picker-option .tc-model-picker-option-label {
+  white-space: normal;
+}
+
 .tc-model-picker-option-id {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .tc-model-picker-option-effort {
@@ -4900,9 +4903,8 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 }
 
 .tc-field--model {
-  /* Keep the model control legible without letting it consume the composer bar. */
+  /* Grow to the full label when there is room; shrink (and ellipsize) only when there is not. */
   flex: 0 1 auto;
-  max-width: 260px;
   min-width: 0;
   position: relative;
 }

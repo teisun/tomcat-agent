@@ -84,6 +84,38 @@ describe("ModelPicker", () => {
     expect(screen.getByTestId("thinking-level-dropdown")).toBeTruthy();
   });
 
+  it("exposes the full suffix-distinguished ID on the trigger and selects the exact model from the keyboard", () => {
+    const prefix = "magpie/cursor/claude-opus-5-5";
+    const models: ModelPickerModel[] = [
+      { id: `${prefix}@300k`, selectedReasoningLevel: "high", supportedReasoningLevels: ["high", "xhigh"] },
+      { id: `${prefix}@1m`, selectedReasoningLevel: "high", supportedReasoningLevels: ["high", "xhigh"] },
+    ];
+    const onSelectModel = vi.fn();
+    const { rerender } = render(
+      <ModelPicker models={models} onSelectModel={onSelectModel} selectedModelId={models[0].id} />,
+    );
+    const trigger = screen.getByTestId("model-select");
+    expect(trigger.title).toContain(`${prefix}@300k`);
+    expect(trigger.textContent).toContain(`${prefix}@300k`);
+
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(trigger); // native buttons turn Enter into a click
+    const target = within(modelOption(`${prefix}@1m`)).getByText(`${prefix}@1m`).closest("button");
+    if (!(target instanceof HTMLButtonElement)) throw new Error("select button missing");
+    fireEvent.keyDown(target, { key: "Enter" });
+    fireEvent.click(target);
+    expect(onSelectModel).toHaveBeenCalledWith(`${prefix}@1m`);
+    expect(screen.queryByTestId("model-dropdown")).toBeNull();
+
+    rerender(
+      <ModelPicker disabled models={models} onSelectModel={onSelectModel} selectedModelId={models[0].id} />,
+    );
+    expect(screen.getByTestId("model-select").title).toContain(`${prefix}@300k`);
+    fireEvent.click(screen.getByTestId("model-select"));
+    expect(screen.queryByTestId("model-dropdown")).toBeNull();
+  });
+
   function openConfig(row: HTMLElement) {
     fireEvent.mouseEnter(row);
     fireEvent.click(

@@ -639,6 +639,134 @@ async fn batch_edit_enforces_plan_policy_per_target() {
     }
 }
 
+/// PLAN-mode main session: project scripts can be created and edited through the real
+/// dispatcher; business files in the same batch and deleting scripts stay denied.
+#[tokio::test]
+#[serial_test::serial(env_lock)]
+#[allow(clippy::await_holding_lock)] // HOME is process-global; this fixture holds the shared test lock.
+async fn plan_mode_main_session_may_write_project_scripts_only() {
+    use crate::core::plan_runtime::PlanRuntime;
+
+    let _home_lock = crate::test_support::home_env_lock().lock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    struct RestoreHome(Option<std::ffi::OsString>);
+    impl Drop for RestoreHome {
+        fn drop(&mut self) {
+            match &self.0 {
+                Some(value) => std::env::set_var("HOME", value),
+                None => std::env::remove_var("HOME"),
+            }
+        }
+    }
+    let _restore = RestoreHome(std::env::var_os("HOME"));
+    std::env::set_var("HOME", home.path());
+    std::fs::create_dir_all(home.path().join(".tomcat/plans")).unwrap();
+    // The project lives under the gate's authorized dir, so only the Plan guard decides.
+    let project = home.path().join("project");
+    std::fs::create_dir_all(project.join("src")).unwrap();
+    let source = project.join("src/lib.rs");
+    std::fs::write(&source, "original body\n").unwrap();
+    let script = project.join(".agents/scripts/probe.py");
+    let primitive = make_executor(home.path());
+    let state = Arc::new(ReadFileState::new());
+
+    let runtime = PlanRuntime::new("scripts-session");
+    runtime.attach_project_root(project.clone());
+    runtime.enter_plan().unwrap();
+    let exec = |tc: ToolCallInfo, subagent: SubagentType| {
+        let primitive = primitive.clone();
+        let state = state.clone();
+        let runtime = runtime.clone();
+        async move {
+            execute_tool_full(
+                &primitive,
+                &None,
+                &None,
+                Some(&state),
+                None,
+                None,
+                None,
+                Some(&runtime),
+                None,
+                subagent,
+                &tokio_util::sync::CancellationToken::new(),
+                &tc,
+                None,
+                None,
+            )
+            .await
+        }
+    };
+
+    // The scripts directory does not exist yet: write creates it.
+    let written = exec(
+        make_tc(
+            "write",
+            serde_json::json!({"path": script, "content": "original body\n"}),
+        ),
+        SubagentType::User,
+    )
+    .await;
+    assert!(!written.is_error, "{}", written.model_text);
+    assert_eq!(std::fs::read_to_string(&script).unwrap(), "original body\n");
+
+    // An Explorer child in the same Plan session gets no exception (it is refused even earlier,
+    // by its read-only tool allowlist).
+    let explorer = exec(
+        make_tc(
+            "write",
+            serde_json::json!({"path": project.join(".agents/scripts/x.py"), "content": "x"}),
+        ),
+        SubagentType::Explorer,
+    )
+    .await;
+    assert!(explorer.is_error, "{}", explorer.model_text);
+    assert!(!project.join(".agents/scripts/x.py").exists());
+
+    seed_read(&primitive, &state, &script).await;
+    seed_read(&primitive, &state, &source).await;
+    let edited = exec(
+        make_tc(
+            "edit",
+            serde_json::json!({"files": [
+                {"path": script, "edits": [{"old_content": "original body", "new_content": "changed body"}]},
+                {"path": source, "edits": [{"old_content": "original body", "new_content": "changed body"}]}
+            ]}),
+        ),
+        SubagentType::User,
+    )
+    .await;
+    let entries = files_display(&edited);
+    assert_eq!(
+        status_of(&entries, "probe.py"),
+        Some(ToolDisplayFileStatus::Applied),
+        "{}",
+        edited.model_text
+    );
+    assert_eq!(
+        status_of(&entries, "lib.rs"),
+        Some(ToolDisplayFileStatus::Failed),
+        "{}",
+        edited.model_text
+    );
+    assert!(std::fs::read_to_string(&script)
+        .unwrap()
+        .contains("changed body"));
+    assert_eq!(std::fs::read_to_string(&source).unwrap(), "original body\n");
+
+    let deleted = exec(
+        make_tc("delete", serde_json::json!({"path": script})),
+        SubagentType::User,
+    )
+    .await;
+    assert!(
+        deleted.is_error && deleted.model_text.contains("In PLAN mode"),
+        "{}",
+        deleted.model_text
+    );
+    assert!(script.exists());
+}
+
 #[tokio::test]
 async fn batch_edit_applies_every_passing_file() {
     let dir = tempfile::tempdir().unwrap();

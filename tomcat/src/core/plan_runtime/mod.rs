@@ -333,6 +333,8 @@ pub struct PlanRuntime {
     completion_guard_stalled: parking_lot::Mutex<std::collections::HashSet<String>>,
     /// 根 Agent 工作区；无工作区（大多数纯单测 / 非 Git 项目）时跳过代码 diff 门禁。
     workspace_root: Mutex<Option<PathBuf>>,
+    /// Session's explicit project root; enables PLAN-mode writes to `<root>/.agents/scripts/`.
+    project_root: Mutex<Option<PathBuf>>,
     /// 后台 bash 任务账本，用于核验 green build 证据。
     bash_task_registry: Mutex<Option<Arc<crate::core::tools::primitive::BashTaskRegistry>>>,
     /// 当前会话正在用的主模型。run loop 每回合写入，reviewer / verifier 派发时读取——
@@ -492,6 +494,7 @@ impl PlanRuntime {
             completion_guard_observations: parking_lot::Mutex::new(std::collections::HashMap::new()),
             completion_guard_stalled: parking_lot::Mutex::new(std::collections::HashSet::new()),
             workspace_root: Mutex::new(None),
+            project_root: Mutex::new(None),
             bash_task_registry: Mutex::new(None),
             session_model: parking_lot::Mutex::new(None),
             ask_question_panel: Mutex::new(None),
@@ -990,6 +993,15 @@ impl PlanRuntime {
 
     pub fn workspace_root(&self) -> Option<PathBuf> {
         self.workspace_root.lock().clone()
+    }
+
+    /// Only an explicit session project root qualifies; workspace fallbacks never do.
+    pub fn attach_project_root(&self, project_root: PathBuf) {
+        *self.project_root.lock() = Some(project_root);
+    }
+
+    pub fn project_root(&self) -> Option<PathBuf> {
+        self.project_root.lock().clone()
     }
 
     pub async fn next_action(&self, frontmatter: &file_store::PlanFileFrontmatter) -> NextAction {

@@ -24,7 +24,9 @@ mode, each tool schema defines its own arguments and mechanics, and [Plan Struct
   `update_plan` overwrites anything you put between the markers.
 - Investigation in PLAN mode is read-only. `bash` is **not** path-guarded, so it must not modify
   repository files; only the write tools are restricted to `~/.tomcat/plans/*.plan.md` by
-  `safety::enforce_write_path_policy`.
+  `safety::enforce_write_path_policy`. The one exception: the main session may write or edit
+  (not delete) investigation scripts under the current project's `.agents/scripts/`; never use
+  them to change business code.
 
 ## Gates
 
