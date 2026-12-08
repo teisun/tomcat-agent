@@ -1192,16 +1192,16 @@ async fn assert_controller_shell_stop(close_session: bool) {
         .unwrap()
         .len();
     assert_eq!(unsafe { libc::kill(b_pid, 0) }, 0);
-    let before = std::fs::metadata(fx.0.workspace.join("b.ticks"))
-        .unwrap()
-        .len();
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(
-        std::fs::metadata(fx.0.workspace.join("b.ticks"))
-            .unwrap()
-            .len()
-            > before
-    );
+    let b_ticks = fx.0.workspace.join("b.ticks");
+    let before = std::fs::metadata(&b_ticks).unwrap().len();
+    tokio::time::timeout(WAIT, async {
+        while std::fs::metadata(&b_ticks).unwrap().len() == before {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("session B's shell must continue writing after A disconnects");
+    assert!(std::fs::metadata(&b_ticks).unwrap().len() > before);
     assert_eq!(
         std::fs::metadata(fx.0.workspace.join("a.ticks"))
             .unwrap()

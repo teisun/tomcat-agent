@@ -341,7 +341,7 @@ fn write_plans_preserves_heading_and_reader_contracts() {
     assert!(PLAN_STRUCTURE.contains(
         "Use the equivalent labels in the plan's language; always include both the label and the number."
     ));
-    assert!(PLAN_STRUCTURE.contains("Do not invent a root cause for a new requirement."));
+    assert!(PLAN_STRUCTURE.contains("需求部分不填写根本原因和佐证材料"));
     assert!(WRITING_STANDARDS.contains("以图（ASCII 图或 Mermaid 流程图）为主、文字为辅"));
     assert!(WRITING_STANDARDS.contains("所有文字输出都必须简明扼要、言简意赅"));
     assert!(
@@ -467,16 +467,15 @@ fn write_plans_chapter_table_and_skeletons_keep_distinct_nested_sections() {
     assert!(
         PLAN_STRUCTURE.contains("Add a chapter only for content that no required section can hold")
     );
-    assert!(PLAN_STRUCTURE
-        .contains("UI Mockup is a separate subsection under Solution, included only as needed."));
+    assert!(PLAN_STRUCTURE.contains("UI 原型是方案下的独立子章节，仅在需要时添加。"));
     assert!(PLAN_STRUCTURE.contains("Other optional chapters -> Acceptance -> Todos Board"));
     for rule in [
         "Chapter Title (English Canonical Name)",
         "Bold text and list items are not substitutes for headings.",
         "Keep every required subsection, even in a small plan.",
-        "Omit Root Cause and Evidence for requirements.",
-        "For issues, include text and add a diagram as needed.",
-        "Solution Explanation includes a diagram and text（",
+        "Omit this section for requirements.",
+        "问题解释，必要时附上图示",
+        "图里讲清的流程不再用文字复述",
         "Include the six-column table from §2.2.",
     ] {
         assert!(PLAN_STRUCTURE.contains(rule), "missing rule: {rule}");
@@ -497,8 +496,11 @@ fn write_plans_chapter_table_and_skeletons_keep_distinct_nested_sections() {
         );
     }
     assert!(
-        !PLAN_STRUCTURE.contains("ASCII"),
-        "the diagram medium belongs to writing-standards, not the chapter table"
+        !PLAN_STRUCTURE
+            .lines()
+            .filter(|line| line.starts_with('|'))
+            .any(|row| row.contains("ASCII")),
+        "the chapter table specifies the diagram's purpose, not its medium"
     );
     // This is the structural diagram, not a snapshot of the explanatory prose.
     assert!(PLAN_STRUCTURE.contains(concat!(
@@ -693,6 +695,7 @@ fn every_tool_named_in_a_template_exists_in_the_catalog() {
         "concern",
         "content",
         "cwd",
+        "draft", // todos document body
         "evidence",
         "exit_code",
         "fail",
@@ -713,6 +716,7 @@ fn every_tool_named_in_a_template_exists_in_the_catalog() {
         "plan_ref",
         "pytest",
         "rg",
+        "set_status", // todos operation, like upsert
         "since",
         "suggestion",
         "task_id",

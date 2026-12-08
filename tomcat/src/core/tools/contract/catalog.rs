@@ -1228,7 +1228,7 @@ fn dispatch_parameters_for_mode(allow_worker: bool) -> Value {
         .into();
         let p = &mut tasks["items"]["properties"];
         p["type"] = serde_json::json!({"type":"string","enum":["explorer","worker"],"description":"Investigate or implement."});
-        p["standalone"] = serde_json::json!({"type":"boolean","description":"Worker only: set true for work unrelated to the executing plan."});
+        p["standalone"] = serde_json::json!({"type":"boolean","description":"Worker only: true for work outside the executing plan."});
         p["repo"] = serde_json::json!({"type":["string","null"],"description":"Worker repo; default parent cwd."});
     }
     schema

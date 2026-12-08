@@ -91,6 +91,7 @@ TOMCAT_INTEGRATION_SERIAL_TESTS=(
   acp_observer_e2e
   serve_rewind_and_resend
   worker_parallel_e2e
+  worker_quota_e2e
 )
 
 # 真 LLM E2E（需当前 Responses target 对应 key；默认是 NickMjiang Astra）。

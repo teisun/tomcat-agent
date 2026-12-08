@@ -1,11 +1,17 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-08 01:45 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-08 08:58 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.20 / EXT 0.2.39
+### 发布后修复：恢复分支 CI
+
+- **DONE**：后台通知按消息身份和实际入队顺序验证，不再匹配 bash 回执里的示例；双会话测试等待另一会话实际写入；扩展错误卡片测试显式选中要验证的会话。Worker 配额用例纳入串行门禁，规划文案断言和生成的工具目录与当前契约同步。
+- **INTERFACE**：仅缩短 Worker 参数 `standalone` 的说明，未放宽工具定义体积预算；不变更版本、历史 tag、协议或用户端界面。
+- **BLOCKED**：原 macOS 门禁曾因 runner 容量或 nextest 报告写入错误未跑完；需要由新提交的完整分支 CI 确认。未测覆盖率。
+
+### 已发布：CLI 0.2.20 / EXT 0.2.39
 
 - 发布范围：相对 `ext-v0.2.38` 仅含 `749557c7`；[0.2.39 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0239) 与版本镜像同批提交，平台 VSIX 内置 CLI `0.2.20`。按要求发版前不重跑测试。
-- **DONE**：`web_fetch` 的 HTML 转换从 `html2md 0.2.17` 换成 `htmd 0.7`，表格不再为对齐补空格，去噪改在 DOM 上跳过 `script/style/nav/footer`。三份报纸原页由 72 MB / 超 1 GiB 内存降到 11–30 KB，汉字无丢失。Composer 模型控件去掉 260px 上限，菜单行换行显示完整 ID，触发器悬停显示全名。Plan 主会话可写/编辑当前项目 `.agents/scripts/`（不可删除，子角色、链接出项目、无项目根时拒绝）。
+- **DONE**：`web_fetch` 的 HTML 转换从 `html2md 0.2.17` 换成 `htmd 0.7`，表格不再为对齐补空格，去噪改在 DOM 上跳过 `script/style/nav/footer`。三份报纸原页现输出 11–30 KB，汉字数与原页一致；旧版一份输出 72 MB，另两份在内存超过 1 GiB 后停止，新版未测内存峰值。Composer 模型控件去掉 260px 上限，菜单行换行显示完整 ID，触发器悬停显示全名。Plan 主会话可写/编辑当前项目 `.agents/scripts/`（不可删除，子角色、链接出项目、无项目根时拒绝）。
 - **INTERFACE**：`enforce_write_path_policy` 新增 `project_scripts_root` 参数；`PlanRuntime::attach_project_root` 只接会话显式项目根。依赖：移除 `html2md`（连带 `jni`、`html5ever 0.39` 组），新增 `htmd`。输出写法变化：标题用 `# `、表格不补空格。
 - **BLOCKED**：无本次引入的阻塞。gate-fast 中 clippy（`tests/worker_quota_e2e.rs:141`）、lib 3 项（`prompts::load_test`）、integration 5 项（prompt 体积、工具目录文档、集成分类、后台 follow-up）在未改动的 `6e21133d` 上同样失败。未测覆盖率；Windows 链接用例与三平台构建由 CI 验证。
 

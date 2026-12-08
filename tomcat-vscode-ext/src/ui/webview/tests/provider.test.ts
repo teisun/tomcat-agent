@@ -1479,6 +1479,8 @@ describe("mutation diff stat injection", () => {
       } as never,
     });
 
+    // Inactive sessions intentionally release their timeline when they become idle.
+    (provider as unknown as { stateStore: WebviewStateStore }).stateStore.setActiveSession("s1");
     await (
       provider as unknown as {
         handleServeEvent(event: Record<string, unknown>): Promise<void>;

@@ -345,16 +345,18 @@ impl PrimitiveExecutor for SlowMockPrimitive {
     }
 }
 
-/// `read_file` 人工延迟，确保后台 bash 能在前台工具批次执行期间**完整走完**完成链路：
-/// 后台命令 `sleep 1`（~1000ms）退出后，还要经过 output drain → preview barrier ACK →
-/// lifecycle 广播 → 测试订阅者入队，这条链路比进程退出本身多出数百毫秒。取 2500ms 给足
-/// 余量，让 follow-up 稳定地在前台批次结束前入队、随后被同一回合 drain 进第 3 次请求。
-struct MidturnDelayPrimitive;
+/// Deliver the real shell completion while the foreground read is in flight.
+#[derive(Default)]
+struct MidturnDelayPrimitive {
+    reading: tokio::sync::Notify,
+    signal_queued: tokio::sync::Notify,
+}
 
 #[async_trait]
 impl PrimitiveExecutor for MidturnDelayPrimitive {
     async fn read_file(&self, path: &str, _plugin_id: &str) -> Result<String, AppError> {
-        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        self.reading.notify_one();
+        self.signal_queued.notified().await;
         Ok(format!("content:{}", path))
     }
     async fn list_dir(&self, _path: &str, _plugin_id: &str) -> Result<Vec<DirEntry>, AppError> {
@@ -536,7 +538,10 @@ fn deterministic_chat_context_fixture(env_key: &str) -> (tempfile::TempDir, Chat
     (dir, ctx)
 }
 
-fn spawn_test_completion_subscriber(ctx: &ChatContext) -> tokio::task::JoinHandle<()> {
+fn spawn_test_completion_subscriber(
+    ctx: &ChatContext,
+    gate: Arc<MidturnDelayPrimitive>,
+) -> tokio::task::JoinHandle<()> {
     use tomcat::core::agent_loop::CompletionRoute;
     use tomcat::core::tools::primitive::{BackgroundTaskLifecycleEvent, BashTaskStatus};
 
@@ -586,7 +591,11 @@ fn spawn_test_completion_subscriber(ctx: &ChatContext) -> tokio::task::JoinHandl
                         "<background-task-finished task_id=\"{task_id}\" exit_code=\"{exit_code}\" log_path=\"{log_path}\" command=\"{cmd}\">\n{tail}\n</background-task-finished>",
                         cmd = command.replace('"', "\\\""),
                     );
-                    queue.lock().push(ChatMessage::user(text));
+                    let mut signal = ChatMessage::user(text);
+                    signal.kind = tomcat::core::llm::MessageKind::Signal;
+                    gate.reading.notified().await;
+                    queue.lock().push(signal);
+                    gate.signal_queued.notify_one();
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
@@ -780,10 +789,7 @@ async fn test_run_chat_turn_drains_background_followup_within_same_turn(
     const ENV_KEY: &str = "TOMCAT_MIDTURN_FOLLOWUP_INTEGRATION_KEY";
     let (dir, mut ctx) = deterministic_chat_context_fixture(ENV_KEY);
     let background_done = dir.path().join("background_done.txt");
-    let background_command = format!(
-        "sleep 1; printf BG_DONE > \"{}\"",
-        background_done.display()
-    );
+    let background_command = format!("printf BG_DONE > \"{}\"", background_done.display());
     let background_args = serde_json::json!({
         "command": background_command,
         "run_in_background": true,
@@ -800,8 +806,9 @@ async fn test_run_chat_turn_drains_background_followup_within_same_turn(
     ]));
     let recorded_requests = llm.requests.clone();
     install_fixed_resolver(&mut ctx, llm, "gpt-5.4");
-    ctx.global_services.primitive = Arc::new(MidturnDelayPrimitive);
-    let subscriber = spawn_test_completion_subscriber(&ctx);
+    let gate = Arc::new(MidturnDelayPrimitive::default());
+    ctx.global_services.primitive = gate.clone();
+    let subscriber = spawn_test_completion_subscriber(&ctx, gate);
 
     let system_text = "system prompt";
     let mut state = init_context_state(
@@ -850,22 +857,23 @@ async fn test_run_chat_turn_drains_background_followup_within_same_turn(
 
     let requests = recorded_requests.lock().unwrap();
     assert_eq!(requests.len(), 3, "应正好发起三次 LLM 请求");
-    let second_has_follow_up = requests[1].messages.iter().any(|msg| {
-        msg.text_content()
-            .is_some_and(|text| text.contains("<background-task-finished"))
-    });
+    let is_completion = |msg: &ChatMessage| {
+        msg.role == tomcat::core::llm::ChatMessageRole::User
+            && msg.kind == tomcat::core::llm::MessageKind::Signal
+            && msg
+                .text_content()
+                .is_some_and(|text| text.starts_with("<background-task-finished task_id="))
+    };
+    let second_has_follow_up = requests[1].messages.iter().any(is_completion);
     let third_follow_up_idx = requests[2]
         .messages
         .iter()
-        .position(|msg| {
-            msg.text_content()
-                .is_some_and(|text| text.contains("<background-task-finished"))
-        })
+        .position(is_completion)
         .expect("第 3 次请求应已携带 synthetic follow-up");
     let third_tool_idx = requests[2]
         .messages
         .iter()
-        .rposition(|msg| msg.role == tomcat::core::llm::ChatMessageRole::Tool)
+        .position(|msg| msg.tool_call_id.as_deref() == Some("read_call"))
         .expect("第 3 次请求前应已有 foreground tool_result");
     assert!(
         !second_has_follow_up,
@@ -882,12 +890,29 @@ async fn test_run_chat_turn_drains_background_followup_within_same_turn(
             .current_transcript_path()?
             .ok_or("transcript path should exist")?,
     )?;
-    let tool_pos = transcript
-        .find("content:/tmp/delayed-read")
+    let mut messages = Vec::new();
+    for line in transcript.lines() {
+        let entry: serde_json::Value = serde_json::from_str(line)?;
+        if entry["type"] == "message" {
+            messages.push(serde_json::from_value::<ChatMessage>(
+                entry["message"].clone(),
+            )?);
+        }
+    }
+    let tool_pos = messages
+        .iter()
+        .position(|msg| {
+            msg.tool_call_id.as_deref() == Some("read_call")
+                && msg
+                    .text_content()
+                    .is_some_and(|text| text.contains("content:/tmp/delayed-read"))
+        })
         .expect("transcript 应含 foreground read tool_result");
-    let follow_up_pos = transcript
-        .find("<background-task-finished")
+    let follow_up_pos = messages
+        .iter()
+        .position(is_completion)
         .expect("transcript 应含 synthetic follow-up");
+    assert_eq!(messages.iter().filter(|msg| is_completion(msg)).count(), 1);
     assert!(
         follow_up_pos > tool_pos,
         "transcript 中 synthetic follow-up 应位于 foreground tool_result 之后；tool_pos={tool_pos}, follow_up_pos={follow_up_pos}"

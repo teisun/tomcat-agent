@@ -139,7 +139,7 @@ fn worker_limits_survive_restart_and_recycle_across_processes() {
         {
             if m["tool_call_id"] == batch
                 && !users()
-                    .last()
+                    .next_back()
                     .is_some_and(|s| s.contains("subagent_report"))
             {
                 let content = m["content"].as_str().unwrap();

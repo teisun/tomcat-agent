@@ -1309,8 +1309,6 @@ Parameters:
     "tasks": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 8,
-      "description": "One role per batch.",
       "items": {
         "type": "object",
         "properties": {
@@ -1334,7 +1332,7 @@ Parameters:
           },
           "standalone": {
             "type": "boolean",
-            "description": "Worker only: set true for work unrelated to the executing plan."
+            "description": "Worker only: true for work outside the executing plan."
           },
           "repo": {
             "type": [
@@ -1349,7 +1347,8 @@ Parameters:
           "description",
           "prompt"
         ]
-      }
+      },
+      "description": "One role per batch; at most 8 Explorers."
     },
     "run_in_background": {
       "type": "boolean",
