@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.41
+
+- In Plan mode, the main session can now save and edit notes, mockups, and other planning files under the current project's `.agents/other/`, including in new subdirectories. This does not grant deletion rights or let subagents write there. Project source files remain off limits in Plan mode.
+- This release also includes the Worker integration guidance described under 0.2.40: the main agent applies verified changes to your working tree without staging or committing them.
+- Platform-specific packages bundle CLI 0.2.22. If you use the pure extension, update your external CLI to 0.2.22. Let active tasks finish before restarting a shared service that is still running the older CLI.
+
 ## 0.2.40
 
 - Updated the built-in Worker guide: the main agent applies each verified result to your working tree as it arrives, resolves ordinary conflicts while preserving your edits, and checks the combined result after all changes are in place. It no longer creates merge commits on your development branch or stages, commits, or pushes the applied changes.
