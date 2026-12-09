@@ -1,12 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-08 08:58 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-09 12:17 +0800 | ACTIVE | develop | - |
 
-### 发布后修复：恢复分支 CI
+### 发布候选：CLI 0.2.21 / EXT 0.2.40
 
-- **DONE**：后台通知按消息身份和实际入队顺序验证，不再匹配 bash 回执里的示例；双会话测试等待另一会话实际写入；扩展错误卡片测试显式选中要验证的会话。Worker 配额用例纳入串行门禁，规划文案断言和生成的工具目录与当前契约同步。
-- **INTERFACE**：仅缩短 Worker 参数 `standalone` 的说明，未放宽工具定义体积预算；不变更版本、历史 tag、协议或用户端界面。
-- **BLOCKED**：原 macOS 门禁曾因 runner 容量或 nextest 报告写入错误未跑完；需要由新提交的完整分支 CI 确认。未测覆盖率。
+- **DONE**：精简内置 `dispatch-workers`。主 Agent 逐份把已核实的 Worker 改动应用到当前工作区，保留用户改动和暂存区，自行解决普通冲突；全部落地后统一验收，不暂存、提交或推送。相对已公开的 `ext-v0.2.39`，本版也包含 `9848ac3b` 的 CI 门禁修复（Worker 配额、后台通知和扩展会话验证）。
+- **INTERFACE**：仅更新 Worker 指引，不改运行时 API 或协议。平台 VSIX 内置 CLI `0.2.21`；纯扩展使用外部 CLI。见 [0.2.40 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0240)。
+- **BLOCKED**：无已知本地发版阻塞。按要求本次提交及发版不重跑本地测试，不测覆盖率；GitHub 按现有工作流构建、验收和发布。
 
 ### 已发布：CLI 0.2.20 / EXT 0.2.39
 

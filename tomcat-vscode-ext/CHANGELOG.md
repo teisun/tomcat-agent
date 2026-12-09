@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.40
+
+- Updated the built-in Worker guide: the main agent applies each verified result to your working tree as it arrives, resolves ordinary conflicts while preserving your edits, and checks the combined result after all changes are in place. It no longer creates merge commits on your development branch or stages, commits, or pushes the applied changes.
+- Platform-specific packages bundle CLI 0.2.21. If you use the pure extension, update your external CLI to 0.2.21 for the revised Worker guide.
+
 ## 0.2.39
 
 - Web fetch no longer blows up on pages laid out with nested tables. Newspaper pages that previously produced tens of megabytes of padding spaces, or ran out of memory, now convert to a few dozen kilobytes with all text and links kept. Markdown output differs slightly in style: headings use `#`, and table cells are no longer padded for alignment.
