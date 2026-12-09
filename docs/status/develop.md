@@ -1,12 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-09 22:04 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-09 22:23 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.22 / EXT 0.2.41
+### 发布候选：CLI 0.2.23 / EXT 0.2.42
 
 - **DONE**：PLAN 主会话可以在当前项目的 `.agents/other/` 及其子目录中新建和编辑规划资料，不必把原型和笔记放进调查脚本目录。
-- **INTERFACE**：沿用 `.agents/scripts/` 的边界：需要显式项目根，只放行主会话的新建和编辑，不授权删除、跨项目写入或子 Agent 写入。工作区权限和工具协议不变。平台 VSIX 内置 CLI `0.2.22`；[0.2.41 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0241) 以上一公开扩展 `ext-v0.2.39` 为基线，包含 `0.2.40` 的 Worker 指引。
-- **BLOCKED**：无已知本次提交阻塞。开发阶段通过 14 项 PLAN 相关测试及 1 项规划指引测试；按要求提交时未重跑测试，未测覆盖率。
+- **INTERFACE**：沿用 `.agents/scripts/` 的边界：需要显式项目根，只放行主会话的新建和编辑，不授权删除、跨项目写入或子 Agent 写入。工作区权限和工具协议不变。平台 VSIX 内置 CLI `0.2.23`；[0.2.42 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0242) 以上一公开扩展 `ext-v0.2.39` 为基线，包含 `0.2.40` 的 Worker 指引与 `0.2.41` 的 PLAN 目录权限。
+- **BLOCKED**：上次 CLI `0.2.22` 的 macOS x64 构建未获 GitHub runner，扩展 `0.2.41` 未打标签。本次仅升版本重新发布；开发阶段的 15 项定向测试未重跑，未测覆盖率。
 
 ### 已发布：CLI 0.2.20 / EXT 0.2.39
 

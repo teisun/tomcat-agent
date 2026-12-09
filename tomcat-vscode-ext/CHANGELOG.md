@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.42
+
+- This release carries the changes prepared for 0.2.40 and 0.2.41, neither of which shipped as a VSIX. In Plan mode, the main session can create and edit planning files under `.agents/other/`, but cannot delete them. The updated Worker guide directs the main agent to apply verified changes without staging or committing them.
+- Platform-specific packages bundle CLI 0.2.23. If you use the pure extension, update your external CLI to 0.2.23. Let active tasks finish before restarting a shared service that still uses an older CLI.
+
 ## 0.2.41
 
 - In Plan mode, the main session can now save and edit notes, mockups, and other planning files under the current project's `.agents/other/`, including in new subdirectories. This does not grant deletion rights or let subagents write there. Project source files remain off limits in Plan mode.
