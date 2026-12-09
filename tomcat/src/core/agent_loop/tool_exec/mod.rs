@@ -174,7 +174,7 @@ struct ToolExecCtx<'a> {
 
 impl ToolExecCtx<'_> {
     /// Check the resolved write target, including reviewer calls without a parent runtime.
-    /// `creates_or_edits` is false for delete, which never gets the project-script exception.
+    /// `creates_or_edits` is false for delete, which never gets the PLAN project-directory exceptions.
     fn enforce_write_path_policy(&self, path: &str, creates_or_edits: bool) -> Result<(), String> {
         use crate::core::agent_loop::types::SubagentType;
         use crate::core::plan_runtime::safety::{enforce_write_path_policy, SubagentKind};
@@ -188,7 +188,7 @@ impl ToolExecCtx<'_> {
         if self.plan_runtime.is_none() && subagent == SubagentKind::Other {
             return Ok(());
         }
-        let project_scripts_root = self
+        let project_root = self
             .plan_runtime
             .filter(|_| creates_or_edits && self.subagent_type == SubagentType::User)
             .and_then(|rt| rt.project_root());
@@ -198,7 +198,7 @@ impl ToolExecCtx<'_> {
                 .is_some_and(|rt| rt.executing_plan_id().is_some()),
             subagent,
             std::path::Path::new(path),
-            project_scripts_root.as_deref(),
+            project_root.as_deref(),
         )
         .map_err(|denied| denied.to_string())
     }

@@ -1,12 +1,12 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-09 12:17 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-09 22:03 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.21 / EXT 0.2.40
+### PLAN 主会话可保存项目规划资料
 
-- **DONE**：精简内置 `dispatch-workers`。主 Agent 逐份把已核实的 Worker 改动应用到当前工作区，保留用户改动和暂存区，自行解决普通冲突；全部落地后统一验收，不暂存、提交或推送。相对已公开的 `ext-v0.2.39`，本版也包含 `9848ac3b` 的 CI 门禁修复（Worker 配额、后台通知和扩展会话验证）。
-- **INTERFACE**：仅更新 Worker 指引，不改运行时 API 或协议。平台 VSIX 内置 CLI `0.2.21`；纯扩展使用外部 CLI。见 [0.2.40 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0240)。
-- **BLOCKED**：无已知本地发版阻塞。按要求本次提交及发版不重跑本地测试，不测覆盖率；GitHub 按现有工作流构建、验收和发布。
+- **DONE**：PLAN 主会话可以在当前项目的 `.agents/other/` 及其子目录中新建和编辑规划资料，不必把原型和笔记放进调查脚本目录。
+- **INTERFACE**：沿用 `.agents/scripts/` 的边界：需要显式项目根，只放行主会话的新建和编辑，不授权删除、跨项目写入或子 Agent 写入。工作区权限和工具协议不变。
+- **BLOCKED**：无已知本次提交阻塞。开发阶段通过 14 项 PLAN 相关测试及 1 项规划指引测试；按要求提交时未重跑测试，未测覆盖率。
 
 ### 已发布：CLI 0.2.20 / EXT 0.2.39
 

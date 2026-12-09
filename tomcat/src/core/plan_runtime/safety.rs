@@ -2,7 +2,7 @@
 //!
 //! 写路径策略（plan-runtime.md §4.1 R6 / §5.6）：
 //! - **PLAN**：`write/edit/hashline_edit/delete` **仅允许** `~/.tomcat/plans/*.plan.md`；
-//!   唯一例外：主会话可写/编辑（不可删除）当前项目 `.agents/scripts/` 下的调查脚本。
+//!   项目内例外：主会话可写/编辑（不可删除）`.agents/scripts/` 下的调查脚本和 `.agents/other/` 下的规划资料。
 //!   其余写一律拒。
 //! - **执行中的计划**：`~/.tomcat/plans/*` **全拒**（含 plan 文件正文与 frontmatter）；推进任务仅走 `update_plan`。
 //! - **CHAT / Pending / Completed**：plan 文件经 plan 工具间接写；外部路径按常规权限。
@@ -61,7 +61,7 @@ pub fn assert_plan_id_safe_for_disk(plan_id: &str) -> Result<(), PlanRuntimeErro
 /// 写工具路径策略拒绝原因（[`enforce_write_path_policy`] 返回 Err 时携带）。
 #[derive(Debug, thiserror::Error)]
 pub enum WritePathDenied {
-    #[error("In PLAN mode, write/edit/delete may only target ~/.tomcat/plans/*.plan.md (the main session may also write or edit investigation scripts under the current project's .agents/scripts/, never business code); target {target:?} is not allowed")]
+    #[error("In PLAN mode, write/edit/delete may only target ~/.tomcat/plans/*.plan.md (the main session may also create or edit files under the current project's .agents/scripts/ and .agents/other/, but not delete them or modify business code); target {target:?} is not allowed")]
     PlanModeOnlyPlanFiles { target: PathBuf },
     #[error("While a plan is executing, ~/.tomcat/plans/* is read-only (body and frontmatter); use update_plan to advance tasks. Target {target:?}")]
     ExecutingPlanFilesReadOnly { target: PathBuf },
@@ -91,14 +91,14 @@ pub enum SubagentKind {
 /// 这里只做**路径维度**的拒绝；reviewer 的 frontmatter raw-edit 守卫由 edit 分支再做
 /// diff 检查（因为它需要新旧两份内容，无法在路径层判断）。
 ///
-/// `project_scripts_root`: the session's project root when the caller may use the PLAN-mode
-/// script exception (main session, write/edit — never delete); `None` disables it.
+/// `project_root`: the explicit project root for PLAN-mode project file exceptions
+/// (main session, create/edit only); `None` disables them.
 pub fn enforce_write_path_policy(
     mode: AgentMode,
     executing: bool,
     subagent: SubagentKind,
     target_path: &Path,
-    project_scripts_root: Option<&Path>,
+    project_root: Option<&Path>,
 ) -> Result<(), WritePathDenied> {
     let plans_dir = super::file_store::plans_dir()
         .map_err(|e| WritePathDenied::PlansDirUnavailable(e.to_string()))?;
@@ -139,8 +139,7 @@ pub fn enforce_write_path_policy(
     match mode {
         AgentMode::Plan
             if !is_plan_file
-                && !project_scripts_root
-                    .is_some_and(|root| is_in_project_scripts(root, &canon_target)) =>
+                && !project_root.is_some_and(|root| is_in_plan_work_dir(root, &canon_target)) =>
         {
             Err(WritePathDenied::PlanModeOnlyPlanFiles {
                 target: canon_target,
@@ -155,12 +154,9 @@ pub fn enforce_write_path_policy(
     }
 }
 
-/// Whether `target` really lies inside `<project_root>/.agents/scripts/`.
-///
-/// Compares resolved paths, not strings: links along `.agents/scripts` or inside it are
-/// followed, so anything that resolves outside the project's script directory is refused.
-/// `..` is refused outright because a not-yet-existing tail is appended unresolved.
-fn is_in_project_scripts(project_root: &Path, target: &Path) -> bool {
+/// Match descendants of the project's two PLAN work directories by resolved path.
+/// An unresolved tail is allowed for new files, but must not contain `..` or dangling links.
+fn is_in_plan_work_dir(project_root: &Path, target: &Path) -> bool {
     use crate::core::permission::gate::canonicalize_with_existing_ancestor;
     use std::path::Component;
 
@@ -170,13 +166,17 @@ fn is_in_project_scripts(project_root: &Path, target: &Path) -> bool {
     let Ok(root) = crate::infra::platform::canonicalize(project_root) else {
         return false;
     };
-    let expected = root.join(".agents").join("scripts");
-    // `.agents` or `scripts` being a link out of the project changes the resolved form.
-    if canonicalize_with_existing_ancestor(&expected) != expected {
+    if target.ancestors().any(|p| p.is_symlink() && !p.exists()) {
         return false;
     }
     let resolved = canonicalize_with_existing_ancestor(target);
-    resolved != expected && resolved.starts_with(&expected)
+    let agents = root.join(".agents");
+    ["scripts", "other"].iter().any(|name| {
+        let dir = agents.join(name);
+        resolved != dir
+            && resolved.starts_with(&dir)
+            && canonicalize_with_existing_ancestor(&dir) == dir
+    })
 }
 
 /// reviewer 在 plan 文件上做 `edit` 时的「frontmatter 不可 raw 改」守卫。

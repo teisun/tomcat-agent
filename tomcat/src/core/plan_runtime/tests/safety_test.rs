@@ -211,7 +211,7 @@ fn plan_write(target: &std::path::Path, root: Option<&std::path::Path>) -> bool 
 }
 
 #[test]
-fn plan_mode_allows_project_scripts_including_new_nested_dirs() {
+fn plan_mode_allows_project_work_files_including_new_nested_dirs() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let project = project_fixture();
@@ -219,6 +219,8 @@ fn plan_mode_allows_project_scripts_including_new_nested_dirs() {
     for target in [
         root.join(".agents/scripts/probe.py"),
         root.join(".agents/scripts/not/yet/created/probe.sh"),
+        root.join(".agents/other/notes.md"),
+        root.join(".agents/other/not/yet/created/mockup.html"),
     ] {
         assert!(
             plan_write(&target, Some(root)),
@@ -229,7 +231,7 @@ fn plan_mode_allows_project_scripts_including_new_nested_dirs() {
 }
 
 #[test]
-fn plan_mode_script_exception_does_not_widen_anything_else() {
+fn plan_mode_project_exceptions_do_not_widen_anything_else() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let project = project_fixture();
@@ -243,6 +245,10 @@ fn plan_mode_script_exception_does_not_widen_anything_else() {
         root.join(".agents/scripts/../../src/main.rs"),
         root.join(".agents/mcp.json"),
         other.path().join(".agents/scripts/probe.py"),
+        root.join(".agents/other-old/notes.md"),
+        root.join(".agents/other"),
+        root.join(".agents/other/../../src/main.rs"),
+        other.path().join(".agents/other/notes.md"),
     ];
     for target in &denied {
         assert!(
@@ -253,8 +259,9 @@ fn plan_mode_script_exception_does_not_widen_anything_else() {
     }
     // Without a session project root the exception does not exist.
     assert!(!plan_write(&root.join(".agents/scripts/probe.py"), None));
+    assert!(!plan_write(&root.join(".agents/other/notes.md"), None));
     // Reviewers never get it, even when a root is passed.
-    let target = root.join(".agents/scripts/probe.py");
+    let target = root.join(".agents/other/notes.md");
     for subagent in [SubagentKind::PlanReviewer, SubagentKind::CodeReviewer] {
         assert!(
             enforce_write_path_policy(AgentMode::Plan, false, subagent, &target, Some(root))
@@ -265,7 +272,7 @@ fn plan_mode_script_exception_does_not_widen_anything_else() {
 
 #[cfg(unix)]
 #[test]
-fn plan_mode_rejects_scripts_dir_or_entries_linking_out_of_project() {
+fn plan_mode_rejects_work_dirs_or_entries_linking_out_of_project() {
     let _g = home_lock().lock().unwrap();
     let _home = setup_home();
     let outside = tempfile::tempdir().unwrap();
@@ -279,7 +286,13 @@ fn plan_mode_rejects_scripts_dir_or_entries_linking_out_of_project() {
         Some(linked_root.path())
     ));
 
-    // A link inside the scripts dir that points at business code.
+    std::os::unix::fs::symlink(outside.path(), linked_root.path().join(".agents/other")).unwrap();
+    assert!(!plan_write(
+        &linked_root.path().join(".agents/other/nested/notes.md"),
+        Some(linked_root.path())
+    ));
+
+    // A link inside a work dir must not grant writes elsewhere.
     let project = project_fixture();
     let root = project.path();
     std::os::unix::fs::symlink(root.join("src"), root.join(".agents/scripts/src-link")).unwrap();
@@ -287,6 +300,15 @@ fn plan_mode_rejects_scripts_dir_or_entries_linking_out_of_project() {
         &root.join(".agents/scripts/src-link/main.rs"),
         Some(root)
     ));
+    let other = root.join(".agents/other");
+    std::fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(root.join("src"), other.join("src-link")).unwrap();
+    assert!(!plan_write(
+        &other.join("src-link/nested/notes.md"),
+        Some(root)
+    ));
+    std::os::unix::fs::symlink(outside.path().join("missing"), other.join("dangling")).unwrap();
+    assert!(!plan_write(&other.join("dangling"), Some(root)));
 }
 
 const SAMPLE_PLAN: &str =

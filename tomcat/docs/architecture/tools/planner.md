@@ -103,7 +103,7 @@ ACP 使用 `agent_mode`、`plan_review`、`question_policy`、`plan_start` 四�
 | **CLI prompt helper** | 基于 `PlanState` 统一渲染 `u[Chat]>` / `u[Plan:planning]>` / `u[Plan:executing]>` / `u[Plan:pending]>` 与对应 agent prompt | `src/api/chat/prompt.rs` | `Completed` 对用户侧折叠为 `Chat`；CHAT agent prompt 保持 `agent.<id>>` | 显示层统一走 helper。 |
 | **EXEC 首轮上下文** | `/plan build` 后直接进入执行回合；runtime 依赖当前 PlanFile、system reminder 与工具结果维持上下文 | runtime 装配 | 不再注入 `<plan_meta>` | 进入 EXEC 后靠现有上下文收口，不额外塞一段 plan_meta。 |
 | **稳定 catalog** | runtime 每轮下发同一份内置工具数组 | `src/core/plan_runtime/catalog.rs` | 模式和计划生命周期不改变 tools；handler policy / path gate 决定调用是否允许 | 缓存前缀不抖，安全检查不变。 |
-| **写盘路径白名单（PLAN 模式专用）** | PLAN 期 `write/edit` 只能写 `~/.tomcat/plans/*.plan.md` | `tool_exec` 在 PLAN 模式校验 path | 其它路径硬拒；其它模式无此白名单（仅 frontmatter 拦截） | 规划阶段只许动计划文件。 |
+| **写盘路径白名单（PLAN 模式专用）** | 可写计划文件；主会话另可在项目的 `.agents/scripts/`、`.agents/other/` 下新建和编辑文件 | `tool_exec` 在 PLAN 模式校验 path | 其它路径硬拒；其它模式无此白名单（仅 frontmatter 拦截） | 可以保存计划和调查资料，不能改业务代码。 |
 | **`current_mode()`** | 查询当前会话 PLAN 状态的 Rust API | `PlanRuntime::mode(&self) -> PlanState` | UI、tool handler、prompt helper 与 reminder 注入都查这个；不改变 tools 数组 | 模式的事实源就是 runtime。 |
 | **mode 指示器（UI）** | 状态行 / 标题栏中的模式标签 | UI 渲染层 | `Chat → [CHAT]`；`Planning → [PLAN]`；`Executing → [EXEC plan_id=…]`；`Completed → [DONE plan_id=…]`；`Pending → [PENDING plan_id=…]` | 让用户一眼看到现在哪个模式。 |
 
@@ -283,7 +283,7 @@ ACP 使用 `agent_mode`、`plan_review`、`question_policy`、`plan_start` 四�
 | `current_mode()` | 稳定 LLM 工具目录下的 handler policy | `write/edit` 路径约束 | 说人话 |
 |-------------------|--------------------------|------------------------|--------|
 | `Chat` | 所有稳定内置工具下发；`create_plan` handler 引导先进入 PLAN | 任意路径（写 `~/.tomcat/plans/*.plan.md` 的 frontmatter 仍被 raw 拦截） | 普通 Agent：每个工具都可见，调用是否允许看策略。 |
-| `Planning` | 所有稳定内置工具下发；handler 允许 `create_plan` / `ask_question` | `write/edit/hashline_edit/delete` **仅允许** `~/.tomcat/plans/*.plan.md`（主会话另可写/编辑、不可删当前项目 `.agents/scripts/` 下的调查脚本）；frontmatter 仍被 raw 拦截 | 调研、写计划、问用户、用 `update_plan` 调 todos；写工具只能动 plans/。 |
+| `Planning` | 所有稳定内置工具下发；handler 允许 `create_plan` / `ask_question` | `write/edit/hashline_edit/delete` **仅允许** `~/.tomcat/plans/*.plan.md`（主会话另可新建或编辑当前项目 `.agents/scripts/` 下的调查脚本和 `.agents/other/` 下的规划资料，均不可删除）；frontmatter 仍被 raw 拦截 | 调研、保存规划资料、写计划、问用户，用 `update_plan` 调整计划待办。 |
 | `Executing` | 所有稳定内置工具下发；handler 拒绝生命周期不允许的 `create_plan` / `ask_question` | **拒绝任何对 `~/.tomcat/plans/*` 的写**（含正文与 frontmatter） | 推进 plan 用 `update_plan`（默认指向 active plan）；plan 文件全禁写。 |
 | `Completed` | 同 `Chat` policy（瞬时态，通常不会停留到下一轮） | 同 `Chat` | 计划结束后立即收口回 Chat(retain)。 |
 | `Pending` | 同 `Chat` policy | 同 `Chat` | 等待 `/plan build` 续跑。 |

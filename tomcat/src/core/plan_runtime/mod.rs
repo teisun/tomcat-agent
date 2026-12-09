@@ -333,7 +333,7 @@ pub struct PlanRuntime {
     completion_guard_stalled: parking_lot::Mutex<std::collections::HashSet<String>>,
     /// 根 Agent 工作区；无工作区（大多数纯单测 / 非 Git 项目）时跳过代码 diff 门禁。
     workspace_root: Mutex<Option<PathBuf>>,
-    /// Session's explicit project root; enables PLAN-mode writes to `<root>/.agents/scripts/`.
+    /// Explicit project root for PLAN-mode writes under `.agents/scripts/` and `.agents/other/`.
     project_root: Mutex<Option<PathBuf>>,
     /// 后台 bash 任务账本，用于核验 green build 证据。
     bash_task_registry: Mutex<Option<Arc<crate::core::tools::primitive::BashTaskRegistry>>>,

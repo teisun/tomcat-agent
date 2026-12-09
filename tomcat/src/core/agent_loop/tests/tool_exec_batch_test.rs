@@ -639,12 +639,11 @@ async fn batch_edit_enforces_plan_policy_per_target() {
     }
 }
 
-/// PLAN-mode main session: project scripts can be created and edited through the real
-/// dispatcher; business files in the same batch and deleting scripts stay denied.
+/// Exercise both project write exceptions through the PLAN-mode dispatcher.
 #[tokio::test]
 #[serial_test::serial(env_lock)]
 #[allow(clippy::await_holding_lock)] // HOME is process-global; this fixture holds the shared test lock.
-async fn plan_mode_main_session_may_write_project_scripts_only() {
+async fn plan_mode_main_session_may_create_and_edit_project_work_files() {
     use crate::core::plan_runtime::PlanRuntime;
 
     let _home_lock = crate::test_support::home_env_lock().lock().unwrap();
@@ -667,6 +666,7 @@ async fn plan_mode_main_session_may_write_project_scripts_only() {
     let source = project.join("src/lib.rs");
     std::fs::write(&source, "original body\n").unwrap();
     let script = project.join(".agents/scripts/probe.py");
+    let notes = project.join(".agents/other/investigation/notes.txt");
     let primitive = make_executor(home.path());
     let state = Arc::new(ReadFileState::new());
 
@@ -698,38 +698,41 @@ async fn plan_mode_main_session_may_write_project_scripts_only() {
         }
     };
 
-    // The scripts directory does not exist yet: write creates it.
-    let written = exec(
-        make_tc(
-            "write",
-            serde_json::json!({"path": script, "content": "original body\n"}),
-        ),
-        SubagentType::User,
-    )
-    .await;
-    assert!(!written.is_error, "{}", written.model_text);
-    assert_eq!(std::fs::read_to_string(&script).unwrap(), "original body\n");
+    // Neither directory exists yet: writing files creates their parent directories.
+    for path in [&script, &notes] {
+        let written = exec(
+            make_tc(
+                "write",
+                serde_json::json!({"path": path, "content": "original body\n"}),
+            ),
+            SubagentType::User,
+        )
+        .await;
+        assert!(!written.is_error, "{}", written.model_text);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "original body\n");
+        seed_read(&primitive, &state, path).await;
+    }
 
     // An Explorer child in the same Plan session gets no exception (it is refused even earlier,
     // by its read-only tool allowlist).
     let explorer = exec(
         make_tc(
             "write",
-            serde_json::json!({"path": project.join(".agents/scripts/x.py"), "content": "x"}),
+            serde_json::json!({"path": project.join(".agents/other/x.txt"), "content": "x"}),
         ),
         SubagentType::Explorer,
     )
     .await;
     assert!(explorer.is_error, "{}", explorer.model_text);
-    assert!(!project.join(".agents/scripts/x.py").exists());
+    assert!(!project.join(".agents/other/x.txt").exists());
 
-    seed_read(&primitive, &state, &script).await;
     seed_read(&primitive, &state, &source).await;
     let edited = exec(
         make_tc(
             "edit",
             serde_json::json!({"files": [
                 {"path": script, "edits": [{"old_content": "original body", "new_content": "changed body"}]},
+                {"path": notes, "edits": [{"old_content": "original body", "new_content": "changed body"}]},
                 {"path": source, "edits": [{"old_content": "original body", "new_content": "changed body"}]}
             ]}),
         ),
@@ -754,17 +757,20 @@ async fn plan_mode_main_session_may_write_project_scripts_only() {
         .contains("changed body"));
     assert_eq!(std::fs::read_to_string(&source).unwrap(), "original body\n");
 
-    let deleted = exec(
-        make_tc("delete", serde_json::json!({"path": script})),
-        SubagentType::User,
-    )
-    .await;
-    assert!(
-        deleted.is_error && deleted.model_text.contains("In PLAN mode"),
-        "{}",
-        deleted.model_text
-    );
-    assert!(script.exists());
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "changed body\n");
+    for path in [&script, &notes] {
+        let deleted = exec(
+            make_tc("delete", serde_json::json!({"path": path})),
+            SubagentType::User,
+        )
+        .await;
+        assert!(
+            deleted.is_error && deleted.model_text.contains("In PLAN mode"),
+            "{}",
+            deleted.model_text
+        );
+        assert!(path.exists());
+    }
 }
 
 #[tokio::test]
