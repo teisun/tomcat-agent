@@ -24,7 +24,85 @@ env:
   RAW_RELEASE_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
+  # Tag-only recovery: never rebuild, replace release assets, or submit darwin-arm64 again.
+  recover-marketplace:
+    name: Recover 0.2.43 (${{ matrix.target }})
+    if: github.repository == 'teisun/tomcat-agent' && github.event_name == 'push' && github.ref == 'refs/tags/ext-v0.2.43-marketplace-recovery' && vars.PUBLISH_MARKETPLACE == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: marketplace
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        target: [darwin-x64, linux-x64, win32-x64]
+    env:
+      RELEASE_SHA: 283bd3bc53b3ce6855e69347d78ce15675643ef3
+      AZURE_CORE_OUTPUT: none
+    steps:
+      - name: Require the original tag, native acceptances and published GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo="repos/${GITHUB_REPOSITORY}"
+          run="$repo/actions/runs/49065791890"
+          test "$(gh api "$repo/git/ref/tags/ext-v0.2.43" --jq .object.sha)" = "$RELEASE_SHA"
+          gh api "$run" | jq -e --arg sha "$RELEASE_SHA" '
+            .head_sha == $sha and .head_branch == "ext-v0.2.43" and .event == "push" and
+            .path == ".github/workflows/release-ext.yml" and .status == "completed"'
+          gh api "$run/attempts/2/jobs" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] as $passed |
+            (["build extension packages", "publish extension release",
+              "native bundle acceptance (darwin-arm64)", "native bundle acceptance (darwin-x64)",
+              "native bundle acceptance (linux-x64)", "native bundle acceptance (win32-x64)"] - $passed) == []'
+          gh api "$repo/releases/tags/ext-v0.2.43" | jq -e '.draft == false and .prerelease == false'
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-ext-vsix
+          run-id: 49065791890
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Verify all three accepted packages against the original GitHub Release
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum --check --strict <<'SUMS'
+          836a2f896d95b38da95bb966f36f0c1affb2a88b4e2b92c3dad93daaf71541c9  tomcat-vscode-ext-0.2.43-darwin-x64.vsix
+          95852a0919ee444f5a874cfc6f96cf5f97642e91e14365052fb2c2960f255e99  tomcat-vscode-ext-0.2.43-linux-x64.vsix
+          e93cba6136f1bdeac8ca169523f0a0f18eb8a3aefd8c1326cef37df3660c1320  tomcat-vscode-ext-0.2.43-win32-x64.vsix
+          SUMS
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Install the original pinned publisher without build scripts
+        working-directory: tomcat-vscode-ext
+        run: npm ci --ignore-scripts
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Publish only the missing target (vsce checks for duplicates before upload)
+        working-directory: tomcat-vscode-ext
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          unset VSCE_PAT
+          npx --no-install vsce publish --azure-credential --packagePath "../dist/tomcat-vscode-ext-0.2.43-${TARGET}.vsix"
+
   build:
+    if: github.ref != 'refs/tags/ext-v0.2.43-marketplace-recovery'
     name: build extension packages
     runs-on: ubuntu-latest
     permissions:
