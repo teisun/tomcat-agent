@@ -1,12 +1,14 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-13 11:55 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-13 12:01 +0800 | ACTIVE | develop | - |
 
-### 配置授权与模型设置
+### 发布候选：CLI 0.2.24 / EXT 0.2.43
+
+- 发布范围：以上一公开扩展 `ext-v0.2.42` 为基线，仅含 `51c6fc06`。[0.2.43 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0243) 与版本镜像同批提交；平台 VSIX 内置 CLI `0.2.24`，纯扩展需升级外部 CLI 才能使用新控件。
 
 - **DONE**：配置工具按键授权，确认后只改目标配置，保留注释和并发修改。设置页支持按任务选推理强度、查询和编辑模型容量，刷新失败保留草稿与锁定状态。压缩失败按模型目录 ID 判断是否换主模型重试，避免把不同服务商的同名模型误判为同一条目。
 - **INTERFACE**：`llm.title_thinking_level` 默认 `low`，`context.compaction_thinking_level` 默认 `medium`。Serve 新增 `update_auxiliary_settings` 命令和 `list_remote_models_capacity` 能力，协议样本与扩展类型已同步。`llm.max_concurrent_requests` 默认改为 16，仅重新运行 `init` 时将旧值 4 迁移至 16。
-- **BLOCKED**：无已知提交阻塞。此前 Rust 库测试 3650 通过、13 忽略，扩展单测 1963 通过，两个 VS Code 端到端用例及协议检查通过。按要求提交时不重跑测试，未测覆盖率。
+- **BLOCKED**：无已知发版阻塞。开发阶段 Rust 库测试 3650 通过、13 忽略，扩展单测 1963 通过，两个 VS Code 端到端用例及协议检查通过。同步远端后未重跑本地测试，未测覆盖率。
 
 ### 已发布：CLI 0.2.23 / EXT 0.2.42
 

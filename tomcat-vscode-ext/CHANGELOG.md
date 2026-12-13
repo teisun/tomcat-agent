@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.43
+
+- In **Settings → Models**, choose separate models and reasoning levels for utility tasks and compaction. Where supported, titles and command descriptions default to **Low**, and compaction defaults to **Medium**. In **Settings → Subagents**, set reasoning effort for Explorer, Plan Reviewer, and Worker independently. Changes apply to future tasks, not ones already running.
+- Edit a model’s context window and maximum output under **Advanced** to preview how much space remains for input. **Fetch from provider** offers suggested limits without changing the model until you apply and save them. Choosing a maximum output reserves that amount instead of the global minimum; **Default** restores the global rule. A failed model-list refresh no longer discards edits or unlocks settings controlled by the environment.
+- If mid-turn compaction fails, Tomcat can retry once with the conversation model even when the two providers use the same model name. It does not retry the same catalog entry.
+- In chat, Tomcat can look up 129 individual settings and ask for confirmation before changing any of the 60 writable ones. Adding a workspace directory or a path or command rule preserves comments and unrelated settings. The configured file-read limit and plan lock timeout now apply in chat.
+- The default `llm.max_concurrent_requests` is now 16. Upgrading preserves existing settings, but rerunning `tomcat init` changes a saved value of 4 to 16. If you intentionally limited requests to 4, set it back after initialization.
+- Platform-specific packages bundle CLI 0.2.24. If you use the pure extension, update your external CLI to 0.2.24 for the new controls. Let active tasks finish before restarting a shared service that still uses an older CLI.
+
 ## 0.2.42
 
 - This release carries the changes prepared for 0.2.40 and 0.2.41, neither of which shipped as a VSIX. In Plan mode, the main session can create and edit planning files under `.agents/other/`, but cannot delete them. The updated Worker guide directs the main agent to apply verified changes without staging or committing them.
