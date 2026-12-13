@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
 
 import type { SettingsModelView } from "../../../src/shared/settingsProtocol";
@@ -18,7 +19,16 @@ interface Candidate {
 }
 
 interface ModelRolePickerProps {
-  role: "default" | "utility" | import('../../../src/shared/settingsProtocol').SubagentRole;
+  /** Task-scoped control (reasoning effort) placed beside the model on the same row. */
+  addon?: ReactNode;
+  allowReset?: boolean;
+  /** Stable id for the single hint line, so the addon can be described by it too. */
+  hintId?: string;
+  /** Replaces the purpose hint with a state explanation; the row keeps one hint line. */
+  note?: string;
+  /** Overrides the unset label when the caller knows which model is followed. */
+  unsetLabel?: string;
+  role: "default" | "utility" | "compaction" | import('../../../src/shared/settingsProtocol').SubagentRole;
   canSet: boolean;
   cards: readonly ProviderCard[];
   models: readonly SettingsModelView[];
@@ -27,10 +37,13 @@ interface ModelRolePickerProps {
 }
 
 /** Points a model role at a connected catalog entry; saved values remain host-owned. */
-export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId }: ModelRolePickerProps) {
+export function ModelRolePicker({
+  addon, role, allowReset, canSet, cards, hintId: hintIdProp, models, note, onSelect, modelId, unsetLabel: unsetLabelProp,
+}: ModelRolePickerProps) {
   const t = useT();
-  const isChild = role !== 'default' && role !== 'utility';
+  const isChild = role !== 'default' && role !== 'utility' && role !== 'compaction';
   const labelRole = isChild ? 'child' : role;
+  const reset = isChild || allowReset;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -38,7 +51,7 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
   const inputRef = useRef<HTMLInputElement | null>(null);
   const reactId = useId().replace(/:/g, "-");
   const listboxId = `${role}-model-listbox-${reactId}`;
-  const hintId = `${role}-model-hint-${reactId}`;
+  const hintId = hintIdProp ?? `${role}-model-hint-${reactId}`;
 
   const candidates = useMemo<Candidate[]>(
     () => cards.flatMap((card) => card.rows
@@ -46,14 +59,16 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
       .map((row) => ({ cardTitle: card.title, id: row.model.id }))),
     [cards],
   );
-  const unsetLabel = t(`models.${labelRole}.unset`);
+  const unsetLabel = unsetLabelProp ?? t(`models.${labelRole}.unset`);
+  // An empty legacy title model borrows the compaction model. Reset removes the key instead.
+  const resetLabel = role === "utility" ? t("models.utility.reset") : unsetLabel;
   const matches = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const choices = isChild ? [{ id: "", cardTitle: "" }, ...candidates] : candidates;
+    const choices = reset ? [{ id: "", cardTitle: "" }, ...candidates] : candidates;
     return needle
-      ? choices.filter((entry) => (entry.id || unsetLabel).toLowerCase().includes(needle) || entry.cardTitle.toLowerCase().includes(needle))
+      ? choices.filter((entry) => (entry.id || resetLabel).toLowerCase().includes(needle) || entry.cardTitle.toLowerCase().includes(needle))
       : choices;
-  }, [candidates, query, isChild, unsetLabel]);
+  }, [candidates, query, reset, resetLabel]);
   const current = candidates.find((entry) => entry.id === modelId) ?? null;
   const currentModel = models.find((model) => model.id === modelId) ?? null;
 
@@ -89,8 +104,8 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
   }
 
   function commit(entry: Candidate | undefined): void {
-    if (!entry) return;
-    if (entry.id !== modelId) onSelect(entry.id);
+    if (!canSet || !entry) return;
+    if (entry.id !== modelId || (role === "utility" && !entry.id)) onSelect(entry.id);
     close();
     inputRef.current?.blur();
   }
@@ -134,6 +149,7 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
     <section className="tc-settings-role" data-testid={`settings-${role}-model`}>
       <label className="tc-settings-role__label" htmlFor={`${listboxId}-input`}>{t(`models.${labelRole}.title`)}</label>
       <div className="tc-settings-role__control">
+        <div className={`tc-settings-role__bar${addon ? " tc-settings-role__bar--split" : ""}`}>
         <div className="tc-settings-combobox" ref={rootRef}>
           <input
             aria-activedescendant={open && matches[activeIndex] ? optionId(activeIndex) : undefined}
@@ -196,17 +212,19 @@ export function ModelRolePicker({ role, canSet, cards, models, onSelect, modelId
                   tabIndex={-1}
                   type="button"
                 >
-                  <span className="tc-session-item__title">{entry.id || unsetLabel}</span>
+                  <span className="tc-session-item__title">{entry.id || resetLabel}</span>
                   <span className="tc-settings-combobox__meta">
-                    {[entry.cardTitle, entry.id === modelId && t("models.rolePicker.current")].filter(Boolean).join(" · ")}
+                    {[entry.cardTitle, entry.id === modelId && (entry.id || role !== "utility") && t("models.rolePicker.current")].filter(Boolean).join(" · ")}
                   </span>
                 </button>
               ))}
             </div>
           ) : null}
         </div>
+        {addon}
+        </div>
         <small className="tc-field__hint" id={hintId}>
-          {open ? t("models.rolePicker.keys") : canSet ? t(`models.${labelRole}.hint`) : t(`models.${labelRole}.readOnly`)}
+          {open ? t("models.rolePicker.keys") : note ?? (canSet ? t(`models.${labelRole}.hint`) : t(`models.${labelRole}.readOnly`))}
         </small>
         {problem ? (
           <div className="tc-banner tc-banner--warning" data-testid={`settings-${role}-model-problem`}>{problem}</div>

@@ -131,7 +131,7 @@ pub(crate) use write_edit::simulate_failed_commit_with_backup_for_test;
 /// 默认值与 [`crate::infra::DEFAULT_TOOLS_READ_MAX_BYTES`] 保持一致；
 /// 可通过 [`DefaultPrimitiveExecutor::with_read_max_bytes`] 覆盖（生产由
 /// `[tools.read] max_bytes` config 注入，测试用于做小阈值快速覆盖）。
-const MAX_READ_BYTES: u64 = 25 * 1024 * 1024; // 25 MiB
+const MAX_READ_BYTES: u64 = crate::infra::DEFAULT_TOOLS_READ_MAX_BYTES;
 
 /// 4 原语执行引擎默认实现：路径权限、用户确认、备份、原子化与审计。
 ///
@@ -266,7 +266,7 @@ impl DefaultPrimitiveExecutor {
     /// PR-RB（T1）覆盖 read 工具文本路径的字节上限。
     ///
     /// **生产路径**：由 `[tools.read] max_bytes` config 在 `api/chat` 装配
-    /// `DefaultPrimitiveExecutor` 时调用（后续 PR 接线）。
+    /// `DefaultPrimitiveExecutor` 时调用。
     /// **测试路径**：用极小阈值（如 64 字节）让 fixture 文件触发拒绝分支，
     /// 避免单测生成 25 MiB+ 的临时文件。
     pub fn with_read_max_bytes(mut self, bytes: u64) -> Self {

@@ -624,12 +624,18 @@ pub(super) async fn collapse_to_branch_summary(
         .unwrap_or_default();
 
     let compaction_provider = agent.compaction_provider();
+    let compaction_id = agent
+        .config
+        .compaction_catalog_id
+        .as_deref()
+        .unwrap_or_else(|| agent.catalog_id());
     let cache_key = PromptCacheKeyFamily::Compaction.key_for(&agent.config.session_id);
     let request = CollapseSummaryRequest {
         plan_runtime: plan_runtime.as_deref(),
         todos_runtime: todos_runtime.as_deref(),
         session_model: Some(session_model.as_str()),
         cache_key: cache_key.as_deref(),
+        thinking_level: agent.config.context_config.compaction_thinking_level,
         resolved_output_limit: agent.config.compaction_output_limit,
         input_budget_tokens: Some(agent.compaction_input_budget()),
         transcript_path: (!transcript_path.as_os_str().is_empty())
@@ -648,9 +654,7 @@ pub(super) async fn collapse_to_branch_summary(
         .await
         {
             Ok(artifacts) => artifacts,
-            Err(CollapseBuildError::Generation(error))
-                if agent.config.context_config.compaction_model != session_model =>
-            {
+            Err(CollapseBuildError::Generation(error)) if compaction_id != agent.catalog_id() => {
                 generation_attempts += 1;
                 let reason = super::error_classifier::err_snippet(&error.to_string());
                 agent.emit_event(crate::infra::events::AgentEvent::LlmNotice {
@@ -658,7 +662,7 @@ pub(super) async fn collapse_to_branch_summary(
                     message: crate::infra::i18n::tr(
                         "agentLoop.compactionFallback",
                         &[
-                            ("model", &agent.config.context_config.compaction_model),
+                            ("model", compaction_id),
                             ("fallback", agent.catalog_id()),
                             ("reason", &reason),
                         ],
@@ -669,7 +673,8 @@ pub(super) async fn collapse_to_branch_summary(
                     agent.llm.as_ref(),
                     &session_model,
                     CollapseSummaryRequest {
-                        resolved_output_limit: None,
+                        thinking_level: agent.config.fallback_compaction_level,
+                        resolved_output_limit: agent.binding.output_limit_for_request(None).0,
                         input_budget_tokens: Some(agent.binding.limits.input_budget_tokens),
                         ..request
                     },
@@ -735,6 +740,7 @@ struct CollapseSummaryRequest<'a> {
     todos_runtime: Option<&'a crate::core::plan_runtime::todo_runtime::TodosRuntime>,
     session_model: Option<&'a str>,
     cache_key: Option<&'a str>,
+    thinking_level: Option<crate::core::llm::ThinkingLevel>,
     resolved_output_limit: Option<u32>,
     input_budget_tokens: Option<usize>,
     transcript_path: Option<&'a Path>,
@@ -757,6 +763,7 @@ pub async fn build_collapse_summary_artifacts_for_test(
             todos_runtime: None,
             session_model,
             cache_key: None,
+            thinking_level: None,
             resolved_output_limit: None,
             input_budget_tokens: None,
             transcript_path: None,
@@ -792,6 +799,7 @@ async fn build_collapse_summary_artifacts(
         control.as_ref(),
         SummaryRequestOptions {
             cache_key: request.cache_key,
+            thinking_level: request.thinking_level,
             resolved_output_limit: request.resolved_output_limit,
             input_budget_tokens: request.input_budget_tokens,
             transcript_path: request.transcript_path,

@@ -122,21 +122,19 @@ impl ProdReviewerDeps {
             )
         };
         let parent_level = parent.and_then(|(_, level)| level);
-        let session_level = if role == Some(crate::infra::config::ModelRole::Worker) {
-            Some(
-                self.llm_resolver
-                    .worker_thinking_level()
-                    .unwrap_or_else(|| {
-                        self.model_catalog.resolve_reasoning_level(
-                            &self.model_prefs,
-                            &parent_model,
-                            parent_level,
-                        )
-                    }),
-            )
-        } else {
-            parent_level.filter(|_| model == parent_model)
-        };
+        let session_level = role
+            .and_then(|r| self.llm_resolver.subagent_thinking_level(r))
+            .or_else(|| {
+                if role == Some(crate::infra::config::ModelRole::Worker) {
+                    Some(self.model_catalog.resolve_reasoning_level(
+                        &self.model_prefs,
+                        &parent_model,
+                        parent_level,
+                    ))
+                } else {
+                    parent_level.filter(|_| model == parent_model)
+                }
+            });
         let level = self.model_catalog.resolve_reasoning_level(
             self.model_prefs.as_ref(),
             &model,
@@ -155,13 +153,16 @@ pub(crate) struct ResolvedSubagentRuntime {
     pub main_call: ResolvedCall,
     pub context_config: ContextConfig,
     pub compaction_provider: Option<Arc<dyn LlmProvider>>,
+    pub compaction_catalog_id: Option<String>,
     pub compaction_output_limit: Option<u32>,
+    pub fallback_compaction_level: Option<crate::ThinkingLevel>,
     pub compaction_input_budget: Option<usize>,
     pub openai_files_runtime: Option<Arc<OpenAiFilesRuntime>>,
 }
 
 struct SubagentCompactionRuntime {
     context_config: ContextConfig,
+    catalog_id: Option<String>,
     provider: Option<Arc<dyn LlmProvider>>,
     output_limit: Option<u32>,
     input_budget: Option<usize>,
@@ -176,10 +177,12 @@ fn resolve_subagent_compaction_runtime(
     match llm_resolver.resolve(LlmScene::Compaction, Some(main_catalog_id)) {
         Ok(call) => {
             let output_limit = call.output_limit_for_request(None).0;
+            context_config.compaction_thinking_level = call.thinking_level;
             context_config.compaction_model = call.model;
             SubagentCompactionRuntime {
                 context_config,
                 provider: Some(call.provider_impl),
+                catalog_id: Some(call.catalog_id),
                 output_limit,
                 input_budget: Some(call.limits.input_budget_tokens),
             }
@@ -192,6 +195,7 @@ fn resolve_subagent_compaction_runtime(
             SubagentCompactionRuntime {
                 context_config,
                 provider: None,
+                catalog_id: None,
                 output_limit: None,
                 input_budget: None,
             }
@@ -208,9 +212,11 @@ pub(crate) fn resolve_subagent_runtime(
     model_id: &str,
 ) -> Result<ResolvedSubagentRuntime, crate::infra::error::AppError> {
     let main_call = llm_resolver.resolve(LlmScene::Main, Some(model_id))?;
+    let fallback_compaction_level = llm_resolver.task_effort_for(LlmScene::Compaction, &main_call);
     let SubagentCompactionRuntime {
-        context_config,
+        mut context_config,
         provider: compaction_provider,
+        catalog_id: compaction_catalog_id,
         output_limit: compaction_output_limit,
         input_budget: compaction_input_budget,
     } = resolve_subagent_compaction_runtime(
@@ -225,10 +231,16 @@ pub(crate) fn resolve_subagent_runtime(
         session_id,
     )
     .map(Arc::new);
+    if compaction_provider.is_none() {
+        context_config.compaction_thinking_level = fallback_compaction_level;
+        context_config.compaction_model = main_call.model.clone();
+    }
     Ok(ResolvedSubagentRuntime {
+        fallback_compaction_level,
         main_call,
         context_config,
         compaction_provider,
+        compaction_catalog_id,
         compaction_output_limit,
         compaction_input_budget,
         openai_files_runtime,
@@ -494,7 +506,7 @@ impl CodeReviewerDispatcher for ProdCodeReviewerDispatcher {
         let tool_defs =
             resolve_internal_tools(&code_reviewer_allowed_tools_with_policy(expose_skills));
         let (model_id, level) = deps.resolve_model_settings(&plan_runtime, None);
-        let thinking_level = Some(level);
+        let registry = deps.agent_registry.clone();
         let speed = deps.resolve_speed(&model_id);
         let parent_session_id = deps.parent_session_id.clone();
         let parent_session_id_for_closure = parent_session_id.clone();
@@ -601,6 +613,13 @@ impl CodeReviewerDispatcher for ProdCodeReviewerDispatcher {
                         system_text.push('\n');
                         system_text.push_str(skill_prompt);
                     }
+                    let thinking_level = super::child_session::record_child_model(
+                        &registry,
+                        &parent_session_id_for_closure,
+                        &child_session_id,
+                        &binding,
+                        level,
+                    );
                     let cfg = AgentLoopConfig {
                         max_attempts,
                         system_prompt: Some(system_text.clone()),
@@ -612,11 +631,14 @@ impl CodeReviewerDispatcher for ProdCodeReviewerDispatcher {
                         tool_definitions: tool_defs,
                         context_config,
                         compaction_provider,
+                        compaction_catalog_id: runtime.compaction_catalog_id,
                         compaction_output_limit,
                         compaction_input_budget,
                         title_provider: None,
                         title_model: String::new(),
                         title_output_limit: None,
+                        title_thinking_level: None,
+                        fallback_compaction_level: runtime.fallback_compaction_level,
                         agent_trail_dir,
                         read_file_state,
                         openai_files_runtime,

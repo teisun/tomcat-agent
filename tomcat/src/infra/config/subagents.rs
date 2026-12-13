@@ -28,6 +28,13 @@ impl ModelRole {
             .ok()
             .filter(|v| !v.trim().is_empty())
     }
+    pub fn thinking_level(self, cfg: &AppConfig) -> Option<crate::core::llm::ThinkingLevel> {
+        match self {
+            Self::Explorer => cfg.subagents.explorer.as_ref()?.thinking_level,
+            Self::PlanReviewer => cfg.subagents.plan_reviewer.as_ref()?.thinking_level,
+            Self::Worker => cfg.subagents.worker.thinking_level,
+        }
+    }
     pub fn selected(self, cfg: &AppConfig) -> Option<String> {
         self.env_override()
             .or_else(|| match self {

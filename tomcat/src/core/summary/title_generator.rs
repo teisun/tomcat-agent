@@ -8,6 +8,12 @@ use crate::infra::i18n::tr;
 
 use super::tool_summary::one_line_summary;
 
+#[derive(Clone, Copy, Default)]
+pub struct UtilityOptions {
+    pub resolved_output_limit: Option<u32>,
+    pub thinking_level: Option<crate::ThinkingLevel>,
+}
+
 const UTILITY_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// 单条工具快照，供 turn 摘要 prompt 使用。
@@ -30,23 +36,30 @@ impl ToolSnapshot {
 ///
 /// 若最终标题落到无上下文的裸计数（"Used N tools"），再补一次"目的"从句，
 /// 拼成用户要求的 "Used N tools for <purpose>"；补句失败才保留裸计数。
+#[cfg(test)]
 pub async fn generate_turn_summary(
     thinking_text: Option<&str>,
     tools: &[ToolSnapshot],
     llm: &dyn LlmProvider,
     model: &str,
 ) -> String {
-    generate_turn_summary_with_output_limit(thinking_text, tools, llm, model, None).await
+    generate_turn_summary_with_output_limit(
+        thinking_text,
+        tools,
+        llm,
+        model,
+        UtilityOptions::default(),
+    )
+    .await
 }
 
-/// Same as [`generate_turn_summary`], with a provider-wire output limit
-/// resolved from the selected title model's capability.
+/// Generate a turn summary with the title model's resolved effort and output limit.
 pub async fn generate_turn_summary_with_output_limit(
     thinking_text: Option<&str>,
     tools: &[ToolSnapshot],
     llm: &dyn LlmProvider,
     model: &str,
-    resolved_output_limit: Option<u32>,
+    options: UtilityOptions,
 ) -> String {
     if tools.is_empty() && thinking_text.is_none_or(|t| t.trim().is_empty()) {
         return String::new();
@@ -54,7 +67,7 @@ pub async fn generate_turn_summary_with_output_limit(
     let prompt = build_turn_summary_prompt(thinking_text, tools);
     let (title, needs_purpose) = match tokio::time::timeout(
         UTILITY_TIMEOUT,
-        call_utility(&prompt, llm, model, None, resolved_output_limit),
+        call_utility(&prompt, llm, model, None, options),
     )
     .await
     {
@@ -83,7 +96,7 @@ pub async fn generate_turn_summary_with_output_limit(
     };
     if needs_purpose {
         if let Some(clause) =
-            generate_purpose_clause(thinking_text, tools, llm, model, resolved_output_limit).await
+            generate_purpose_clause(thinking_text, tools, llm, model, options).await
         {
             return tr(
                 if tools.len() == 1 {
@@ -104,12 +117,12 @@ async fn generate_purpose_clause(
     tools: &[ToolSnapshot],
     llm: &dyn LlmProvider,
     model: &str,
-    resolved_output_limit: Option<u32>,
+    options: UtilityOptions,
 ) -> Option<String> {
     let prompt = build_purpose_clause_prompt(thinking_text, tools);
     let raw = match tokio::time::timeout(
         UTILITY_TIMEOUT,
-        call_utility(&prompt, llm, model, None, resolved_output_limit),
+        call_utility(&prompt, llm, model, None, options),
     )
     .await
     {
@@ -168,44 +181,34 @@ pub(super) fn sanitize_purpose_clause(raw: String) -> String {
 }
 
 /// 生成会话标题（3–6 词）；失败返回 `Err`，上层保留规则占位。
+#[cfg(test)]
 pub async fn generate_session_title(
     first_user_text: &str,
     llm: &dyn LlmProvider,
     model: &str,
 ) -> Result<String, AppError> {
-    generate_session_title_with_cache_key_and_output_limit(first_user_text, llm, model, None, None)
-        .await
-}
-
-pub async fn generate_session_title_with_cache_key(
-    first_user_text: &str,
-    llm: &dyn LlmProvider,
-    model: &str,
-    cache_key: Option<&str>,
-) -> Result<String, AppError> {
     generate_session_title_with_cache_key_and_output_limit(
         first_user_text,
         llm,
         model,
-        cache_key,
         None,
+        UtilityOptions::default(),
     )
     .await
 }
 
-/// Generate a session title with the title call's capability-resolved output
-/// limit. The public compatibility wrapper above deliberately uses `None`.
+/// Generate a session title with the title model's resolved effort and output limit.
 pub async fn generate_session_title_with_cache_key_and_output_limit(
     first_user_text: &str,
     llm: &dyn LlmProvider,
     model: &str,
     cache_key: Option<&str>,
-    resolved_output_limit: Option<u32>,
+    options: UtilityOptions,
 ) -> Result<String, AppError> {
     let prompt = build_session_title_prompt(first_user_text);
     match tokio::time::timeout(
         UTILITY_TIMEOUT,
-        call_utility(&prompt, llm, model, cache_key, resolved_output_limit),
+        call_utility(&prompt, llm, model, cache_key, options),
     )
     .await
     {
@@ -219,23 +222,30 @@ pub async fn generate_session_title_with_cache_key_and_output_limit(
 /// 生成单条 shell 命令的"目的"短句（祈使句 2–6 词、无标点）；失败回落 `Run <首个命令名>`。
 ///
 /// 供 bash 卡片标题异步升级用（不阻塞命令执行）。
+#[cfg(test)]
 pub async fn generate_command_summary(
     command: &str,
     output_excerpt: Option<&str>,
     llm: &dyn LlmProvider,
     model: &str,
 ) -> String {
-    generate_command_summary_with_output_limit(command, output_excerpt, llm, model, None).await
+    generate_command_summary_with_output_limit(
+        command,
+        output_excerpt,
+        llm,
+        model,
+        UtilityOptions::default(),
+    )
+    .await
 }
 
-/// Same as [`generate_command_summary`], with a capability-resolved output
-/// limit for the utility request.
+/// Generate a command summary with the title model's resolved effort and output limit.
 pub async fn generate_command_summary_with_output_limit(
     command: &str,
     output_excerpt: Option<&str>,
     llm: &dyn LlmProvider,
     model: &str,
-    resolved_output_limit: Option<u32>,
+    options: UtilityOptions,
 ) -> String {
     let command = command.trim();
     if command.is_empty() {
@@ -244,7 +254,7 @@ pub async fn generate_command_summary_with_output_limit(
     let prompt = build_command_summary_prompt(command, output_excerpt);
     match tokio::time::timeout(
         UTILITY_TIMEOUT,
-        call_utility(&prompt, llm, model, None, resolved_output_limit),
+        call_utility(&prompt, llm, model, None, options),
     )
     .await
     {
@@ -441,9 +451,14 @@ async fn call_utility(
     llm: &dyn LlmProvider,
     model: &str,
     cache_key: Option<&str>,
-    resolved_output_limit: Option<u32>,
+    options: UtilityOptions,
 ) -> Result<String, AppError> {
+    let UtilityOptions {
+        resolved_output_limit,
+        thinking_level,
+    } = options;
     let req = ChatRequest {
+        thinking_level,
         model: model.to_string(),
         messages: vec![ChatMessage::user(prompt)],
         resolved_output_limit,

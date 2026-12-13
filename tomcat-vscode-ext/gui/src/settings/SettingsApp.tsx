@@ -20,6 +20,7 @@ import type { ProviderPreset } from "./providerPresets";
 import { fieldText, formatApiLabel, formatThinkingLabel, send } from "./settingsShared";
 import { SettingsShell } from "./SettingsShell";
 import { WebSearchSettingsView } from "./WebSearchSettingsView";
+import { TaskSettings } from './TaskSettings';
 import { ModelRolePicker } from "./ModelRolePicker";
 
 type SettingsDomAction = {
@@ -546,7 +547,7 @@ export function SettingsApp({
           </section>
         ) : (
           <div className="tc-settings-groups">
-            {state.defaultModelId !== undefined || state.utilityModelId !== undefined ? (
+            {state.defaultModelId !== undefined || state.utilityModelId !== undefined || state.compactionModelId !== undefined ? (
               <div className="tc-settings-roles">
                 {state.defaultModelId !== undefined ? (
                   <ModelRolePicker
@@ -558,16 +559,9 @@ export function SettingsApp({
                     onSelect={(modelId) => send(vscodeApi, { data: { modelId }, type: "setDefaultModel" })}
                   />
                 ) : null}
-                {state.utilityModelId !== undefined ? (
-                  <ModelRolePicker
-                    role="utility"
-                    canSet={state.capabilities.setUtilityModel === true}
-                    cards={cards}
-                    models={state.models}
-                    modelId={state.utilityModelId}
-                    onSelect={(modelId) => send(vscodeApi, { data: { modelId }, type: "setUtilityModel" })}
-                  />
-                ) : null}
+                {state.utilityModelId !== undefined && <TaskSettings role="utility" cards={cards} state={state} vscodeApi={vscodeApi}/>}
+                {state.capabilities.updateAuxiliarySettings && state.compactionModelId !== undefined &&
+                  <TaskSettings role="compaction" cards={cards} state={state} vscodeApi={vscodeApi}/>}
               </div>
             ) : null}
 

@@ -37,6 +37,8 @@ pub struct ResolvedCall {
     pub key_source: String,
     pub thinking_format: ThinkingFormat,
     pub thinking_config: ThinkingConfig,
+    pub thinking_level: Option<ThinkingLevel>,
+    pub supported_reasoning_levels: Vec<String>,
     pub capabilities: Capabilities,
     pub limits: EffectiveModelLimits,
     #[allow(dead_code)]
@@ -137,12 +139,13 @@ impl EffectiveModelLimits {
             let headroom = (ceiling / 10).min(DECLARED_INPUT_HEADROOM_MAX);
             context_window - (ceiling - headroom)
         } else {
-            let local_unknown_reserve = (context_window / 4).min(128_000);
-            let model_or_local_reserve = model_max_output_tokens.unwrap_or(local_unknown_reserve);
-            config
-                .output_reserve_tokens
-                .unwrap_or(0)
-                .max(model_or_local_reserve)
+            let base = model_max_output_tokens
+                .unwrap_or_else(|| ContextConfig::estimated_reserve(context_window));
+            if entry.use_global_output_reserve == Some(false) && entry.max_output_tokens.is_some() {
+                base
+            } else {
+                base.max(config.output_reserve_tokens.unwrap_or(0))
+            }
         };
         if output_reserve_tokens >= context_window {
             return Err(AppError::Config(tr(
@@ -199,6 +202,23 @@ impl EffectiveModelLimits {
             },
         }
     }
+}
+
+pub(crate) fn task_effort(
+    scene: LlmScene,
+    cfg: &AppConfig,
+    supported: &[String],
+) -> Option<ThinkingLevel> {
+    let requested = match scene {
+        LlmScene::Compaction => cfg
+            .context
+            .compaction_thinking_level
+            .unwrap_or(ThinkingLevel::Medium),
+        LlmScene::Title => cfg.llm.title_thinking_level.unwrap_or(ThinkingLevel::Low),
+        _ => return None,
+    };
+    let level = super::thinking_policy::clamp_reasoning_level(requested, supported);
+    super::thinking_policy::effective_request_level(&cfg.llm.thinking, level, supported)
 }
 
 impl ResolvedCall {
@@ -278,6 +298,8 @@ impl ResolvedCall {
             key_source: String::new(),
             thinking_format: ThinkingFormat::default(),
             thinking_config: ThinkingConfig::default(),
+            thinking_level: None,
+            supported_reasoning_levels: vec![],
             capabilities: Capabilities::default(),
             limits: EffectiveModelLimits {
                 context_window: 400_000,
@@ -310,6 +332,8 @@ impl ResolvedCall {
             thinking_format: ThinkingFormat::parse_or_auto(entry.thinking_format.as_deref())
                 .resolve_for_api(entry.api.as_str()),
             thinking_config: ThinkingConfig::default(),
+            thinking_level: None,
+            supported_reasoning_levels: entry.supported_reasoning_levels.clone(),
             capabilities: entry.capabilities.clone(),
             limits: EffectiveModelLimits::resolve(entry, &ContextConfig::default())
                 .expect("test ModelEntry must contain valid limits"),
@@ -462,7 +486,18 @@ pub trait LlmResolver: Send + Sync {
             .unwrap_or_else(|_| session_override.unwrap_or_default().to_string())
     }
 
-    fn worker_thinking_level(&self) -> Option<crate::core::llm::ThinkingLevel> {
+    fn task_effort_for(&self, scene: LlmScene, call: &ResolvedCall) -> Option<ThinkingLevel> {
+        task_effort(
+            scene,
+            &AppConfig::default(),
+            &call.supported_reasoning_levels,
+        )
+    }
+
+    fn subagent_thinking_level(
+        &self,
+        _role: crate::infra::config::ModelRole,
+    ) -> Option<ThinkingLevel> {
         None
     }
 
@@ -785,6 +820,8 @@ impl DefaultLlmResolver {
             key_source: credential.env_name,
             thinking_format: self.resolved_thinking_format(&entry),
             thinking_config: config.llm.thinking.clone(),
+            thinking_level: task_effort(scene, &config, &entry.supported_reasoning_levels),
+            supported_reasoning_levels: entry.supported_reasoning_levels.clone(),
             capabilities: entry.capabilities.clone(),
             limits: metadata.limits,
             sealed: Sealed,
@@ -850,8 +887,15 @@ impl DefaultLlmResolver {
 }
 
 impl LlmResolver for DefaultLlmResolver {
-    fn worker_thinking_level(&self) -> Option<crate::core::llm::ThinkingLevel> {
-        self.config.read().subagents.worker.thinking_level
+    fn task_effort_for(&self, scene: LlmScene, call: &ResolvedCall) -> Option<ThinkingLevel> {
+        task_effort(scene, &self.config.read(), &call.supported_reasoning_levels)
+    }
+
+    fn subagent_thinking_level(
+        &self,
+        role: crate::infra::config::ModelRole,
+    ) -> Option<ThinkingLevel> {
+        role.thinking_level(&self.config.read())
     }
 
     fn subagent_model(&self, role: crate::infra::config::ModelRole, inherited: &str) -> String {

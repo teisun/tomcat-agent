@@ -1086,6 +1086,42 @@
               "null"
             ]
           },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/definitions/AuxiliaryRole"
+          },
+          "thinkingLevel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "update_auxiliary_settings"
+            ]
+          }
+        }
+      },
+      {
+        "type": "object",
+        "required": [
+          "role",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "maxPerSession": {
             "type": [
               "integer",
@@ -2093,6 +2129,13 @@
           }
         ]
       },
+      "AuxiliaryRole": {
+        "type": "string",
+        "enum": [
+          "utility",
+          "compaction"
+        ]
+      },
       "BackgroundKind": {
         "type": "string",
         "enum": [
@@ -2357,6 +2400,12 @@
           "thinkingFormat": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "useGlobalOutputReserve": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -7161,6 +7210,11 @@
         "format": "uint32",
         "minimum": 0.0
       },
+      "contextWindowExplicit": {
+        "description": "Only a still-valid choice made in chat takes precedence over a new default.",
+        "default": false,
+        "type": "boolean"
+      },
       "contextWindowOptions": {
         "default": [],
         "type": "array",
@@ -7169,6 +7223,37 @@
           "format": "uint32",
           "minimum": 0.0
         }
+      },
+      "contextWindowOverridden": {
+        "default": false,
+        "type": "boolean"
+      },
+      "defaultContextWindow": {
+        "default": null,
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "uint32",
+        "minimum": 0.0
+      },
+      "defaultContextWindowOptions": {
+        "default": [],
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      },
+      "defaultMaxOutputTokens": {
+        "default": null,
+        "type": [
+          "integer",
+          "null"
+        ],
+        "format": "uint32",
+        "minimum": 0.0
       },
       "description": {
         "type": [
@@ -7206,6 +7291,14 @@
           "string",
           "null"
         ]
+      },
+      "optionsOverridden": {
+        "default": false,
+        "type": "boolean"
+      },
+      "outputOverridden": {
+        "default": false,
+        "type": "boolean"
       },
       "provider": {
         "type": "string"
@@ -7254,6 +7347,12 @@
       "thinkingFormat": {
         "type": [
           "string",
+          "null"
+        ]
+      },
+      "useGlobalOutputReserve": {
+        "type": [
+          "boolean",
           "null"
         ]
       }
@@ -7361,9 +7460,37 @@
       "utilityModelId"
     ],
     "properties": {
+      "compactionModelId": {
+        "default": "",
+        "type": "string"
+      },
+      "compactionThinkingLevel": {
+        "default": null,
+        "type": [
+          "string",
+          "null"
+        ]
+      },
       "defaultModelId": {
         "description": "Effective default after the config file and environment are merged; empty when unset.",
         "type": "string"
+      },
+      "limitDefaults": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/LimitDefaults"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "lockedModelKeys": {
+        "default": [],
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
       },
       "models": {
         "type": "array",
@@ -7382,9 +7509,26 @@
           "type": "string"
         }
       },
+      "subagentThinkingLevels": {
+        "default": {},
+        "type": "object",
+        "additionalProperties": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "utilityModelId": {
         "description": "Effective `llm.title_model` (the settings page's utility model); empty when unset.",
         "type": "string"
+      },
+      "utilityThinkingLevel": {
+        "default": null,
+        "type": [
+          "string",
+          "null"
+        ]
       },
       "warnings": {
         "description": "Per-entry catalog diagnostics, such as skipped incomplete user entries.",
@@ -7442,6 +7586,45 @@
           "managed"
         ]
       },
+      "LimitDefaults": {
+        "type": "object",
+        "required": [
+          "anthropicMaxOutputTokens",
+          "contextWindowFallback",
+          "estimateCap",
+          "estimateDivisor"
+        ],
+        "properties": {
+          "anthropicMaxOutputTokens": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "contextWindowFallback": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0.0
+          },
+          "estimateCap": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0.0
+          },
+          "estimateDivisor": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0.0
+          },
+          "outputReserveTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint",
+            "minimum": 0.0
+          }
+        }
+      },
       "ModelSource": {
         "type": "string",
         "enum": [
@@ -7485,6 +7668,11 @@
             "format": "uint32",
             "minimum": 0.0
           },
+          "contextWindowExplicit": {
+            "description": "Only a still-valid choice made in chat takes precedence over a new default.",
+            "default": false,
+            "type": "boolean"
+          },
           "contextWindowOptions": {
             "default": [],
             "type": "array",
@@ -7493,6 +7681,37 @@
               "format": "uint32",
               "minimum": 0.0
             }
+          },
+          "contextWindowOverridden": {
+            "default": false,
+            "type": "boolean"
+          },
+          "defaultContextWindow": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "defaultContextWindowOptions": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            }
+          },
+          "defaultMaxOutputTokens": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
           },
           "description": {
             "type": [
@@ -7530,6 +7749,14 @@
               "string",
               "null"
             ]
+          },
+          "optionsOverridden": {
+            "default": false,
+            "type": "boolean"
+          },
+          "outputOverridden": {
+            "default": false,
+            "type": "boolean"
           },
           "provider": {
             "type": "string"
@@ -7578,6 +7805,12 @@
           "thinkingFormat": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "useGlobalOutputReserve": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -7703,6 +7936,11 @@
             "format": "uint32",
             "minimum": 0.0
           },
+          "contextWindowExplicit": {
+            "description": "Only a still-valid choice made in chat takes precedence over a new default.",
+            "default": false,
+            "type": "boolean"
+          },
           "contextWindowOptions": {
             "default": [],
             "type": "array",
@@ -7711,6 +7949,37 @@
               "format": "uint32",
               "minimum": 0.0
             }
+          },
+          "contextWindowOverridden": {
+            "default": false,
+            "type": "boolean"
+          },
+          "defaultContextWindow": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "defaultContextWindowOptions": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            }
+          },
+          "defaultMaxOutputTokens": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
           },
           "description": {
             "type": [
@@ -7748,6 +8017,14 @@
               "string",
               "null"
             ]
+          },
+          "optionsOverridden": {
+            "default": false,
+            "type": "boolean"
+          },
+          "outputOverridden": {
+            "default": false,
+            "type": "boolean"
           },
           "provider": {
             "type": "string"
@@ -7796,6 +8073,12 @@
           "thinkingFormat": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "useGlobalOutputReserve": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -7905,6 +8188,11 @@
             "format": "uint32",
             "minimum": 0.0
           },
+          "contextWindowExplicit": {
+            "description": "Only a still-valid choice made in chat takes precedence over a new default.",
+            "default": false,
+            "type": "boolean"
+          },
           "contextWindowOptions": {
             "default": [],
             "type": "array",
@@ -7913,6 +8201,37 @@
               "format": "uint32",
               "minimum": 0.0
             }
+          },
+          "contextWindowOverridden": {
+            "default": false,
+            "type": "boolean"
+          },
+          "defaultContextWindow": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "defaultContextWindowOptions": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            }
+          },
+          "defaultMaxOutputTokens": {
+            "default": null,
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
           },
           "description": {
             "type": [
@@ -7950,6 +8269,14 @@
               "string",
               "null"
             ]
+          },
+          "optionsOverridden": {
+            "default": false,
+            "type": "boolean"
+          },
+          "outputOverridden": {
+            "default": false,
+            "type": "boolean"
           },
           "provider": {
             "type": "string"
@@ -8000,6 +8327,12 @@
               "string",
               "null"
             ]
+          },
+          "useGlobalOutputReserve": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         }
       },
@@ -8034,8 +8367,38 @@
           "id"
         ],
         "properties": {
+          "contextWindow": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
+          },
           "id": {
             "type": "string"
+          },
+          "invalidCapacity": {
+            "type": "boolean"
+          },
+          "maxInputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "maxOutputTokens": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "topProviderOutput": {
+            "type": "boolean"
           }
         }
       }

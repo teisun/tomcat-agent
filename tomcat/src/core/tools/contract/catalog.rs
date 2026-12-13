@@ -392,7 +392,7 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "config_get",
         label: "Config Get",
-        description: "Read the current value of an allowed tomcat configuration key. Non-sensitive fields (workspace.*, agent.id, primitive.*, llm.default_model, and similar) are readable; sensitive fields (llm.api_key*, security.*, storage.*) are denied. Missing dot-path keys return not_set.\n",
+        description: "Read one documented Tomcat configuration key (e.g. llm.title_model or plan.lock_timeout_ms). Addresses are redacted. Credentials, unknown keys and whole sections except workspace are denied. Missing values return not_set.\n",
         display_summary: Some("Read a non-sensitive tomcat configuration value."),
         parameters: config_get_parameters,
         scope: PermissionScope::Read,
@@ -407,7 +407,7 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "config_set",
         label: "Config Set",
-        description: "Append to or update an allowed tomcat configuration key. Every call shows a unified diff and requires confirmation. Array fields (workspace_roots, path_rules, bash_*, etc.) take `value` as one JSON element string and append only; scalar fields (llm.default_model, log.level, context.*) take `value` as the replacement. Deletion or arbitrary mutation is unsupported; sensitive fields (llm.api_key*, security.*, storage.*, agent.id, primitive.auto_confirm) are denied.\n",
+        description: "Change one allowed Tomcat setting after preview and confirmation. Lists are append-only: supply one JSON element (e.g. workspace.workspace_roots, tools.web_search.backends); never delete or replace a list. Set scalars such as llm.title_model (catalog ID), context.compaction_thinking_level or log.level. Never supply secrets. llm.default_model, security.*, storage.*, agent.id and primitive.auto_confirm are read-only.\n",
         display_summary: Some("Modify an allowed tomcat configuration key after confirmation."),
         parameters: config_set_parameters,
         scope: PermissionScope::Write,

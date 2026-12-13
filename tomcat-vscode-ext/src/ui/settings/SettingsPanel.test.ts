@@ -423,6 +423,27 @@ describe("settings panel model management flow", () => {
       } finally { old.panel.dispose(); }
     });
 
+    it('looks up only the saved binding and exact upstream ID, preserving false across the wire',async()=>{
+      const saved={...connectModels[0],id:'relay/alias',modelName:'models/upstream',api:'google-gemini',source:'user',useGlobalOutputReserve:true,apiKeyEnv:'SAVED_KEY',baseUrl:'https://fixture.example'};
+      const sendListModels=vi.fn().mockResolvedValue({success:true,payload:{models:[saved],limitDefaults:{contextWindowFallback:400000,estimateCap:128000,estimateDivisor:4,anthropicMaxOutputTokens:32000},compactionModelId:'',compactionThinkingLevel:null}});
+      const sendListRemoteModels=vi.fn().mockResolvedValue({success:true,payload:{models:[{id:'relay/alias',maxOutputTokens:123},{id:'upstream',maxOutputTokens:32000,maxInputTokens:200000,unexpected:'private'}]}});
+      const sendUpsertModel=vi.fn().mockResolvedValue({success:true});
+      const request=vi.fn().mockResolvedValue({success:true});
+      const {panel}=createPanel({ensureInitialized:initializeWith(['list_models','list_remote_models','list_remote_models_capacity','upsert_model','update_auxiliary_settings']),messenger:{sendListModels,sendListRemoteModels,sendUpsertModel,request}});
+      try {
+        await panel.__testingDispatchIntent({type:'settings.ready',messageId:'init',data:{route:'models'}});
+        await panel.__testingDispatchIntent({type:'listRemoteModels',messageId:'caps',data:{modelId:saved.id}});
+        expect(sendListRemoteModels).toHaveBeenCalledWith({api:saved.api,apiKeyEnv:saved.apiKeyEnv,baseUrl:saved.baseUrl});
+        const receipt=panel.__testingSnapshot().state.remoteModelsReceipt;
+        expect(receipt?.capacity).toMatchObject({id:'upstream',maxOutputTokens:32000,maxInputTokens:200000});
+        expect(JSON.stringify(receipt)).not.toContain('private');
+        await panel.__testingDispatchIntent({type:'upsertModel',messageId:'save-caps',data:{model:{...saved,maxOutputTokens:32000,contextWindow:232000,useGlobalOutputReserve:false}}});
+        expect(sendUpsertModel).toHaveBeenCalledWith(expect.objectContaining({useGlobalOutputReserve:false}));
+        await panel.__testingDispatchIntent({type:'updateAuxiliarySettings',messageId:'aux',data:{role:'compaction',thinkingLevel:null}});
+        expect(request).toHaveBeenCalledWith(expect.objectContaining({type:'update_auxiliary_settings',role:'compaction',thinkingLevel:null}));
+      } finally {panel.dispose();}
+    });
+
     it("returns remote model names or a failure class and keeps the temporary key out of state", async () => {
       const sendListRemoteModels = vi.fn()
         .mockResolvedValueOnce({ success: true, payload: { models: [{ id: "gpt-6.1-sol" }, { id: "deepseek-chat" }] } })
@@ -479,6 +500,34 @@ describe("settings panel model management flow", () => {
         expect(blockedRemove).not.toHaveBeenCalled();
         expect(old.panel.__testingSnapshot().state.error).toBe(translate("en", "models.removeProvider.unsupported"));
       } finally { old.panel.dispose(); }
+    });
+
+    it('retains the entire last model snapshot when refresh fails', async () => {
+      const payload = {models:[], defaultModelId:'main',utilityModelId:'title', compactionModelId:'compact',
+        lockedModelKeys:['llm.title_model'],utilityThinkingLevel:null,compactionThinkingLevel:'medium',
+        limitDefaults:{contextWindowFallback:400000,estimateCap:128000,estimateDivisor:4,anthropicMaxOutputTokens:32000},
+        subagentModels:{worker:'w'},subagentThinkingLevels:{worker:'high'},workerThinkingLevel:'high',
+        workerLimits:{maxPerSession:4,maxTotal:8},planReviewerModelLocked:true};
+      const sendListModels = vi.fn().mockResolvedValueOnce({success:true,payload})
+        .mockResolvedValueOnce({success:false,error:'offline'}).mockRejectedValueOnce(new Error('timeout'));
+      const {panel} = createPanel({ensureInitialized:initializeWith(['list_models']),messenger:{sendListModels}});
+      try {
+        for (const error of [null,'offline','timeout']) {
+          await panel.__testingDispatchIntent({type:'settings.ready', messageId:`read-${error}`});
+          expect(panel.__testingSnapshot().state).toMatchObject({...payload,error});
+        }
+      } finally { panel.dispose(); }
+    });
+
+    it('takes a single role save even while the legacy capability check is pending', async () => {
+      const sendSetUtilityModel = vi.fn().mockResolvedValue({success:true});
+      const { panel } = createPanel({ensureInitialized:initializeWith(CONNECT_CAPABILITIES), messenger:{sendSetUtilityModel}});
+      try {
+        const save = (messageId:string) => panel.__testingDispatchIntent({type:'setUtilityModel', messageId, data:{modelId:'a'}});
+        await Promise.all([save('first'),save('duplicate')]);
+        expect(sendSetUtilityModel).toHaveBeenCalledOnce();
+        expect(panel.__testingSnapshot().state.roleSaving).toBe(false);
+      } finally { panel.dispose(); }
     });
 
     it("sets the utility model and reports environment overrides, failures, and an old CLI", async () => {

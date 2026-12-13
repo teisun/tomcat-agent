@@ -96,6 +96,7 @@ pub(crate) fn run_model(sub: ModelSub, cfg: &AppConfig) -> Result<(), AppError> 
                     context_window_options: (!context_window_options.is_empty())
                         .then_some(context_window_options),
                     max_output_tokens,
+                    use_global_output_reserve: None,
                     description,
                     supported_speeds: None,
                     supported_reasoning_levels: None,

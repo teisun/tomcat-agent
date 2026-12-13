@@ -78,10 +78,30 @@ export async function assertWorkerDockJourney(api: TomcatExtensionApi) {
     await clickRow('alpha','child-role-settings');
     const settings=await SettingsFrameDriver.connectFromEnvironment('#subagent-worker');
     try {
-      await settings.evaluate(`(()=>{const s=document.querySelector('#subagent-worker select');s.value='low';s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      const savedEffort = (role:string,value:string) => settings.evaluate<boolean>(`(()=>{const field=document.getElementById('settings-${role}-effort'); return !!field && !field.disabled && field.dataset.value==='${value}'})()`);
+      const chooseEffort = async (role:string,value:string) => {
+        await until(()=>settings.evaluate<boolean>(`document.getElementById('settings-${role}-effort')?.disabled === false`), role+' effort ready');
+        await settings.click(`settings-${role}-effort`);
+        await settings.click(`settings-${role}-effort-option-${value || 'default'}`);
+        await until(()=>savedEffort(role,value),role+' saved');
+      };
+      await chooseEffort('worker','low');
       await settings.waitForSnapshot(s=>s.text.includes('Subagent settings saved.'),'Worker effort save');
-      assert.equal(await settings.evaluate(`document.querySelector('#subagent-worker select').value`),'low');
+      assert.ok(await savedEffort('worker','low'));
       await settings.capture(path.join(out,'worker-effort.png'));
+      await chooseEffort('explorer','medium');
+      await chooseEffort('plan_reviewer','high');
+      await settings.click('settings-nav-models');
+      await chooseEffort('utility','high');
+      await chooseEffort('compaction','low');
+      await settings.capture(path.join(out,'model-effort.png'));
+      await settings.click('settings-nav-subagents');
+      await until(()=>savedEffort('explorer','medium'),'Explorer reload');
+      assert.ok(await savedEffort('plan_reviewer','high'));
+      assert.ok(await savedEffort('worker','low'));
+      await settings.click('settings-nav-models');
+      await until(()=>savedEffort('compaction','low'),'compaction reload');
+      assert.ok(await savedEffort('utility','high'));
     } finally {settings.close();}
     await fs.writeFile(path.join(out,'worker-dock-run.json'),JSON.stringify({binary:(await host.getResolvedExecutable()).executable,observed:Object.fromEntries(observed)},null,2));
   } catch(error) {

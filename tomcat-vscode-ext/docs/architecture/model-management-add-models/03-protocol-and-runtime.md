@@ -89,13 +89,28 @@
 | `upsert_models` | `models: ModelEntryInput[]` | `{ models: ModelView[], warnings? }` | 一次存多条型号，任一条校验失败则一条都不写。 |
 | `remove_provider` | `keyEnv` | `{ keyEnv, removedModelIds, keyRemoved, keySource, warnings? }` | 删除一张卡片：该 Key 槽下的用户型号、指向它们的默认/实用/会话选择，以及 Tomcat 保存的 Key。来自环境变量的 Key 删不掉，`keySource:"environment"` 报告给界面。 |
 | `set_default_model` + `set_default_model_if_unset` | 既有 `modelId`，新增 `onlyIfUnset?` | `{ modelId, written, envOverride, warnings }` | `onlyIfUnset:true` 时只在 `llm.default_model` 为空时写入，`written` 告诉宿主是否真的写了。 |
-| `set_utility_model` | `modelId` | `{ modelId, envOverride, warnings }` | 写 `llm.title_model`（标题、摘要等辅助任务用的实用模型）。 |
+| `set_utility_model` | `modelId` | `{ modelId, envOverride, warnings }` | 兼容旧版，写 `llm.title_model`（会话标题、回合标题与命令说明；不负责压缩）。 |
 
 `list_models` 同步增加 `utilityModelId`（当前生效的 `llm.title_model`）与 `warnings`（被跳过的不完整用户条目等诊断）；`ModelView` 增加 `keySource: "saved" | "environment" | null`，卡片据此决定「删除」能否删掉 Key。`llm.default_model` 不再有编译期默认值：从未配置时 `defaultModelId` 为空串，第一个保存的型号经 `onlyIfUnset` 成为默认。
 
 > 跨层回归：`tomcat/tests/serve_robustness_tests.rs` 的 `serve_relay_cards_share_one_key_across_protocols_and_keep_two_keys_apart` 用真实 serve 覆盖一把 Key 走两种协议、同地址第二把 Key 单独成卡、首个默认只写一次、重启后删除卡片清理引用。
 
 ---
+
+### 4.6 任务设置与模型容量
+
+`list_models` 读取 `compactionModelId`、`utilityThinkingLevel`、`compactionThinkingLevel`、`subagentThinkingLevels` 及 `lockedModelKeys`。支持 `update_auxiliary_settings` 才能按 `utility` / `compaction` 更新；子任务沿用 `update_subagent_settings`，并发参数仅限 Worker。模型和强度独立：省略表示不动，`null` 表示恢复默认；快照缺少强度字段时不要把它当成自动档。环境锁定只影响对应字段。旧版保留原有辅助模型与 Worker 入口。
+
+`limitDefaults` 来自服务端已加载的配置，结合 `ModelView` 中原始默认、覆盖状态、`selectedContextWindow` 和 `useGlobalOutputReserve` 预览当前草稿。缺少联动信息的旧服务使用原有输入框，不猜数值、不发新标记。单条 `upsert_model` 发送固定输出与 `useGlobalOutputReserve:false`，或空输出与 `true`（恢复继承）；未操作不发标记，批量添加不携带标记。只读受管模型不开放编辑。
+
+```text
+点击获取 → 宿主按目录 ID 查已保存的连接 → list_remote_models（仅第一页）
+        → 精确匹配上游型号 → 一张建议卡 → 整组采用到草稿 → 保存当前模型
+```
+
+- 需额外能力 `list_remote_models_capacity`。编辑场景只能传 `{modelId}`；地址、协议、密钥槽、服务商或型号改动须先保存。禁止重定向，超时或查不到不改草稿，过期回执按请求 ID 丢弃。连接服务商对话框仍只取名称。
+- 原始总窗口 W、最大输入 I、最大输出 O 分开传。I、O 都有时取 I + O，有 W 就再取较小值。仅 W 或仅 O 只改对应项；只有 I 不采用。超出输入上限、溢出或档位冲突不能部分采用。200K + 32K 可以表达为本地 232K，但若 W 是 200K 则仅可用 168K。没有额外压缩点设置，也不把本地预留作为出站参数。
+- 验证入口：`modelCapacity.test.ts`、`SettingsApp.test.tsx`、`SettingsPanel.test.ts`，以及 Dev Host 的 `adds a model through settings and uses it in the webview`（模拟列表、保存重开）和 `Worker dock and effort settings`（隔离真实服务）。
 
 ## 5. 文件职责总览（One-Glance Map）（MUST）
 

@@ -3,10 +3,7 @@
 use crate::infra::i18n::tr;
 use std::path::PathBuf;
 
-use crate::{
-    load_config, load_config_toml_file, normalize_path, resolve_workspace_roots_paths,
-    validate_config, write_file_atomic, AppConfig, AppError,
-};
+use crate::{load_config, normalize_path, AppConfig, AppError};
 
 use super::{config_file_path, WorkspaceSub};
 
@@ -80,33 +77,16 @@ pub(crate) fn run_workspace(sub: WorkspaceSub, _cfg: &AppConfig) -> Result<(), A
                     &[("path", &abs.display().to_string())],
                 )));
             }
-            let mut file_cfg = load_config_toml_file(&config_path)?;
-            let existing = resolve_workspace_roots_paths(&file_cfg)?;
-            if existing.contains(&abs) {
-                println!(
-                    "{}",
-                    tr(
-                        "cli.workspace.exists",
-                        &[("path", &abs.display().to_string())]
-                    )
-                );
-                return Ok(());
-            }
-            file_cfg
-                .workspace
-                .workspace_roots
-                .push(abs.to_string_lossy().into_owned());
-            validate_config(&file_cfg)?;
-            let toml_str =
-                toml::to_string_pretty(&file_cfg).map_err(|e| AppError::Config(e.to_string()))?;
-            write_file_atomic(&config_path, toml_str.as_bytes())?;
-            println!(
-                "{}",
-                tr(
-                    "cli.workspace.added",
-                    &[("path", &abs.display().to_string())]
-                )
-            );
+            let added = crate::infra::config::append::add_workspace_root(
+                &config_path,
+                &abs.to_string_lossy(),
+            )?;
+            let message = if added {
+                "cli.workspace.added"
+            } else {
+                "cli.workspace.exists"
+            };
+            println!("{}", tr(message, &[("path", &abs.display().to_string())]));
         }
         WorkspaceSub::Remove { path: path_arg } => {
             if !config_path.exists() {
@@ -119,47 +99,17 @@ pub(crate) fn run_workspace(sub: WorkspaceSub, _cfg: &AppConfig) -> Result<(), A
                 );
                 return Ok(());
             }
-            let mut file_cfg = load_config_toml_file(&config_path)?;
-            let norm_user = normalize_path(&path_arg)?;
-            let canon_user = crate::infra::platform::canonicalize(&norm_user).ok();
-
-            let before_len = file_cfg.workspace.workspace_roots.len();
-            file_cfg.workspace.workspace_roots.retain(|entry| {
-                let t = entry.trim();
-                if t.is_empty() {
-                    return true;
-                }
-                let matches = if let Some(ref cu) = canon_user {
-                    normalize_path(t)
-                        .ok()
-                        .and_then(|p| crate::infra::platform::canonicalize(p).ok())
-                        .map(|ct| &ct == cu)
-                        .unwrap_or(false)
-                } else {
-                    normalize_path(t).map(|nt| nt == norm_user).unwrap_or(false)
-                };
-                !matches
-            });
-            if file_cfg.workspace.workspace_roots.len() == before_len {
-                println!(
-                    "{}",
-                    tr(
-                        "cli.workspace.notFound",
-                        &[("path", &norm_user.display().to_string())]
-                    )
-                );
-                return Ok(());
-            }
-            validate_config(&file_cfg)?;
-            let toml_str =
-                toml::to_string_pretty(&file_cfg).map_err(|e| AppError::Config(e.to_string()))?;
-            write_file_atomic(&config_path, toml_str.as_bytes())?;
+            let target = normalize_path(&path_arg)?;
+            let removed =
+                crate::infra::config::append::remove_workspace_root(&config_path, &target)?;
+            let message = if removed {
+                "cli.workspace.removed"
+            } else {
+                "cli.workspace.notFound"
+            };
             println!(
                 "{}",
-                tr(
-                    "cli.workspace.removed",
-                    &[("path", &norm_user.display().to_string())]
-                )
+                tr(message, &[("path", &target.display().to_string())])
             );
         }
     }

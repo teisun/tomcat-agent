@@ -362,6 +362,14 @@ async fn create_or_load_session_slot(
             .with_session_cwd_override(cwd_path.clone());
         overrides.child_environment = state.child_environment();
         overrides.search_order = Some(state.search_order.clone());
+        overrides.config_path = Some(state.config_path.clone());
+        let weak = Arc::downgrade(&state);
+        overrides.refresh_models = Some(Arc::new(move || {
+            let service = weak
+                .upgrade()
+                .ok_or_else(|| AppError::Config("Service stopped".into()))?;
+            commands::refresh_all_model_catalogs(&service).map(|_| ())
+        }));
         overrides.shared_model_catalog = Some(state.shared_model_catalog.clone());
         let current_config =
             crate::infra::config::load_model_selection_config(&state.config_path, &state.cfg)?;

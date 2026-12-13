@@ -21,7 +21,7 @@ fn empty_config_file(dir: &TempDir) -> PathBuf {
 }
 
 #[test]
-fn append_workspace_preserves_known_fields_and_drops_unsupported_keys() {
+fn append_workspace_preserves_known_and_unknown_fields() {
     let dir = TempDir::new().unwrap();
     let p = dir.path().join("tomcat.config.toml");
     std::fs::write(&p, "[llm]\ndefault_model='gpt-5.4'\nprovider='old'\napi_base='https://example.test'\napi_key_env='OLD_API_KEY'\n[primitive]\npath_whitelist=[]\n[tools.bash]\nforeground_wait_ms=9000\ntimeout_ms=1\n").unwrap();
@@ -32,11 +32,51 @@ fn append_workspace_preserves_known_fields_and_drops_unsupported_keys() {
     assert_eq!(cfg.tools.bash.foreground_wait_ms, 9000);
     assert_eq!(cfg.workspace.workspace_roots, [root]);
     let saved: toml::Value = std::fs::read_to_string(&p).unwrap().parse().unwrap();
-    for key in ["provider", "api_base", "api_key_env"] {
-        assert!(saved["llm"].get(key).is_none());
+    assert_eq!(saved["llm"]["provider"].as_str(), Some("old"));
+    assert_eq!(
+        saved["llm"]["api_base"].as_str(),
+        Some("https://example.test")
+    );
+    assert_eq!(saved["llm"]["api_key_env"].as_str(), Some("OLD_API_KEY"));
+    assert!(saved["primitive"]["path_whitelist"].is_array());
+    assert_eq!(saved["tools"]["bash"]["timeout_ms"].as_integer(), Some(1));
+    assert!(saved.get("agent").is_none());
+}
+
+#[test]
+fn append_records_preserves_both_toml_forms_and_concurrent_changes() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("config.toml");
+    let original = "# keep me\n[primitive]\npath_rules=[{path='old',mode='deny'}]\n[[workspace.entries]]\npath='old'\nextra='keep' # future\n";
+    std::fs::write(&path, original).unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            append_workspace_entry_to_disk(
+                &path,
+                WorkspaceEntry {
+                    path: "/tmp/new".into(),
+                    alias: Some("new".into()),
+                    description: None,
+                },
+            )
+            .unwrap()
+        });
+        scope.spawn(|| {
+            append_path_rule_to_disk(&path, PathRule::new("other", PathRuleMode::Deny)).unwrap()
+        });
+    });
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("extra='keep' # future") && text.starts_with("# keep me"));
+    let cfg = load_config_toml_file(&path).unwrap();
+    assert_eq!(cfg.workspace.entries[1].alias.as_deref(), Some("new"));
+    assert_eq!(cfg.primitive.path_rules[1].path, "other");
+    for original in ["[broken", "[primitive]\npath_rules='wrong type'"] {
+        std::fs::write(&path, original).unwrap();
+        assert!(
+            append_path_rule_to_disk(&path, PathRule::new("other", PathRuleMode::Deny)).is_err()
+        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }
-    assert!(saved["primitive"].get("path_whitelist").is_none());
-    assert!(saved["tools"]["bash"].get("timeout_ms").is_none());
 }
 
 #[test]
@@ -47,7 +87,9 @@ fn append_extra_root_appends_once() {
     std::fs::create_dir_all(&extra).unwrap();
     let s = extra.to_string_lossy().into_owned();
     append_workspace_root_to_disk(&p, s.clone()).unwrap();
+    let once = std::fs::read(&p).unwrap();
     append_workspace_root_to_disk(&p, s.clone()).unwrap();
+    assert_eq!(std::fs::read(&p).unwrap(), once);
     let cfg = load_config_toml_file(&p).unwrap();
     assert_eq!(cfg.workspace.workspace_roots, vec![s]);
 }
@@ -130,6 +172,7 @@ fn append_workspace_root_does_not_persist_env_merged_values() {
 
     append_workspace_root_to_disk(&p, extra.to_string_lossy().into_owned()).unwrap();
 
+    assert!(!std::fs::read_to_string(&p).unwrap().contains("[log]"));
     let cfg = load_config_toml_file(&p).unwrap();
     assert_eq!(
         cfg.log.level, "warn",

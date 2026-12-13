@@ -266,7 +266,7 @@ still overweight?
 - **生成方式**：
   - 复用既有 structured summary 家族，直接对 **B 处理后的整份 working messages** 生成一条摘要；
   - 同一条摘要文本末尾拼接 `Execution Keepalive` 区块；
-  - 压缩模型生成摘要失败、且线上模型名不是当前会话模型时，发一次 `llm_notice(compaction_model_fallback)`，提示模型及截断到 200 字符的原因，再改用当前模型重做一次；同模型不重复请求，兜底仍失败则返回当前模型的错误。复用同一请求与既有摘要应用流程，不更改配置或记住故障状态；后台预压缩与手动 `/compact` 不加兜底。
+  - 压缩模型生成摘要失败、且实际解析的目录 ID 与当前会话不同时（即使两家服务商的请求型号同名），发一次 `llm_notice(compaction_model_fallback)`，提示两个目录 ID 及截断到 200 字符的原因，再改用当前模型按压缩任务的强度重做一次；同一目录条目不重复请求，兜底仍失败则返回当前模型的错误。复用同一请求与既有摘要应用流程，不更改配置或记住故障状态；后台预压缩与手动 `/compact` 不加兜底。
     <small style="color:gray">参考 `codex/codex-rs/core/src/compact_model_fallback.rs::should_retry_with_current_model`；本仓 `current_tail_guard.rs::collapse_to_branch_summary`。代价是前台等待一次当前模型全量摘要请求；若等待频繁，再考虑将兜底下沉到 preheat。</small>
   - 机器区块与 Progress 统一来自 `ControlSnapshot::capture(本 loop 的 PlanRuntime?, 本 loop 的 TodosRuntime?, model)`；可读当前 Plan（含空清单、已完成）优先，否则本 Agent 已保存/恢复的 Todos。`ProgressSource` 同时携带所选路径与条目，最多输出一个 `plan_path` / `todos_path`，不再读取 PlanRuntime 的 session_todos。
 - **持久化与应用**：

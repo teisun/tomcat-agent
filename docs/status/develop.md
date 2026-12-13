@@ -1,12 +1,16 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-09 22:23 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-13 11:55 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.23 / EXT 0.2.42
+### 配置授权与模型设置
 
-- **DONE**：PLAN 主会话可以在当前项目的 `.agents/other/` 及其子目录中新建和编辑规划资料，不必把原型和笔记放进调查脚本目录。
-- **INTERFACE**：沿用 `.agents/scripts/` 的边界：需要显式项目根，只放行主会话的新建和编辑，不授权删除、跨项目写入或子 Agent 写入。工作区权限和工具协议不变。平台 VSIX 内置 CLI `0.2.23`；[0.2.42 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0242) 以上一公开扩展 `ext-v0.2.39` 为基线，包含 `0.2.40` 的 Worker 指引与 `0.2.41` 的 PLAN 目录权限。
-- **BLOCKED**：上次 CLI `0.2.22` 的 macOS x64 构建未获 GitHub runner，扩展 `0.2.41` 未打标签。本次仅升版本重新发布；开发阶段的 15 项定向测试未重跑，未测覆盖率。
+- **DONE**：配置工具按键授权，确认后只改目标配置，保留注释和并发修改。设置页支持按任务选推理强度、查询和编辑模型容量，刷新失败保留草稿与锁定状态。压缩失败按模型目录 ID 判断是否换主模型重试，避免把不同服务商的同名模型误判为同一条目。
+- **INTERFACE**：`llm.title_thinking_level` 默认 `low`，`context.compaction_thinking_level` 默认 `medium`。Serve 新增 `update_auxiliary_settings` 命令和 `list_remote_models_capacity` 能力，协议样本与扩展类型已同步。`llm.max_concurrent_requests` 默认改为 16，仅重新运行 `init` 时将旧值 4 迁移至 16。
+- **BLOCKED**：无已知提交阻塞。此前 Rust 库测试 3650 通过、13 忽略，扩展单测 1963 通过，两个 VS Code 端到端用例及协议检查通过。按要求提交时不重跑测试，未测覆盖率。
+
+### 已发布：CLI 0.2.23 / EXT 0.2.42
+
+- [0.2.42 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0242)：包含此前未发布 VSIX 的 Worker 指引及 PLAN 目录权限。主会话可以在当前项目 `.agents/other/` 中新建和编辑规划资料，不授权删除、跨项目写入或子 Agent 写入。
 
 ### 已发布：CLI 0.2.20 / EXT 0.2.39
 

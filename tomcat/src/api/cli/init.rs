@@ -47,8 +47,22 @@ pub(crate) fn run_init() -> Result<(), AppError> {
     if let Some(parent) = config_file.parent() {
         std::fs::create_dir_all(parent).map_err(AppError::Io)?;
     }
+    // Only init migrates the old serialized default. Don't persist a shell override.
+    let mut migrated_concurrency = false;
+    if config_existed {
+        let saved = crate::infra::config::load_config_toml_file(&config_file)?;
+        migrated_concurrency = saved.llm.max_concurrent_requests == 4;
+        cfg.llm.max_concurrent_requests = if migrated_concurrency {
+            16
+        } else {
+            saved.llm.max_concurrent_requests
+        };
+    }
     let toml_str = toml::to_string_pretty(&cfg).map_err(|e| AppError::Config(e.to_string()))?;
     std::fs::write(&config_file, toml_str).map_err(AppError::Io)?;
+    if migrated_concurrency {
+        println!("{}", tr("cli.init.concurrencyMigrated", &[]));
+    }
 
     if config_existed {
         println!(

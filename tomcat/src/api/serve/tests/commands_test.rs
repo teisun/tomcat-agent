@@ -6053,6 +6053,7 @@ async fn serve_set_model_rejects_a_model_removed_after_the_catalog_was_cached() 
             },
             context_window: Some(200_000),
             context_window_options: None,
+            use_global_output_reserve: None,
             max_output_tokens: None,
             description: None,
             supported_speeds: None,
@@ -6372,6 +6373,7 @@ async fn upsert_model_response_includes_non_fatal_warnings() {
                 },
                 context_window: Some(200_000),
                 context_window_options: None,
+                use_global_output_reserve: None,
                 max_output_tokens: None,
                 description: None,
                 supported_speeds: None,
@@ -6433,6 +6435,7 @@ async fn serve_model_admin_roundtrip_updates_key_presence() {
                 },
                 context_window: Some(200_000),
                 context_window_options: None,
+                use_global_output_reserve: None,
                 max_output_tokens: Some(128_000),
                 description: None,
                 supported_speeds: None,
@@ -7386,6 +7389,7 @@ async fn serve_set_context_window_persists_and_lists_selected_tier() {
                 capabilities: Capabilities::default(),
                 context_window: Some(400_000),
                 context_window_options: Some(vec![1_000_000, 400_000]),
+                use_global_output_reserve: None,
                 max_output_tokens: None,
                 description: Some(description.to_string()),
                 supported_speeds: None,
@@ -7500,6 +7504,7 @@ async fn serve_set_thinking_level_for_relay_persists_under_catalog_id_and_lists_
                 capabilities: Capabilities::default(),
                 context_window: Some(400_000),
                 context_window_options: None,
+                use_global_output_reserve: None,
                 max_output_tokens: None,
                 description: None,
                 supported_speeds: None,
@@ -7842,6 +7847,7 @@ capabilities = {{ vision = true, files = true, tools = true, reasoning = true, w
                 },
                 context_window: Some(400_000),
                 context_window_options: None,
+                use_global_output_reserve: None,
                 max_output_tokens: None,
                 description: None,
                 supported_speeds: None,
@@ -8970,6 +8976,127 @@ async fn serve_one_models_response(
     (base_url, rx)
 }
 
+#[tokio::test]
+#[serial(env_lock)]
+async fn settings_and_confirmed_chat_patch_refresh_two_live_sessions_without_listing() {
+    use crate::core::llm::LlmScene;
+    let _key = install_test_api_key();
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = serve_test_config(temp.path(), "http://127.0.0.1:1");
+    let params = NewSessionParams {
+        cwd: cfg.storage.work_dir.clone(),
+        ..Default::default()
+    };
+    let (state, buffer, _dir, first) =
+        crate::api::serve::test_support::build_initialized_state_with_config(temp, cfg).await;
+    let second = crate::api::serve::create_session_slot(state.clone(), params, true)
+        .await
+        .unwrap();
+    state.registry.insert(second.clone()).unwrap();
+    *first.controller.lock() = Some(state.connection_id);
+    assert_ne!(first.session_id, second.session_id);
+    let check = |level| {
+        for slot in [&first, &second] {
+            let resolver = &slot.ctx.global_services.llm_resolver;
+            let call = resolver
+                .resolve(LlmScene::Compaction, Some("gpt-5.4"))
+                .unwrap();
+            assert_eq!(call.thinking_level, Some(level));
+            assert_eq!(
+                resolver
+                    .resolve(LlmScene::Main, Some("gpt-5.4"))
+                    .unwrap()
+                    .thinking_level,
+                None
+            );
+        }
+    };
+    check(crate::ThinkingLevel::Medium);
+    let backend = first.ctx.global_services.config_backend.clone().unwrap();
+    let pending = tokio::spawn(async move {
+        backend
+            .config_set("context.compaction_thinking_level", "low")
+            .await
+    });
+    let lines = wait_for_line(&buffer, |f| f["subtype"] == "confirmation").await;
+    let request = lines
+        .iter()
+        .find(|f| f["subtype"] == "confirmation")
+        .unwrap();
+    // Settings can save the same field while the dialog is waiting for the user.
+    let reply = run_and_read(&state, &buffer, serde_json::from_value(serde_json::json!({
+        "type":"update_auxiliary_settings", "id":"live-effort", "role":"compaction", "thinkingLevel":"high"
+    })).unwrap(), "live-effort").await;
+    assert_eq!(reply["success"], true, "{reply}");
+    check(crate::ThinkingLevel::High);
+    handle_command(
+        state.clone(),
+        ServeCommand::ControlResponse {
+            request_id: request["requestId"].as_str().unwrap().into(),
+            session_id: Some(first.session_id.clone()),
+            payload: serde_json::json!({"decision":"allow_once"}),
+        },
+    )
+    .await
+    .unwrap();
+    let receipt = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt["applied"], true);
+    check(crate::ThinkingLevel::Low);
+}
+
+#[tokio::test]
+#[serial(env_lock)]
+async fn confirmed_search_append_uses_the_latest_settings_order() {
+    use crate::api::serve::web_search_settings::save_order;
+    let _key = install_test_api_key();
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = serve_test_config(temp.path(), "http://127.0.0.1:1");
+    crate::ext::plugin::builtin::materialize_builtin_plugins(&cfg).unwrap();
+    let (state, buffer, _dir, slot) =
+        crate::api::serve::test_support::build_initialized_state_with_config(temp, cfg).await;
+    *slot.controller.lock() = Some(state.connection_id);
+    save_order(&state, None, vec!["brave".into()]).unwrap();
+    let backend = slot.ctx.global_services.config_backend.clone().unwrap();
+    let pending = tokio::spawn(async move {
+        backend
+            .config_set("tools.web_search.backends", "tavily")
+            .await
+    });
+    let lines = wait_for_line(&buffer, |f| f["subtype"] == "confirmation").await;
+    let request = lines
+        .iter()
+        .find(|f| f["subtype"] == "confirmation")
+        .unwrap();
+    save_order(&state, None, vec!["serper".into(), "brave".into()]).unwrap();
+    handle_command(
+        state.clone(),
+        ServeCommand::ControlResponse {
+            request_id: request["requestId"].as_str().unwrap().into(),
+            session_id: Some(slot.session_id.clone()),
+            payload: serde_json::json!({"decision":"allow_once"}),
+        },
+    )
+    .await
+    .unwrap();
+    let receipt = tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt["applied"], true);
+    assert!(receipt["message"].as_str().unwrap().contains("serper"));
+    let saved = crate::load_config_toml_file(&state.config_path).unwrap();
+    assert_eq!(saved.tools.web_search.backends, *state.search_order.read());
+    assert_eq!(
+        saved.tools.web_search.backends.unwrap(),
+        ["serper", "brave", "tavily"]
+    );
+}
+
 async fn run_and_read(
     state: &Arc<ServeState>,
     buffer: &crate::api::serve::test_support::SharedWriterBuffer,
@@ -8999,6 +9126,7 @@ fn relay_model(id: &str, api: &str) -> ModelEntryInput {
         capabilities: Capabilities::default(),
         context_window: None,
         context_window_options: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: None,
@@ -9138,8 +9266,20 @@ async fn serve_provider_commands_batch_save_point_utility_and_remove_the_card() 
     .await;
     assert_eq!(utility["success"].as_bool(), Some(true));
     assert_eq!(utility["payload"]["envOverride"].as_bool(), Some(false));
-    let role_set=run_and_read(&state,&buffer,serde_json::from_value(serde_json::json!({"type":"update_subagent_settings","role":"explorer","model":"fcodex/claude-opus-5-5","id":"role-save"})).unwrap(),"role-save").await;
+    let cmd = serde_json::json!({
+        "type":"update_subagent_settings", "role":"explorer",
+        "model":"fcodex/claude-opus-5-5", "id":"role-save"
+    });
+    let role_set = run_and_read(
+        &state,
+        &buffer,
+        serde_json::from_value(cmd).unwrap(),
+        "role-save",
+    )
+    .await;
     assert_eq!(role_set["success"], true, "{role_set}");
+    let saved_config = std::fs::read(&state.config_path).unwrap();
+    std::fs::write(&state.config_path, "[invalid").unwrap();
     let no_op = run_and_read(
         &state,
         &buffer,
@@ -9151,6 +9291,23 @@ async fn serve_provider_commands_batch_save_point_utility_and_remove_the_card() 
     )
     .await;
     assert_eq!(no_op["success"], true);
+    assert_eq!(no_op["payload"]["warnings"], serde_json::json!([]));
+    assert_eq!(
+        std::fs::read_to_string(&state.config_path).unwrap(),
+        "[invalid"
+    );
+    std::fs::write(&state.config_path, saved_config).unwrap();
+    let aux = serde_json::json!({"id":"compact","type":"update_auxiliary_settings","role":"compaction","model":null,"thinkingLevel":"medium"});
+    assert_eq!(
+        run_and_read(
+            &state,
+            &buffer,
+            serde_json::from_value(aux).unwrap(),
+            "compact"
+        )
+        .await["success"],
+        true
+    );
     for (id, patch) in [
         ("worker-level", serde_json::json!({"thinkingLevel":"low"})),
         ("worker-model", serde_json::json!({"model":null})),
@@ -9185,6 +9342,9 @@ async fn serve_provider_commands_batch_save_point_utility_and_remove_the_card() 
         Some("fcodex/claude-opus-5-5")
     );
     assert_eq!(listed["payload"]["workerThinkingLevel"], "low");
+    assert_eq!(listed["payload"]["subagentThinkingLevels"]["worker"], "low");
+    assert_eq!(listed["payload"]["compactionThinkingLevel"], "medium");
+    assert_eq!(listed["payload"]["limitDefaults"]["estimateCap"], 128000);
     let clear = serde_json::json!({"type":"update_subagent_settings","role":"worker","id":"reset-effort","thinkingLevel":null});
     assert_eq!(
         run_and_read(

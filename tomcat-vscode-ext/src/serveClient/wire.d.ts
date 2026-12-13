@@ -7,6 +7,8 @@ export type AssistantMessageEvent = any;
 
 export type AttachmentMode = "inline" | "reference";
 
+export type AuxiliaryRole = "utility" | "compaction";
+
 export type BackgroundKind = "subagent" | "shell";
 
 export interface CacheThumbnailInput {
@@ -59,6 +61,13 @@ export type InstructionKind = "command" | "skill";
 
 export type KeySource = "saved" | "environment" | "managed";
 
+export interface LimitDefaults {
+  anthropicMaxOutputTokens: number;
+  contextWindowFallback: number;
+  estimateCap: number;
+  estimateDivisor: number;
+  outputReserveTokens?: null | number;
+}
 export type ListSessionsScope = "live" | "disk";
 
 export type LlmErrorStage = "Connect" | "Send" | "BodyRead" | "IdleTimeout" | "ReadTimeout" | "NonStreamStale" | "Parse";
@@ -84,6 +93,7 @@ export interface ModelEntryInput {
   supportedReasoningLevels?: null | string[];
   supportedSpeeds?: Speed[] | null;
   thinkingFormat?: null | string;
+  useGlobalOutputReserve?: boolean | null;
 }
 export type ModelRole = "explorer" | "worker" | "plan_reviewer";
 
@@ -95,13 +105,20 @@ export interface ModelView {
   baseUrl?: null | string;
   capabilities: Capabilities;
   contextWindow?: null | number;
+  contextWindowExplicit?: boolean;
   contextWindowOptions?: number[];
+  contextWindowOverridden?: boolean;
+  defaultContextWindow?: null | number;
+  defaultContextWindowOptions?: number[];
+  defaultMaxOutputTokens?: null | number;
   description?: null | string;
   id: string;
   keyPresent: boolean;
   keySource?: KeySource | null;
   maxOutputTokens?: null | number;
   modelName?: null | string;
+  optionsOverridden?: boolean;
+  outputOverridden?: boolean;
   provider: string;
   selectedContextWindow?: null | number;
   selectedReasoningLevel?: null | string;
@@ -110,6 +127,7 @@ export interface ModelView {
   supportedReasoningLevels?: string[];
   supportedSpeeds?: Speed[];
   thinkingFormat?: null | string;
+  useGlobalOutputReserve?: boolean | null;
 }
 export interface NewSessionParams {
   cwd?: null | string;
@@ -118,7 +136,12 @@ export interface NewSessionParams {
   resumeCurrent?: boolean;
 }
 export interface RemoteModelView {
+  contextWindow?: null | number;
   id: string;
+  invalidCapacity?: boolean;
+  maxInputTokens?: null | number;
+  maxOutputTokens?: null | number;
+  topProviderOutput?: boolean;
 }
 export type RemoteModelsFailureReason = "auth" | "format" | "network" | "timeout" | "unsupported";
 
@@ -518,11 +541,17 @@ export interface ListConnectorToolsPayload {
   tools: ConnectorToolPayload[];
 }
 export interface ListModelsPayload {
+  compactionModelId?: string;
+  compactionThinkingLevel?: null | string;
   defaultModelId: string;
+  limitDefaults?: LimitDefaults | null;
+  lockedModelKeys?: string[];
   models: ModelView[];
   planReviewerModelLocked?: boolean;
   subagentModels?: Record<string, string>;
+  subagentThinkingLevels?: Record<string, null | string>;
   utilityModelId: string;
+  utilityThinkingLevel?: null | string;
   warnings?: string[];
   workerLimits?: WorkerLimits | null;
   workerThinkingLevel?: null | string;
@@ -763,6 +792,12 @@ export type ServeCommand = {
   model: string;
   sessionId?: null | string;
   type: "set_model";
+} | {
+  id?: null | string;
+  model?: null | string;
+  role: AuxiliaryRole;
+  thinkingLevel?: null | string;
+  type: "update_auxiliary_settings";
 } | {
   id?: null | string;
   modelId: string;
@@ -1170,13 +1205,20 @@ export interface WireModelView {
   baseUrl?: null | string;
   capabilities: Capabilities;
   contextWindow?: null | number;
+  contextWindowExplicit?: boolean;
   contextWindowOptions?: number[];
+  contextWindowOverridden?: boolean;
+  defaultContextWindow?: null | number;
+  defaultContextWindowOptions?: number[];
+  defaultMaxOutputTokens?: null | number;
   description?: null | string;
   id: string;
   keyPresent: boolean;
   keySource?: KeySource | null;
   maxOutputTokens?: null | number;
   modelName?: null | string;
+  optionsOverridden?: boolean;
+  outputOverridden?: boolean;
   provider: string;
   selectedContextWindow?: null | number;
   selectedReasoningLevel?: null | string;
@@ -1185,4 +1227,5 @@ export interface WireModelView {
   supportedReasoningLevels?: string[];
   supportedSpeeds?: Speed[];
   thinkingFormat?: null | string;
+  useGlobalOutputReserve?: boolean | null;
 }

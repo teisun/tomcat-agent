@@ -489,6 +489,11 @@ function normalizeModelEntry(entry, source) {
     },
     contextWindow,
     contextWindowOptions,
+    contextWindowOverridden: contextWindow !== null,
+    optionsOverridden: contextWindowOptions.length > 0,
+    maxOutputTokens: entry?.maxOutputTokens ?? null,
+    outputOverridden: entry?.maxOutputTokens != null,
+    useGlobalOutputReserve: entry?.useGlobalOutputReserve ?? true,
     description: typeof entry?.description === "string" ? entry.description : null,
     cost:
       entry?.cost && typeof entry.cost === "object"
@@ -508,8 +513,8 @@ function normalizeModelEntry(entry, source) {
           }
         : null,
     id,
-    selectedContextWindow:
-      typeof preference.contextWindow === "number" ? preference.contextWindow : contextWindow,
+    contextWindowExplicit: contextWindowOptions.includes(preference.contextWindow),
+    selectedContextWindow: contextWindowOptions.includes(preference.contextWindow) ? preference.contextWindow : contextWindow,
     selectedReasoningLevel:
       typeof preference.reasoning === "string" ? preference.reasoning : null,
     keyPresent: providerKey?.keyPresent === true,
@@ -2542,6 +2547,8 @@ function handleCommand(frame) {
                 "follow_up",
                 "list_models",
                 "upsert_model",
+                "list_remote_models",
+                "list_remote_models_capacity",
                 "remove_model",
                 "set_provider_key",
                 "list_provider_keys",
@@ -2837,6 +2844,9 @@ function handleCommand(frame) {
         type: "response",
       });
       break;
+    case "list_remote_models":
+      send({id:frame.id,success:true,type:'response',payload:{models:[{id:'capacity-probe',maxInputTokens:200000,maxOutputTokens:32000}]}});
+      break;
     case "list_models":
       if (bootstrapListModelsFailures > 0) {
         bootstrapListModelsFailures -= 1;
@@ -2853,6 +2863,7 @@ function handleCommand(frame) {
         id: frame.id,
         payload: {
           models: listModelViews(),
+          limitDefaults: {contextWindowFallback:400000, outputReserveTokens:128000, anthropicMaxOutputTokens:32000, estimateDivisor:4, estimateCap:128000},
         },
         sessionId: activeSessionId,
         success: true,
@@ -2860,7 +2871,12 @@ function handleCommand(frame) {
       });
       break;
     case "upsert_model": {
+      const previous = userModels.get(frame.model.id);
       const normalized = normalizeModelEntry(frame.model, "user");
+      if (frame.model.useGlobalOutputReserve == null && normalized.maxOutputTokens != null &&
+          previous?.maxOutputTokens === normalized.maxOutputTokens) {
+        normalized.useGlobalOutputReserve = previous.useGlobalOutputReserve ?? true;
+      }
       userModels.set(normalized.id, normalized);
       persistUserModels();
       const warnings = collectModelWarnings(normalized.api, normalized.thinkingFormat);

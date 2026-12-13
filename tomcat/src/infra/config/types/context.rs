@@ -28,6 +28,8 @@ pub struct ContextConfig {
     /// Compaction 摘要使用的 LLM 模型；默认空串 = 跟随会话当前模型，再回落默认模型。
     #[serde(default = "default_compaction_model")]
     pub compaction_model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_thinking_level: Option<crate::core::llm::ThinkingLevel>,
     /// Layer 0 落盘阈值：单条 tool_result 字符数上限，默认 50,000。
     #[serde(default = "default_layer0_single_result_max_chars")]
     pub layer0_single_result_max_chars: usize,
@@ -88,6 +90,14 @@ fn default_resume_lazy_threshold() -> usize {
     2_000
 }
 
+impl ContextConfig {
+    pub(crate) const ESTIMATE_DIVISOR: usize = 4;
+    pub(crate) const ESTIMATE_CAP: usize = 128_000;
+    pub(crate) fn estimated_reserve(window: usize) -> usize {
+        (window / Self::ESTIMATE_DIVISOR).min(Self::ESTIMATE_CAP)
+    }
+}
+
 impl Default for ContextConfig {
     fn default() -> Self {
         Self {
@@ -95,6 +105,7 @@ impl Default for ContextConfig {
             output_reserve_tokens: None,
             keep_recent_turns: default_keep_recent_turns(),
             compaction_model: default_compaction_model(),
+            compaction_thinking_level: None,
             layer0_single_result_max_chars: default_layer0_single_result_max_chars(),
             layer0_placeholder_threshold_chars: default_layer0_placeholder_threshold_chars(),
             current_tail_compactable_min_chars: default_current_tail_compactable_min_chars(),
@@ -114,7 +125,7 @@ pub fn compute_context_budget_chars_from_tokens(input_budget_tokens: usize) -> u
 /// 模型尚未解析时的兼容预算。生产聊天路径应使用
 /// `EffectiveModelLimits::input_budget_tokens`，不能把本函数的回退值当作模型事实。
 pub fn fallback_input_budget_tokens(config: &ContextConfig) -> usize {
-    let unknown_model_reserve = (config.context_window_fallback / 4).min(128_000);
+    let unknown_model_reserve = ContextConfig::estimated_reserve(config.context_window_fallback);
     let conservative_reserve = config
         .output_reserve_tokens
         .unwrap_or(0)

@@ -57,10 +57,13 @@ fn over_budget_agent(
         event_bus,
         AgentLoopConfig {
             session_id: "sess-compaction-fallback".into(),
+            fallback_compaction_level: Some(crate::ThinkingLevel::Medium),
             context_config: ContextConfig {
+                compaction_thinking_level: Some(crate::ThinkingLevel::High),
                 compaction_model: compaction_model.into(),
                 ..Default::default()
             },
+            compaction_catalog_id: compaction.as_ref().map(|_| compaction_model.into()),
             compaction_provider: compaction,
             ..Default::default()
         },
@@ -486,6 +489,8 @@ async fn collapse_falls_back_to_session_model_when_compaction_model_fails() {
     let compaction_calls = compaction_calls.lock().unwrap();
     assert_eq!(main_calls.len(), 1);
     assert_eq!(main_calls[0].model, "main-x");
+    assert_eq!(main_calls[0].effort, Some(crate::ThinkingLevel::Medium));
+    assert_eq!(compaction_calls[0].effort, Some(crate::ThinkingLevel::High));
     assert_eq!(compaction_calls.len(), 1);
     assert_eq!(compaction_calls[0].model, "compaction-x");
     assert_eq!(
@@ -498,6 +503,78 @@ async fn collapse_falls_back_to_session_model_when_compaction_model_fails() {
     let text = notices[0]["message"].as_str().unwrap();
     for expected in ["compaction-x", "main-x", "402"] {
         assert!(text.contains(expected), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn same_wire_model_falls_back_only_for_a_different_catalog_binding() {
+    for (compact_id, retry, main_fails) in [
+        ("B/gpt-x", true, false),
+        ("B/gpt-x", true, true),
+        ("A/gpt-x", false, false),
+    ] {
+        let main_calls = Arc::new(Mutex::new(Vec::new()));
+        let compact_calls = Arc::new(Mutex::new(Vec::new()));
+        let (bus, notices) = capture_notices();
+        let main: Arc<dyn LlmProvider> = Arc::new(if main_fails {
+            RecordingChatLlmProvider::failing("fixture", main_calls.clone(), session_model_error)
+        } else {
+            RecordingChatLlmProvider::new("fixture", "main-summary", main_calls.clone())
+        });
+        let (mut agent, mut messages) = over_budget_agent(
+            main.clone(),
+            Some(Arc::new(RecordingChatLlmProvider::failing(
+                "openai",
+                compact_calls.clone(),
+                compaction_billing_error,
+            ))),
+            "gpt-x",
+            bus,
+        );
+        agent.binding =
+            crate::core::llm::ResolvedCall::from_parts_unchecked(main, "A/gpt-x", "gpt-x");
+        agent.binding.api = "anthropic-messages".into();
+        agent.binding.limits.model_max_output_tokens = Some(32_000);
+        agent.config.compaction_output_limit = Some(16_000);
+        agent.config.compaction_catalog_id = Some(compact_id.into());
+        let original = messages.clone();
+        let outcome = current_tail_guard::collapse_to_branch_summary(&mut agent, &mut messages)
+            .await
+            .unwrap();
+        let first = compact_calls.lock().unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].model, "gpt-x");
+        assert_eq!(first[0].output_limit, Some(16_000));
+        assert_eq!(first[0].effort, Some(crate::ThinkingLevel::High));
+        let fallback = main_calls.lock().unwrap();
+        let notices = notices.lock().unwrap();
+        assert_eq!(fallback.len(), usize::from(retry));
+        assert_eq!(notices.len(), usize::from(retry));
+        if retry {
+            assert_eq!(fallback[0].model, "gpt-x");
+            assert_eq!(fallback[0].output_limit, Some(32_000));
+            assert_eq!(fallback[0].effort, Some(crate::ThinkingLevel::Medium));
+            assert_eq!(fallback[0].message_texts, first[0].message_texts);
+            let text = notices[0]["message"].as_str().unwrap();
+            assert!(text.contains("B/gpt-x") && text.contains("A/gpt-x"));
+        }
+        if retry && !main_fails {
+            assert!(matches!(
+                outcome,
+                current_tail_guard::CollapseOutcome::Applied
+            ));
+            assert_eq!(messages.len(), 1);
+            assert_eq!(messages[0].kind, MessageKind::CompactionSummary);
+        } else {
+            assert!(matches!(
+                outcome,
+                current_tail_guard::CollapseOutcome::GenerationFailed
+            ));
+            assert_eq!(
+                serde_json::to_value(messages).unwrap(),
+                serde_json::to_value(original).unwrap()
+            );
+        }
     }
 }
 

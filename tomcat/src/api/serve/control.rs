@@ -75,6 +75,8 @@ pub(crate) async fn handle_control_or_interrupt(
                             "set_default_model_if_unset",
                             "set_utility_model",
                             "update_subagent_settings",
+                            "update_auxiliary_settings",
+                            "list_remote_models_capacity",
                             "list_remote_models",
                             "upsert_models",
                             "remove_provider",

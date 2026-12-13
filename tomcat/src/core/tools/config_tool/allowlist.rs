@@ -1,127 +1,171 @@
-//! 键级白名单 / 硬黑名单（plan §6.2）。
-
-/// 读白名单：精确匹配（点号路径）；只有精确命中才允许读。
-const CONFIG_READ_ALLOWLIST: &[&str] = &[
-    "workspace",
-    "workspace.workspace_roots",
-    "workspace.entries",
-    "workspace.project_resource_dir",
-    "agent.id",
-    "agent.workspace",
-    "agent.agent_dir",
-    "primitive.path_rules",
-    "primitive.bash_approval_required",
-    "primitive.bash_forbidden",
-    "primitive.auto_confirm",
-    "llm.default_model",
-    "session.default_mode",
-    "context.context_window_fallback",
-    "context.output_reserve_tokens",
-    "context.keep_recent_turns",
-    "context.compaction_model",
-    "context.current_tail_compactable_min_chars",
-    "context.current_tail_single_result_max_chars",
-    "context.compaction_max_tokens",
-    "log.level",
-    "preflight.auto_install_search_tools",
-    "preflight.show_search_tools_ui",
-    "preflight.show_git_ui",
-];
-
-/// 读硬黑名单：通配前缀，优先级高于 [`CONFIG_READ_ALLOWLIST`]，即使误列也会被拦。
-const CONFIG_HARDCODED_READ_DENY: &[&str] = &[
-    "llm.api_key",
-    "llm.api_base_fallback",
-    "llm.proxy",
-    "security.",
-    "storage.",
-];
-
-/// 写白名单：精确匹配；其余字段一律拒绝。所有数组字段语义为「单元素追加」。
-const CONFIG_WRITE_ALLOWLIST: &[&str] = &[
-    "workspace.workspace_roots",
-    "workspace.entries",
-    "workspace.project_resource_dir",
-    "primitive.path_rules",
-    "primitive.bash_approval_required",
-    "primitive.bash_forbidden",
-    "llm.default_model",
-    "session.default_mode",
-    "log.level",
-    "preflight.auto_install_search_tools",
-    "preflight.show_search_tools_ui",
-    "preflight.show_git_ui",
-    "context.context_window_fallback",
-    "context.output_reserve_tokens",
-    "context.keep_recent_turns",
-    "context.current_tail_compactable_min_chars",
-    "context.current_tail_single_result_max_chars",
-    "context.compaction_max_tokens",
-];
-
-/// 写硬黑名单：优先级高于 [`CONFIG_WRITE_ALLOWLIST`]；任何敏感 / 自我提权字段一律拒绝。
-const CONFIG_HARDCODED_WRITE_DENY: &[&str] = &[
-    "llm.",
-    "security.",
-    "storage.",
-    "agent.id",
-    "agent.workspace",
-    "agent.agent_dir",
-    "primitive.auto_confirm",
-    "primitive.path_whitelist",
-    "primitive.bash_whitelist",
-    "primitive.auto_confirm_whitelist",
-];
-
-/// 数组字段集合（单元素追加语义）；其余白名单内字段视为标量替换。
-const ARRAY_FIELDS: &[&str] = &[
-    "workspace.workspace_roots",
-    "workspace.entries",
-    "primitive.path_rules",
-    "primitive.bash_approval_required",
-    "primitive.bash_forbidden",
-];
-
-fn matches_prefix_list(key: &str, list: &[&str]) -> bool {
-    list.iter().any(|p| {
-        if let Some(stripped) = p.strip_suffix('.') {
-            key.starts_with(stripped)
-                && key
-                    .get(stripped.len()..)
-                    .is_some_and(|r| r.starts_with('.'))
-                || key == stripped
-        } else if p.ends_with('.') {
-            key.starts_with(p)
-        } else {
-            // 也作为前缀（用于 `llm.` 等以 dot 结尾的 hardcoded deny）
-            // 这里的入口就是 `llm.`、`security.` 等，已在上面分支处理；
-            // 兜底退化为完全相等（保持与精确匹配一致）。
-            key == *p
-        }
-    })
+//! Exact permissions for the chat tools only. New settings are private until reviewed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Access {
+    Read,
+    Address,
+    Proxy,
+    Integer,
+    Boolean,
+    Text,
+    Model,
+    Effort,
+    Root,
+    Entry,
+    Rule,
+    Regex,
+    Plugin,
+    Backend,
+    Domain,
 }
+use Access::*;
 
-fn matches_exact_list(key: &str, list: &[&str]) -> bool {
-    list.contains(&key)
+pub(super) const KEYS: &[(&str, Access)] = &[
+    ("workspace", Read), // legacy section query
+    ("llm.default_model", Read),
+    ("llm.vision_model", Read),
+    ("ui.language", Text),
+    ("splash.enabled", Read),
+    ("splash.animations", Read),
+    ("splash.max_width", Read),
+    ("llm.tool_cli_verbosity", Read),
+    ("llm.thinking.show", Read),
+    ("llm.thinking.print_to_stderr", Read),
+    ("context.layer0_single_result_max_chars", Integer),
+    ("context.layer0_placeholder_threshold_chars", Integer),
+    ("context.resume_hydration_mode", Read),
+    ("context.resume_lazy_threshold", Read),
+    ("llm.thinking.enabled", Read),
+    ("llm.thinking.level", Read),
+    ("llm.thinking.format", Read),
+    ("llm.thinking.max_tokens", Read),
+    ("llm.max_concurrent_requests", Integer),
+    ("llm.retry_count", Integer),
+    ("llm.agent_max_attempts", Read),
+    ("llm.agent_retry_base_delay_ms", Read),
+    ("llm.stream_timeout_sec", Read),
+    ("llm.non_stream_stale_timeout_sec", Read),
+    ("llm.http_read_timeout_sec", Read),
+    ("subagents.worker.max_per_session", Read),
+    ("subagents.worker.max_total", Read),
+    ("todos.auto_new_todos_on_replace_after_terminal", Read),
+    ("plan.auto_checkpoint_on_build", Read),
+    ("tools.write.normalize_crlf", Read),
+    ("agent.id", Read),
+    ("agent.agent_dir", Read),
+    ("agent.workspace", Read),
+    ("storage.work_dir", Read),
+    ("primitive.auto_confirm", Read),
+    ("primitive.wasmedge_env_path", Read),
+    ("security.default_plugin_permission_level", Read),
+    ("security.enable_audit_log", Read),
+    ("security.audit_log_retention_days", Read),
+    ("security.enable_plugin_safety_scan", Read),
+    ("llm.proxy", Proxy),
+    ("llm.api_base_fallback", Address),
+    ("llm.thinking.persist", Read),
+    ("llm.files.expires_after_seconds", Read),
+    ("llm.reasoning_continuity.enabled", Read),
+    ("llm.openai_responses.use_previous_response_id", Read),
+    ("log.file_enabled", Boolean),
+    ("preflight.auto_install_git", Read),
+    ("checkpoint.retention_max", Read),
+    ("checkpoint.retention_days", Read),
+    ("plan.lock_timeout_ms", Integer),
+    ("plan.max_review_rounds", Read),
+    ("plan.max_code_review_rounds", Read),
+    ("plan.verify_gate", Read),
+    ("reviewer.max_turns", Read),
+    ("reviewer.model_override", Read),
+    ("skills.enabled", Read),
+    ("skills.disabled", Read),
+    ("skills.expose_to_reviewer", Read),
+    ("skills.prompt_budget_pct", Integer),
+    ("skills.prompt_budget_floor_chars", Read),
+    ("skills.max_description_chars", Read),
+    ("skills.max_skills", Read),
+    ("connector.enabled", Read),
+    ("connector.disabled", Read),
+    ("connector.mcp.startup_timeout_ms", Integer),
+    ("connector.mcp.call_timeout_ms", Integer),
+    ("connector.mcp.max_concurrent_calls", Read),
+    ("plugin.auto_load", Plugin),
+    ("plugin.js_heap_mb", Read),
+    ("plugin.call_timeout_ms", Read),
+    ("plugin.interrupt_budget", Read),
+    ("plugin.event_channel_capacity", Read),
+    ("plugin.idle_ttl_ms", Read),
+    ("tools.read.max_bytes", Integer),
+    ("tools.read.refresh_mutation_stamp", Read),
+    ("tools.bash.foreground_wait_ms", Read),
+    ("tools.bash.max_output_chars", Integer),
+    ("tools.web_search.backend", Read),
+    ("tools.web_search.backends", Backend),
+    ("tools.web_search.count", Integer),
+    ("tools.web_search.freshness", Text),
+    ("tools.web_search.country", Text),
+    ("tools.web_search.language", Text),
+    ("tools.web_search.domain_filter", Domain),
+    ("tools.web_search.blocked_domains", Domain),
+    ("tools.web_search.allowed_domains", Domain),
+    ("tools.web_search.cache_ttl_secs", Integer),
+    ("tools.web_search.cache_capacity", Integer),
+    ("tools.web_search.timeout_ms", Integer),
+    ("tools.web_fetch.max_redirects", Integer),
+    ("tools.web_fetch.fetch_timeout_ms", Integer),
+    ("tools.web_fetch.max_http_content_bytes", Integer),
+    ("tools.web_fetch.max_markdown_chars", Integer),
+    ("tools.web_fetch.markdown_head_chars", Integer),
+    ("tools.web_fetch.cache_ttl_secs", Integer),
+    ("tools.web_fetch.cache_capacity_bytes", Integer),
+    ("tools.web_fetch.use_llm_processing", Read),
+    ("serve.transport", Read),
+    ("serve.max_sessions", Integer),
+    ("serve.delta_coalesce_ms", Read),
+    ("serve.max_buffered_frames", Read),
+    ("serve.schema_out_dir", Read),
+    ("context.compaction_model", Model),
+    ("context.compaction_thinking_level", Effort),
+    ("llm.title_model", Model),
+    ("llm.title_thinking_level", Effort),
+    ("subagents.plan_reviewer.model", Model),
+    ("subagents.plan_reviewer.thinking_level", Effort),
+    ("subagents.explorer.model", Model),
+    ("subagents.explorer.thinking_level", Effort),
+    ("subagents.worker.model", Model),
+    ("subagents.worker.thinking_level", Effort),
+    ("workspace.workspace_roots", Root),
+    ("workspace.entries", Entry),
+    ("workspace.project_resource_dir", Text),
+    ("primitive.path_rules", Rule),
+    ("primitive.bash_approval_required", Regex),
+    ("primitive.bash_forbidden", Regex),
+    ("session.default_mode", Text),
+    ("log.level", Text),
+    ("preflight.auto_install_search_tools", Boolean),
+    ("preflight.show_search_tools_ui", Boolean),
+    ("preflight.show_git_ui", Boolean),
+    ("context.context_window_fallback", Integer),
+    ("context.output_reserve_tokens", Integer),
+    ("context.keep_recent_turns", Integer),
+    ("context.current_tail_compactable_min_chars", Integer),
+    ("context.current_tail_single_result_max_chars", Integer),
+    ("context.compaction_max_tokens", Integer),
+];
+pub(super) fn access(key: &str) -> Option<Access> {
+    KEYS.iter().find(|(k, _)| *k == key).map(|(_, a)| *a)
 }
-
-/// 是否允许通过 `config_get` 读取 `key`。
+pub(super) fn redact(key: &str) -> bool {
+    matches!(access(key), Some(Address | Proxy))
+}
 pub fn is_readable(key: &str) -> bool {
-    if matches_prefix_list(key, CONFIG_HARDCODED_READ_DENY) {
-        return false;
-    }
-    matches_exact_list(key, CONFIG_READ_ALLOWLIST)
+    access(key).is_some()
 }
-
-/// 是否允许通过 `config_set` 写入 `key`。
 pub fn is_writable(key: &str) -> bool {
-    if matches_prefix_list(key, CONFIG_HARDCODED_WRITE_DENY) {
-        return false;
-    }
-    matches_exact_list(key, CONFIG_WRITE_ALLOWLIST)
+    !matches!(access(key), None | Some(Read | Address))
 }
-
-/// 是否为「单元素追加」语义的数组字段。
 pub fn is_array_field(key: &str) -> bool {
-    ARRAY_FIELDS.contains(&key)
+    matches!(
+        access(key),
+        Some(Root | Entry | Rule | Regex | Plugin | Backend | Domain)
+    )
 }

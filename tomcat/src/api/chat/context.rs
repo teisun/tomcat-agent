@@ -119,6 +119,8 @@ pub struct ChatContextOverrides {
     pub shared_model_prefs: Option<Arc<ModelPrefsStore>>,
     pub(crate) shared_model_catalog: Option<crate::core::llm::SharedModelCatalog>,
     pub(crate) search_order: Option<crate::core::tools::web_search::SearchOrder>,
+    pub(crate) config_path: Option<std::path::PathBuf>,
+    pub(crate) refresh_models: Option<crate::core::tools::config_tool::RefreshModels>,
     pub skip_session_plugin_activation: bool,
     pub suppress_cli_output: bool,
     pub session_cwd_override: Option<std::path::PathBuf>,
@@ -653,8 +655,11 @@ impl ChatContext {
         let agent_workspace_dir = overrides.session_cwd_override.clone().unwrap_or_else(|| {
             resolve_agent_workspace_dir(&current_session_entry, &agent_definition_dir)
         });
-        let cfg_path_snapshot =
-            crate::api::cli::config_file_path().unwrap_or_else(|_| std::path::PathBuf::new());
+        let config_path = overrides
+            .config_path
+            .clone()
+            .or_else(|| crate::api::cli::config_file_path().ok());
+        let cfg_path_snapshot = config_path.clone().unwrap_or_default();
 
         let model_catalog = match &overrides.shared_model_catalog {
             Some(catalog) => catalog.clone(),
@@ -664,9 +669,14 @@ impl ChatContext {
             Some(store) => store,
             None => build_model_prefs_store(&config)?,
         };
+        let search_order = overrides.search_order.clone().unwrap_or_else(|| {
+            Arc::new(parking_lot::RwLock::new(
+                config.tools.web_search.configured_backends(),
+            ))
+        });
         let web_search_runtime = Arc::new(
             crate::core::tools::web_search::WebSearchRuntime::new(&config, model_catalog.clone())?
-                .with_search_order(overrides.search_order.clone()),
+                .with_search_order(Some(search_order.clone())),
         );
         let web_fetch_runtime = Arc::new(crate::core::tools::web_fetch::WebFetchRuntime::new(
             &config,
@@ -749,22 +759,37 @@ impl ChatContext {
             .with_bash_max_output_chars(bash_policy.max_output_chars)
             .with_bash_persist_dir(bash_policy.persist_dir.clone())
             .with_bash_task_registry(bash_task_registry.clone())
+            .with_read_max_bytes(config.tools.read.max_bytes)
             .with_write_normalize_crlf(config.tools.write.normalize_crlf),
         );
 
-        let config_backend: Option<crate::core::agent_loop::SharedConfigBackend> =
-            match crate::api::cli::config_file_path() {
-                Ok(p) => Some(Arc::new(
-                    crate::core::tools::config_tool::ChatConfigBackend {
-                        ctx: crate::core::tools::config_tool::ConfigToolContext::new(
-                            p,
-                            confirmation.clone(),
-                        )
-                        .with_gate(gate.clone()),
-                    },
-                )),
-                Err(_) => None,
-            };
+        let config_backend = config_path.map(|p| {
+            use crate::core::tools::config_tool::{ChatConfigBackend, ConfigToolContext};
+            let mut ctx =
+                ConfigToolContext::new(p.clone(), confirmation.clone()).with_gate(gate.clone());
+            ctx.search_order = Some(search_order);
+            ctx.workspace = Some(
+                current_session_entry
+                    .project_root
+                    .as_ref()
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| agent_workspace_dir.clone()),
+            );
+            ctx.service = overrides.refresh_models.is_some();
+            ctx.refresh = overrides.refresh_models.clone().or_else(|| {
+                let catalog = model_catalog.clone();
+                let resolver = llm_resolver.clone();
+                let base = config.clone();
+                Some(Arc::new(move || {
+                    let fresh = crate::infra::config::load_model_selection_config(&p, &base)?;
+                    catalog.reload(&fresh)?;
+                    resolver.reload_config(fresh);
+                    Ok(())
+                })
+                    as crate::core::tools::config_tool::RefreshModels)
+            });
+            Arc::new(ChatConfigBackend { ctx }) as crate::core::agent_loop::SharedConfigBackend
+        });
 
         let session_project_root = current_session_entry
             .project_root
@@ -840,9 +865,10 @@ impl ChatContext {
 
         let initial_thinking_display = resolve_initial_thinking_display(&config.llm.thinking);
 
-        let plan_runtime = plan_runtime::PlanRuntime::new_with_session_id(
+        let plan_runtime = plan_runtime::PlanRuntime::with_session_identity(
             session.current_session_key(),
-            current_session_entry.session_id.clone(),
+            Some(current_session_entry.session_id.clone()),
+            config.plan.lock_timeout_ms,
         );
         let todos_plan_runtime = plan_runtime.clone();
         let todos_runtime = Arc::new(plan_runtime::todo_runtime::TodosRuntime::open(

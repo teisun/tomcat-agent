@@ -149,6 +149,8 @@ impl LlmProvider for MockLlmProviderFatal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct RecordedChatCall {
+    pub(super) effort: Option<crate::ThinkingLevel>,
+    pub(super) output_limit: Option<u32>,
     pub(super) provider: String,
     pub(super) model: String,
     pub(super) message_texts: Vec<String>,
@@ -198,6 +200,8 @@ impl LlmProvider for RecordingChatLlmProvider {
 
     async fn chat(&self, req: ChatRequest) -> Result<ChatResponse, AppError> {
         self.calls.lock().unwrap().push(RecordedChatCall {
+            effort: req.thinking_level,
+            output_limit: req.resolved_output_limit,
             provider: self.provider_name.to_string(),
             model: req.model.clone(),
             message_texts: req

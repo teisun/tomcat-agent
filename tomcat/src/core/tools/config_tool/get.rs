@@ -23,6 +23,15 @@ pub fn config_get_impl(key: &str, cfg: &AppConfig) -> Result<serde_json::Value, 
         ))
     })?;
     match resolve_toml_path(&toml_val, key) {
+        Some(v) if allowlist::redact(key) => {
+            let origin = v
+                .as_str()
+                .and_then(|s| reqwest::Url::parse(s).ok())
+                .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
+                .map(|u| u.origin().ascii_serialization())
+                .unwrap_or_else(|| "configured".into());
+            Ok(serde_json::Value::String(origin))
+        }
         Some(v) => toml_to_json(v).map_err(|e| {
             AppError::Config(tr("configTool.jsonFailed", &[("detail", &e.to_string())]))
         }),

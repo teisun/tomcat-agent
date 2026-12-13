@@ -5,16 +5,21 @@ use std::path::Path;
 use crate::core::permission::{PathRule, PermissionDecision};
 use crate::core::tools::primitive::PrimitiveOperation;
 use crate::infra::config::{
-    append_path_rule_to_disk, append_workspace_entry_to_disk, append_workspace_root_to_disk,
-    load_config, load_config_toml_file, with_config_lock, AppConfig, WorkspaceEntry,
+    append::append_bash_regex_to_disk, append_path_rule_to_disk, append_workspace_entry_to_disk,
+    append_workspace_root_to_disk, environment_locked, load_config, with_config_lock, AppConfig,
+    Selection, SelectionPatch, WorkspaceEntry,
 };
 use crate::infra::error::AppError;
 use crate::infra::i18n::tr;
 use crate::infra::platform::{normalize_path, write_file_atomic};
 
 use super::allowlist;
-use super::get::resolve_toml_path;
+use super::allowlist::Access;
 use super::ConfigToolContext;
+use crate::core::tools::web_search::{
+    declarations::{effective_order, parse_declarations, SEARCH_POINT},
+    types::{normalize_domain, WebSearchArgs, WebSearchRequest},
+};
 
 /// 工具触发的 plugin_id 标签——与 `tool_exec::AGENT_PLUGIN_ID` 区分，便于审计追溯
 /// "这次 confirm 来自 config_set 工具"。
@@ -30,7 +35,7 @@ pub struct ConfigSetOutcome {
 /// 处理 `config_set` 工具调用。
 ///
 /// 流程（plan §6.3 / §6.4）：
-/// 1. 写白名单 + 硬黑名单守卫
+/// 1. 精确匹配键和写入类型，未登记或被环境锁定的字段拒绝写入。
 /// 2. 数组字段：解析单元素 → confirm → `append_*_to_disk` 落盘
 /// 3. 标量字段：解析新值 → confirm（diff 预览） → `with_config_lock` 替换 + 写盘
 pub async fn config_set_impl(
@@ -45,16 +50,32 @@ pub async fn config_set_impl(
         )));
     }
 
-    if allowlist::is_array_field(key) {
-        return handle_array_append(key, value, ctx).await;
+    if environment_locked(key) {
+        return Err(AppError::Permission(format!(
+            "{key} is set by the environment"
+        )));
     }
-
-    handle_scalar_replace(key, value, ctx).await
+    let access = allowlist::access(key).expect("checked writable key");
+    if allowlist::is_array_field(key)
+        && (value.trim().is_empty()
+            || serde_json::from_str::<serde_json::Value>(value)
+                .is_ok_and(|v| v.is_array() || v.is_null()))
+    {
+        return Err(invalid(key));
+    }
+    match access {
+        Access::Root | Access::Entry | Access::Rule | Access::Regex => {
+            handle_array_append(key, value, access, ctx).await
+        }
+        Access::Model | Access::Effort => save_role(key, value.trim(), access, ctx).await,
+        _ => save_setting(key, value.trim(), access, ctx).await,
+    }
 }
 
 async fn handle_array_append(
     key: &str,
     value: &str,
+    access: Access,
     ctx: &ConfigToolContext,
 ) -> Result<ConfigSetOutcome, AppError> {
     let preview = tr(
@@ -62,9 +83,12 @@ async fn handle_array_append(
         &[("key", key), ("value", value)],
     );
 
-    match key {
-        "workspace.workspace_roots" => {
+    match access {
+        Access::Root => {
             let abs = parse_string_element(value)?;
+            if abs.trim().is_empty() {
+                return Err(invalid(key));
+            }
             let normalized = normalize_path(&abs).map_err(|e| {
                 AppError::Config(tr("configTool.pathInvalid", &[("detail", &e.to_string())]))
             })?;
@@ -93,23 +117,10 @@ async fn handle_array_append(
                 message: tr("configTool.pathAllowed", &[("value", value)]),
             })
         }
-        "workspace.entries" => {
+        Access::Entry => {
             let entry: WorkspaceEntry = parse_json_element(value, "WorkspaceEntry")?;
-            let decision = ctx
-                .confirmation
-                .confirm_decision(
-                    PrimitiveOperation::Write,
-                    &preview,
-                    CONFIG_TOOL_PLUGIN_ID,
-                    None,
-                    None,
-                )
-                .await?;
-            if !decision.is_allow() {
-                return Ok(ConfigSetOutcome {
-                    applied: false,
-                    message: "user_denied".into(),
-                });
+            if !confirm(ctx, &preview).await? {
+                return Ok(denied());
             }
             append_workspace_entry_to_disk(&ctx.config_path, entry)?;
             Ok(ConfigSetOutcome {
@@ -120,25 +131,12 @@ async fn handle_array_append(
                 ),
             })
         }
-        "primitive.path_rules" => {
+        Access::Rule => {
             let rule: PathRule = parse_json_element(value, "PathRule")?;
             rule.validate()?;
             let rule_for_runtime = rule.clone();
-            let decision = ctx
-                .confirmation
-                .confirm_decision(
-                    PrimitiveOperation::Write,
-                    &preview,
-                    CONFIG_TOOL_PLUGIN_ID,
-                    None,
-                    None,
-                )
-                .await?;
-            if !decision.is_allow() {
-                return Ok(ConfigSetOutcome {
-                    applied: false,
-                    message: "user_denied".into(),
-                });
+            if !confirm(ctx, &preview).await? {
+                return Ok(denied());
             }
             append_path_rule_to_disk(&ctx.config_path, rule)?;
             if let Some(gate) = ctx.gate.as_ref() {
@@ -149,29 +147,18 @@ async fn handle_array_append(
                 message: tr("configTool.pathRules", &[("value", value)]),
             })
         }
-        "primitive.bash_approval_required" | "primitive.bash_forbidden" => {
+        Access::Regex => {
             let regex_str = parse_string_element(value)?;
-            // 提前编译验证 regex；坏 regex 直接拒绝（避免污染 effective_bash_*）。
-            regex::Regex::new(&regex_str).map_err(|e| {
+            if regex_str.trim().is_empty() {
+                return Err(invalid(key));
+            }
+            let compiled = regex::Regex::new(&regex_str).map_err(|e| {
                 AppError::Config(tr("configTool.regexInvalid", &[("detail", &e.to_string())]))
             })?;
-            let decision = ctx
-                .confirmation
-                .confirm_decision(
-                    PrimitiveOperation::Write,
-                    &preview,
-                    CONFIG_TOOL_PLUGIN_ID,
-                    None,
-                    None,
-                )
-                .await?;
-            if !decision.is_allow() {
-                return Ok(ConfigSetOutcome {
-                    applied: false,
-                    message: "user_denied".into(),
-                });
+            if !confirm(ctx, &preview).await? {
+                return Ok(denied());
             }
-            append_bash_regex_to_disk(&ctx.config_path, key, regex_str.clone())?;
+            append_bash_regex_to_disk(&ctx.config_path, key, &compiled)?;
             Ok(ConfigSetOutcome {
                 applied: true,
                 message: tr(
@@ -187,47 +174,325 @@ async fn handle_array_append(
     }
 }
 
-async fn handle_scalar_replace(
-    key: &str,
-    value: &str,
-    ctx: &ConfigToolContext,
-) -> Result<ConfigSetOutcome, AppError> {
-    let cfg_before = load_config(Some(&ctx.config_path))?;
-    let val_before = toml::Value::try_from(&cfg_before).map_err(|e| {
-        AppError::Config(tr(
-            "configTool.serializeFailed",
-            &[("detail", &e.to_string())],
-        ))
-    })?;
-    let prev = resolve_toml_path(&val_before, key)
-        .map(|v| v.to_string())
-        .unwrap_or_else(|| "<not_set>".to_string());
+fn invalid(key: &str) -> AppError {
+    AppError::Config(format!("Invalid value for {key}"))
+}
 
-    let preview = tr(
-        "configTool.replacePreview",
-        &[("key", key), ("previous", prev.trim()), ("value", value)],
-    );
-    let decision = ctx
+async fn confirm(ctx: &ConfigToolContext, preview: &str) -> Result<bool, AppError> {
+    Ok(ctx
         .confirmation
         .confirm_decision(
             PrimitiveOperation::Write,
-            &preview,
+            preview,
             CONFIG_TOOL_PLUGIN_ID,
             None,
             None,
         )
-        .await?;
-    if !decision.is_allow() {
-        return Ok(ConfigSetOutcome {
-            applied: false,
-            message: "user_denied".into(),
-        });
+        .await?
+        .is_allow())
+}
+fn denied() -> ConfigSetOutcome {
+    ConfigSetOutcome {
+        applied: false,
+        message: "user_denied".into(),
     }
+}
 
-    write_scalar_to_disk(&ctx.config_path, key, value)?;
+async fn save_role(
+    key: &str,
+    value: &str,
+    access: Access,
+    ctx: &ConfigToolContext,
+) -> Result<ConfigSetOutcome, AppError> {
+    use crate::core::llm::{admin::save_role_settings, ModelCatalog, ThinkingLevel};
+    let role = Selection::TASKS
+        .into_iter()
+        .find(|r| r.keys().0 == key || r.keys().1 == key)
+        .ok_or_else(|| invalid(key))?;
+    let cfg = load_config(Some(&ctx.config_path)).map_err(|_| invalid(key))?;
+    let setting_model = access == Access::Model;
+    let mut patch = SelectionPatch::default();
+    if setting_model {
+        if value.is_empty() || value.contains("://") {
+            return Err(invalid(key));
+        }
+        patch.model = Some(Some(value));
+    } else {
+        patch.effort = Some(Some(
+            ThinkingLevel::parse(value).ok_or_else(|| invalid(key))?,
+        ));
+    }
+    let id = if setting_model {
+        Some(value.to_owned())
+    } else {
+        role.selected(&cfg)
+    };
+    let mut detail = tr("configTool.roleInherited", &[]);
+    if let Some(id) = id {
+        let catalog = ModelCatalog::load(&cfg).map_err(|_| invalid(key))?;
+        let entry = catalog
+            .lookup_explicit(id.trim())
+            .map_err(|_| invalid(key))?;
+        if let Some(Some(level)) = patch.effort {
+            if !entry
+                .supported_reasoning_levels
+                .iter()
+                .any(|v| ThinkingLevel::parse(v) == Some(level))
+            {
+                return Err(invalid(key));
+            }
+        }
+        detail = format!("{} / {}", entry.provider, entry.id);
+    }
+    let task = match role {
+        Selection::Utility => tr("configTool.titleTasks", &[]),
+        Selection::Compaction
+            if setting_model
+                && cfg
+                    .llm
+                    .title_model
+                    .as_deref()
+                    .is_none_or(|v| v.trim().is_empty()) =>
+        {
+            format!(
+                "{}; {}",
+                tr("configTool.compactionTask", &[]),
+                tr("configTool.titleTasks", &[])
+            )
+        }
+        Selection::Compaction => tr("configTool.compactionTask", &[]),
+        Selection::Child(r) => r.key().to_owned(),
+        Selection::Main => return Err(invalid(key)),
+    };
+    if key == "subagents.plan_reviewer.thinking_level"
+        && cfg.subagents.plan_reviewer.is_none()
+        && cfg.reviewer.model_override.is_some()
+    {
+        detail.push_str(&tr("configTool.legacyReviewer", &[]));
+    }
+    let previous = super::config_get_impl(key, &cfg)?.to_string();
+    let value = patch
+        .effort
+        .flatten()
+        .map(|level| level.as_str())
+        .unwrap_or(value);
+    let preview = format!(
+        "{}\n{task}: {detail}\n{}",
+        tr(
+            "configTool.replacePreview",
+            &[("key", key), ("previous", &previous), ("value", value)]
+        ),
+        tr("configTool.roleTiming", &[])
+    );
+    if !confirm(ctx, &preview).await? {
+        return Ok(denied());
+    }
+    save_role_settings(&cfg, &ctx.config_path, role, patch).map_err(|_| invalid(key))?;
+    let message = match &ctx.refresh {
+        Some(f) if f().is_ok() => tr("configTool.roleSaved", &[]),
+        _ => tr("configTool.roleDeferred", &[]),
+    };
     Ok(ConfigSetOutcome {
         applied: true,
-        message: tr("cli.config.set", &[("key", key), ("value", value)]),
+        message,
+    })
+}
+
+/// Rebuild the candidate from the latest document after confirmation. Never hold a lock across await.
+async fn save_setting(
+    key: &str,
+    raw: &str,
+    access: Access,
+    ctx: &ConfigToolContext,
+) -> Result<ConfigSetOutcome, AppError> {
+    let proposed = prepare_setting(key, raw, access, ctx)?;
+    let timing = match access {
+        Access::Backend => tr("configTool.nextSearch", &[]),
+        _ if ctx.service => tr("configTool.restartService", &[]),
+        _ => tr("configTool.nextStart", &[]),
+    };
+    let preview = format!(
+        "{}\n{}\n{timing}",
+        tr(
+            "configTool.replacePreview",
+            &[
+                ("key", key),
+                ("previous", &proposed.previous),
+                ("value", &proposed.display)
+            ]
+        ),
+        proposed.notice
+    );
+    if !confirm(ctx, &preview).await? {
+        return Ok(denied());
+    }
+    let result = with_config_lock(&ctx.config_path, || {
+        let fresh = prepare_setting(key, raw, access, ctx)?;
+        if access == Access::Plugin && fresh.notice != proposed.notice {
+            return Err(invalid(key));
+        }
+        write_file_atomic(&ctx.config_path, fresh.rendered.as_bytes())?;
+        if let (Some(order), Some(shared)) = (fresh.order, &ctx.search_order) {
+            *shared.write() = Some(order);
+        }
+        Ok(fresh.display)
+    })?;
+    Ok(ConfigSetOutcome {
+        applied: true,
+        message: format!(
+            "{} {timing}",
+            tr("cli.config.set", &[("key", key), ("value", &result)])
+        ),
+    })
+}
+
+struct Candidate {
+    rendered: String,
+    previous: String,
+    display: String,
+    notice: String,
+    order: Option<Vec<String>>,
+}
+
+fn prepare_setting(
+    key: &str,
+    raw: &str,
+    access: Access,
+    ctx: &ConfigToolContext,
+) -> Result<Candidate, AppError> {
+    use crate::ext::plugin::PluginCatalog;
+    let bad = || invalid(key);
+    let text = match std::fs::read_to_string(&ctx.config_path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc: toml::Table = toml::from_str(&text).map_err(|_| bad())?;
+    let before: AppConfig = toml::from_str(&text).map_err(|_| bad())?;
+    let previous = super::config_get_impl(key, &before)?.to_string();
+    let mut order = None;
+    let mut notice = String::new();
+    let catalog = || {
+        match &ctx.workspace {
+            Some(root) => PluginCatalog::discover(&before, root),
+            None => PluginCatalog::discover_without_project(&before),
+        }
+        .map_err(|_| bad())
+    };
+    let (prefix, leaf) = key.rsplit_once('.').ok_or_else(bad)?;
+    let mut table = &mut doc;
+    for segment in prefix.split('.') {
+        table = table
+            .entry(segment)
+            .or_insert_with(|| toml::Value::Table(Default::default()))
+            .as_table_mut()
+            .ok_or_else(bad)?;
+    }
+    let next = match access {
+        Access::Boolean => toml::Value::Boolean(raw.parse().map_err(|_| bad())?),
+        Access::Integer => toml::Value::Integer(raw.parse().map_err(|_| bad())?),
+        Access::Text if !raw.is_empty() => toml::Value::String(raw.into()),
+        Access::Proxy => {
+            let uri = reqwest::Url::parse(raw).map_err(|_| bad())?;
+            if !matches!(uri.scheme(), "http" | "https")
+                || !uri.has_host()
+                || !uri.username().is_empty()
+                || uri.password().is_some()
+                || uri.path() != "/"
+                || uri.query().is_some()
+                || uri.fragment().is_some()
+                || raw.contains(['@', '\\'])
+                || raw
+                    .split_once("://")
+                    .is_none_or(|(_, s)| s.trim_end_matches('/').contains('/'))
+            {
+                return Err(bad());
+            }
+            notice = tr("configTool.proxyNotice", &[]);
+            toml::Value::String(uri.origin().ascii_serialization())
+        }
+        Access::Backend | Access::Plugin | Access::Domain => {
+            let mut value = parse_string_element(raw)?;
+            if value.trim().is_empty() {
+                return Err(bad());
+            }
+            let mut list: Vec<String> = match table.get(leaf) {
+                None => vec![],
+                Some(v) => v.clone().try_into().map_err(|_| bad())?,
+            };
+            match access {
+                Access::Domain => {
+                    value = normalize_domain(&value, key)
+                        .map_err(|_| bad())?
+                        .ok_or_else(bad)?;
+                    if !value.split('.').all(|s| {
+                        !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    }) || list
+                        .iter()
+                        .any(|v| normalize_domain(v, key).ok().flatten().as_ref() == Some(&value))
+                    {
+                        return Err(bad());
+                    }
+                }
+                Access::Backend => {
+                    let (functions, _) = catalog()?.host_functions();
+                    let entries = parse_declarations(
+                        functions
+                            .iter()
+                            .find(|f| f.point == SEARCH_POINT)
+                            .and_then(|f| f.metadata.as_ref()),
+                    );
+                    if !entries.iter().any(|e| e.id == value) {
+                        return Err(bad());
+                    }
+                    list = effective_order(
+                        before.tools.web_search.configured_backends().as_deref(),
+                        &entries,
+                    );
+                }
+                Access::Plugin => {
+                    let plugins = catalog()?;
+                    let plugin = plugins.get(&value).ok_or_else(bad)?;
+                    notice = format!(
+                        "{}: {:?} / {} ({})",
+                        tr("configTool.pluginNotice", &[]),
+                        plugin.manifest.name,
+                        value,
+                        plugin.source.as_str()
+                    );
+                }
+                _ => unreachable!(),
+            }
+            if list.contains(&value) {
+                return Err(bad());
+            }
+            list.push(value);
+            if access == Access::Backend {
+                order = Some(list.clone());
+            }
+            toml::Value::try_from(list).map_err(|_| bad())?
+        }
+        _ => return Err(bad()),
+    };
+    let display = next.to_string();
+    table.insert(leaf.into(), next);
+    let rendered = toml::to_string_pretty(&doc).map_err(|_| bad())?;
+    let checked: AppConfig = toml::from_str(&rendered).map_err(|_| bad())?;
+    crate::validate_config(&checked).map_err(|_| bad())?;
+    if key == "serve.max_sessions" && checked.serve.max_sessions == 0 {
+        return Err(bad());
+    }
+    if matches!(leaf, "freshness" | "country" | "language") && prefix == "tools.web_search" {
+        let args: WebSearchArgs =
+            serde_json::from_value(serde_json::json!({"query":"validation"})).map_err(|_| bad())?;
+        WebSearchRequest::from_tool_args(args, &checked.tools.web_search).map_err(|_| bad())?;
+    }
+    Ok(Candidate {
+        rendered,
+        previous,
+        display,
+        notice,
+        order,
     })
 }
 
@@ -269,121 +534,4 @@ fn parse_json_element<T: serde::de::DeserializeOwned>(
             ],
         ))
     })
-}
-
-fn append_bash_regex_to_disk(
-    config_path: &Path,
-    key: &str,
-    regex_str: String,
-) -> Result<(), AppError> {
-    with_config_lock(config_path, || {
-        let mut cfg = load_config_toml_file(config_path)?;
-        let target = match key {
-            "primitive.bash_approval_required" => &mut cfg.primitive.bash_approval_required,
-            "primitive.bash_forbidden" => &mut cfg.primitive.bash_forbidden,
-            _ => {
-                return Err(AppError::Config(tr(
-                    "configTool.regexKeyUnsupported",
-                    &[("key", key)],
-                )))
-            }
-        };
-        if target.iter().any(|s| s == &regex_str) {
-            return Ok(());
-        }
-        target.push(regex_str);
-        let toml_str = toml::to_string_pretty(&cfg).map_err(|e| {
-            AppError::Config(tr(
-                "configTool.serializeFailed",
-                &[("detail", &e.to_string())],
-            ))
-        })?;
-        write_file_atomic(config_path, toml_str.as_bytes())?;
-        Ok(())
-    })
-}
-
-fn write_scalar_to_disk(config_path: &Path, key: &str, raw_value: &str) -> Result<(), AppError> {
-    with_config_lock(config_path, || {
-        let content = std::fs::read_to_string(config_path).map_err(AppError::Io)?;
-        let mut val: toml::Value = content
-            .parse()
-            .map_err(|e: toml::de::Error| AppError::Config(e.to_string()))?;
-        set_toml_scalar(&mut val, key, raw_value)?;
-        let new_toml = toml::to_string_pretty(&val).map_err(|e| AppError::Config(e.to_string()))?;
-        // 反序列化校验类型 / 业务约束。
-        let parsed: AppConfig =
-            toml::from_str(&new_toml).map_err(|e| AppError::Config(e.to_string()))?;
-        crate::infra::config::validate_config(&parsed)?;
-        write_file_atomic(config_path, new_toml.as_bytes())?;
-        Ok(())
-    })
-}
-
-fn set_toml_scalar(val: &mut toml::Value, key: &str, raw_value: &str) -> Result<(), AppError> {
-    let segs: Vec<&str> = key.split('.').collect();
-    if segs.is_empty() {
-        return Err(AppError::Config(tr("cli.config.emptyPath", &[])));
-    }
-    let mut cur = val;
-    for (i, seg) in segs.iter().enumerate() {
-        if i == segs.len() - 1 {
-            let table = cur
-                .as_table_mut()
-                .ok_or_else(|| AppError::Config(tr("cli.config.notTable", &[("name", seg)])))?;
-            let new_val = if let Some(existing) = table.get(*seg) {
-                coerce_scalar(existing, raw_value)?
-            } else {
-                infer_scalar_from_raw(raw_value)
-            };
-            table.insert((*seg).to_string(), new_val);
-            return Ok(());
-        }
-        let table = cur
-            .as_table_mut()
-            .ok_or_else(|| AppError::Config(tr("cli.config.notTable", &[("name", seg)])))?;
-        if !table.contains_key(*seg) {
-            table.insert((*seg).to_string(), toml::Value::Table(Default::default()));
-        }
-        cur = table.get_mut(*seg).ok_or_else(|| {
-            AppError::Config(tr("cli.config.intermediateMissing", &[("name", seg)]))
-        })?;
-        if !cur.is_table() {
-            return Err(AppError::Config(tr(
-                "cli.config.notTable",
-                &[("name", seg)],
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn coerce_scalar(existing: &toml::Value, raw: &str) -> Result<toml::Value, AppError> {
-    match existing {
-        toml::Value::Integer(_) => raw
-            .parse::<i64>()
-            .map(toml::Value::Integer)
-            .map_err(|_| AppError::Config(tr("cli.config.intInvalid", &[("value", raw)]))),
-        toml::Value::Boolean(_) => raw
-            .parse::<bool>()
-            .map(toml::Value::Boolean)
-            .map_err(|_| AppError::Config(tr("cli.config.boolInvalid", &[("value", raw)]))),
-        toml::Value::Float(_) => raw
-            .parse::<f64>()
-            .map(toml::Value::Float)
-            .map_err(|_| AppError::Config(tr("cli.config.floatInvalid", &[("value", raw)]))),
-        _ => Ok(toml::Value::String(raw.to_string())),
-    }
-}
-
-fn infer_scalar_from_raw(raw: &str) -> toml::Value {
-    if let Ok(v) = raw.parse::<bool>() {
-        toml::Value::Boolean(v)
-    } else if let Ok(v) = raw.parse::<i64>() {
-        toml::Value::Integer(v)
-    } else if let Ok(v) = raw.parse::<f64>() {
-        toml::Value::Float(v)
-    } else {
-        toml::Value::String(raw.to_string())
-    }
 }

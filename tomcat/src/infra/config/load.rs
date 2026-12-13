@@ -92,6 +92,8 @@ pub(crate) fn load_model_selection_config(
     config.llm.vision_model = current.llm.vision_model;
     config.llm.title_model = current.llm.title_model;
     config.context.compaction_model = current.context.compaction_model;
+    config.llm.title_thinking_level = current.llm.title_thinking_level;
+    config.context.compaction_thinking_level = current.context.compaction_thinking_level;
     Ok(config)
 }
 

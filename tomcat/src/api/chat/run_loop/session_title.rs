@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use crate::core::llm::{ChatMessage, ChatMessageRole, LlmProvider, PromptCacheKeyFamily};
+use crate::core::llm::{ChatMessage, ChatMessageRole, PromptCacheKeyFamily, ResolvedCall};
 use crate::core::session::manager::{is_rule_derived_title, SessionManager};
 use crate::core::summary::generate_session_title_with_cache_key_and_output_limit;
 use crate::infra::events::wire;
@@ -42,9 +42,8 @@ pub(crate) fn maybe_emit_rule_session_title(
 pub(crate) fn maybe_spawn_semantic_session_title(
     session: &SessionManager,
     appended_messages: &[ChatMessage],
-    title_provider: Arc<dyn LlmProvider>,
-    title_model: String,
-    title_output_limit: Option<u32>,
+    call: &ResolvedCall,
+    thinking_level: Option<crate::ThinkingLevel>,
     emitter: Arc<ScopedEventEmitter>,
     session_id: String,
 ) {
@@ -68,6 +67,9 @@ pub(crate) fn maybe_spawn_semantic_session_title(
             break;
         }
         let user_text = text;
+        let title_provider = call.provider_impl.clone();
+        let title_model = call.model.clone();
+        let title_output_limit = call.output_limit_for_request(None).0;
         let session = session.clone();
         let cache_key = PromptCacheKeyFamily::Title.key_for(&session_id);
         tokio::spawn(async move {
@@ -76,7 +78,10 @@ pub(crate) fn maybe_spawn_semantic_session_title(
                 title_provider.as_ref(),
                 &title_model,
                 cache_key.as_deref(),
-                title_output_limit,
+                crate::core::summary::UtilityOptions {
+                    resolved_output_limit: title_output_limit,
+                    thinking_level,
+                },
             )
             .await
             else {

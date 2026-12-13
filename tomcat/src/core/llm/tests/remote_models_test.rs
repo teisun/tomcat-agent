@@ -55,7 +55,7 @@ fn assert_failure(
 async fn openai_compatible_listing_uses_bearer_and_returns_deduplicated_names() {
     let server = MockHttpServer::start(vec![ScriptedHttpResponse::json(
         200,
-        r#"{"object":"list","data":[{"id":"deepseek-v4-pro"},{"id":"deepseek-v4-flash"},{"id":"deepseek-v4-pro"},{"id":"  "}]}"#,
+        r#"{"object":"list","data":[{"id":"deepseek-v4-pro","context_length":400000,"top_provider":{"context_length":64000,"max_completion_tokens":32000}},{"id":"deepseek-v4-flash","max_input_tokens":-1},{"id":"deepseek-v4-pro"},{"id":"  "}]}"#,
     )])
     .await;
 
@@ -68,6 +68,9 @@ async fn openai_compatible_listing_uses_bearer_and_returns_deduplicated_names() 
 
     let ids: Vec<_> = models.iter().map(|model| model.id.as_str()).collect();
     assert_eq!(ids, ["deepseek-v4-pro", "deepseek-v4-flash"]);
+    assert_eq!(models[0].context_window, Some(400000));
+    assert_eq!(models[0].max_output_tokens, Some(32000));
+    assert!(models[0].top_provider_output && models[1].invalid_capacity);
     let texts = server.request_texts();
     assert_eq!(request_line(&texts[0]), "GET /v1/models HTTP/1.1");
     assert_eq!(
@@ -82,7 +85,7 @@ async fn openai_compatible_listing_uses_bearer_and_returns_deduplicated_names() 
 async fn anthropic_listing_uses_x_api_key_version_and_page_limit() {
     let server = MockHttpServer::start(vec![ScriptedHttpResponse::json(
         200,
-        r#"{"data":[{"id":"claude-opus-5-5","type":"model"}],"has_more":false}"#,
+        r#"{"data":[{"id":"claude-opus-5-5","type":"model","max_input_tokens":200000,"max_tokens":32000}],"has_more":false}"#,
     )])
     .await;
 
@@ -94,6 +97,14 @@ async fn anthropic_listing_uses_x_api_key_version_and_page_limit() {
     .expect("listing succeeds");
 
     assert_eq!(models.len(), 1);
+    assert_eq!(
+        (
+            models[0].context_window,
+            models[0].max_input_tokens,
+            models[0].max_output_tokens
+        ),
+        (None, Some(200000), Some(32000))
+    );
     let texts = server.request_texts();
     assert_eq!(
         request_line(&texts[0]),
@@ -114,7 +125,7 @@ async fn google_gemini_listing_uses_v1beta_x_goog_api_key_and_filters_generative
         200,
         r#"{
             "models": [
-                {"name": "models/gemini-4-carbon", "supportedGenerationMethods": ["generateContent", "streamGenerateContent"]},
+                {"name": "models/gemini-4-carbon", "inputTokenLimit":200000,"outputTokenLimit":32000, "supportedGenerationMethods": ["generateContent", "streamGenerateContent"]},
                 {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
                 {"name": "models/gemini-4-argon", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-4-carbon", "supportedGenerationMethods": ["generateContent"]}
@@ -132,6 +143,14 @@ async fn google_gemini_listing_uses_v1beta_x_goog_api_key_and_filters_generative
 
     let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
     assert_eq!(ids, ["gemini-4-carbon", "gemini-4-argon"]);
+    assert_eq!(
+        (
+            models[0].context_window,
+            models[0].max_input_tokens,
+            models[0].max_output_tokens
+        ),
+        (None, Some(200000), Some(32000))
+    );
     let texts = server.request_texts();
     assert_eq!(
         request_line(&texts[0]),
@@ -140,6 +159,26 @@ async fn google_gemini_listing_uses_v1beta_x_goog_api_key_and_filters_generative
     assert_eq!(header_value(&texts[0], "x-goog-api-key"), Some(TEMP_KEY));
     assert_eq!(header_value(&texts[0], "authorization"), None);
     server.shutdown().await;
+}
+
+#[tokio::test]
+async fn model_list_never_redirects_provider_credentials() {
+    let target = MockHttpServer::start(vec![]).await;
+    for api in ["google-gemini", "anthropic-messages", "openai"] {
+        let mut redirect = ScriptedHttpResponse::json(302, "{}");
+        redirect
+            .headers
+            .push(("Location".into(), target.base_url.clone()));
+        let origin = MockHttpServer::start(vec![redirect]).await;
+        assert_failure(
+            list_remote_models(&LlmRuntimeConfig::default(), request(&origin.base_url, api)).await,
+            RemoteModelsFailureReason::Network,
+        );
+        assert_eq!(origin.request_texts().len(), 1);
+        assert!(target.request_texts().is_empty());
+        origin.shutdown().await;
+    }
+    target.shutdown().await;
 }
 
 #[tokio::test]

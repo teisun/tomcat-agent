@@ -1,6 +1,68 @@
 use crate::infra::config::{write_llm_model_key, AppConfig};
 
 #[test]
+fn role_patch_preserves_legacy_selection_without_reviving_cleared_model() {
+    use crate::core::llm::ThinkingLevel;
+    use crate::infra::config::{write_selection, ModelRole, Selection, SelectionPatch};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let legacy = "[reviewer]\nmodel_override='legacy'\n";
+    std::fs::write(&path, legacy).unwrap();
+    let role = Selection::Child(ModelRole::PlanReviewer);
+    let patch = |model, effort| {
+        write_selection(
+            &path,
+            role,
+            SelectionPatch {
+                model,
+                effort,
+                ..Default::default()
+            },
+            |_| Ok(()),
+        )
+        .unwrap()
+    };
+    assert!(!patch(None, Some(None)));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), legacy);
+    patch(None, Some(Some(ThinkingLevel::Low)));
+    let read = || crate::infra::config::load_config_toml_file(&path).unwrap();
+    assert_eq!(
+        read().subagents.plan_reviewer.unwrap().model.as_deref(),
+        Some("legacy")
+    );
+    patch(Some(None), None);
+    patch(None, Some(Some(ThinkingLevel::High)));
+    assert!(read().subagents.plan_reviewer.unwrap().model.is_none());
+    assert_eq!(read().reviewer.model_override.as_deref(), Some("legacy"));
+    for role in [Selection::Compaction, Selection::Utility] {
+        write_selection(
+            &path,
+            role,
+            SelectionPatch {
+                model: Some(Some("123")),
+                effort: Some(Some(ThinkingLevel::Low)),
+                ..Default::default()
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(role.selected(&read()).as_deref(), Some("123"));
+        let before = std::fs::read(&path).unwrap();
+        assert!(write_selection(
+            &path,
+            role,
+            SelectionPatch {
+                model: Some(Some("invalid")),
+                ..Default::default()
+            },
+            |_| Err(crate::AppError::Config("invalid".into()))
+        )
+        .is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
 fn worker_limits_default_independently_and_write_only_the_requested_field() {
     use crate::infra::config::{write_subagent_settings, ModelRole};
     let dir = tempfile::tempdir().unwrap();

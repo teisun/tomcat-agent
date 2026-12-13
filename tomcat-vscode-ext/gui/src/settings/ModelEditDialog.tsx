@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { MessageKey, Translator } from "../../../src/shared/i18n";
+import { isPositiveU32 } from "../../../src/shared/settingsProtocol";
 import type {
   SettingsIntent,
   SettingsModelCapabilities,
@@ -11,6 +12,8 @@ import type {
   VsCodeApiLike,
 } from "../../../src/shared/settingsProtocol";
 import { useT } from "../i18n/LocaleProvider";
+import { ModelCapacity } from './CapacityEditor';
+import { capacity, type CapacityDraft } from './modelCapacity';
 import { parseCommaList } from "./commaList";
 import { KeySlotCombobox, type KeySlotOption } from "./KeySlotCombobox";
 import { isValidKeySlotName } from "./keySlot";
@@ -35,6 +38,7 @@ const CAPABILITY_OPTIONS = [
 const PRESET_URL_LIST_ID = "settings-model-preset-urls";
 
 interface FormState {
+  capacity: CapacityDraft;
   api: string;
   apiKeyEnv: string;
   baseUrl: string;
@@ -52,6 +56,7 @@ interface FormState {
 function modelToForm(model: SettingsModelView): FormState {
   return {
     api: model.api,
+    capacity: {},
     apiKeyEnv: model.apiKeyEnv,
     baseUrl: model.baseUrl ?? "",
     capabilities: { ...model.capabilities },
@@ -70,7 +75,8 @@ function modelToForm(model: SettingsModelView): FormState {
 function parseTokenCount(value: string): number | null | undefined {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  return /^\d+$/.test(trimmed) && Number(trimmed) > 0 ? Number(trimmed) : undefined;
+  const count = Number(trimmed);
+  return /^\d+$/.test(trimmed) && isPositiveU32(count) ? count : undefined;
 }
 
 function buildKeySlotOptions(current: string, providerKeys: SettingsProviderKeyView[], t: Translator): KeySlotOption[] {
@@ -109,18 +115,21 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
   const [form, setForm] = useState<FormState>(() => modelToForm(model));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
-  const [lastSaveId, setLastSaveId] = useState<string | null>(null);
+  const [pendingSave, setPendingSave] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [isKeySlotRefreshing, setIsKeySlotRefreshing] = useState(false);
   const [keysRefreshed, setKeysRefreshed] = useState(false);
   const providerKeysRef = useRef(state.providerKeys);
 
   const receipt = state.modelSaveReceipt;
-  const saving = lastSaveId !== null && receipt?.requestId !== lastSaveId;
-  const saveFinished = lastSaveId !== null && receipt?.requestId === lastSaveId;
+  const saving = pendingSave !== null;
 
   useEffect(() => {
-    if (saveFinished && receipt?.success) onClose();
-  }, [onClose, receipt?.success, saveFinished]);
+    if (!pendingSave || receipt?.requestId !== pendingSave) return;
+    setPendingSave(null);
+    if (receipt.success) onClose();
+    else setSaveFailed(true);
+  }, [onClose, pendingSave, receipt]);
 
   useEffect(() => {
     if (providerKeysRef.current === state.providerKeys) return;
@@ -160,6 +169,15 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
   const unprobed = model.source === "user"
     && !state.models.some((entry) => entry.source === "builtin" && (fieldText(entry.modelName) || entry.id) === name);
   const tiers = model.contextWindowOptions ?? [];
+  const defaults = typeof model.useGlobalOutputReserve === 'boolean' ? state.limitDefaults : undefined;
+  const allocation = defaults && capacity(model, form.api, defaults, form.capacity);
+  const bindingChanged = !model.baseUrl || !model.apiKeyEnv || form.api !== model.api || form.provider !== model.provider ||
+    form.apiKeyEnv !== model.apiKeyEnv || form.baseUrl !== model.baseUrl || form.modelName !== (fieldText(model.modelName) || model.id);
+  const [lookupId, setLookupId] = useState<string>();
+  useEffect(() => { if (bindingChanged) setLookupId(undefined); }, [bindingChanged]);
+  const result = lookupId && !bindingChanged && state.remoteModelsReceipt?.requestId === lookupId ? state.remoteModelsReceipt : undefined;
+  const fetchCapacity = state.capabilities.listRemoteModels && state.capabilities.listRemoteModelsCapacity
+    ? () => setLookupId(send(vscodeApi,{type:'listRemoteModels',data:{modelId:model.id}})) : undefined;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]): void {
     setForm((current) => ({ ...current, [key]: value }));
@@ -183,10 +201,11 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
     if (!apiKeyEnv) return "models.validate.slotRequired";
     if (!isValidKeySlotName(apiKeyEnv)) return "models.validate.slotInvalid";
     if (!fieldText(form.provider) || !fieldText(form.api)) return "models.validate.identity";
+    if (allocation?.invalid && (form.api !== model.api || Object.keys(form.capacity).length > 0)) return allocation.invalid;
     const contextWindow = parseTokenCount(form.contextWindow);
     const maxOutputTokens = parseTokenCount(form.maxOutputTokens);
-    if (contextWindow === undefined || maxOutputTokens === undefined
-      || (contextWindow !== null && maxOutputTokens !== null && maxOutputTokens > contextWindow)) {
+    if (!allocation && (contextWindow === undefined || maxOutputTokens === undefined
+      || (contextWindow !== null && maxOutputTokens !== null && maxOutputTokens > contextWindow))) {
       return "models.validate.tokens";
     }
     const reasoningLevels = parseCommaList(form.reasoningLevels);
@@ -195,11 +214,9 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
       apiKeyEnv,
       baseUrl: normalizeBaseUrlInput(form.baseUrl),
       capabilities: { ...form.capabilities },
-      contextWindow,
-      contextWindowOptions: tiers.length > 0 ? [...tiers] : null,
+      ...(allocation?.fields ?? {contextWindow, contextWindowOptions: tiers.length > 0 ? [...tiers] : null, maxOutputTokens}),
       description: fieldText(form.description) || null,
       id: model.id,
-      maxOutputTokens,
       modelName: !model.modelName && name === model.id ? null : name,
       provider: fieldText(form.provider),
       supportedReasoningLevels: reasoningLevels.length > 0 ? reasoningLevels : null,
@@ -216,7 +233,8 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
       return;
     }
     setProblem(null);
-    setLastSaveId(send(vscodeApi, { data: { model: input }, type: "upsertModel" }));
+    setSaveFailed(false);
+    setPendingSave(send(vscodeApi, { data: { model: input }, type: "upsertModel" }));
   }
 
   function handleKeySlotRefresh(): void {
@@ -381,6 +399,10 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
                 </label>
               </div>
 
+              {defaults ? <ModelCapacity model={model} api={form.api} defaults={defaults} draft={form.capacity}
+                change={draft => { setProblem(null); update('capacity',draft); }} lookup={fetchCapacity}
+                loading={!!lookupId && !result} bindingChanged={bindingChanged} receipt={result}/>
+                : <><small className="tc-field__hint">{t('capacity.legacy')}</small>
               <div className="tc-settings-form__row">
                 <label className="tc-field">
                   <span>{t("models.contextWindow")}</span>
@@ -419,7 +441,7 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
                   />
                   <small className="tc-field__hint">{t("models.maxOutputHint")}</small>
                 </label>
-              </div>
+              </div></>}
 
               <label className="tc-settings-capabilities__item">
                 <input
@@ -462,7 +484,7 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
             </div>
           ) : null}
 
-          {saveFinished && !receipt?.success ? (
+          {saveFailed ? (
             <div role="status">
               {state.error ? <p className="tc-banner tc-banner--warning">{state.error}</p> : null}
               {state.warnings?.map((warning) => <p key={warning}>{warning}</p>)}
@@ -486,7 +508,7 @@ export function ModelEditDialog({ model, onClose, onDelete, state, vscodeApi }: 
             <button
               className="tc-button tc-button--primary"
               data-testid="settings-save-model"
-              disabled={!state.capabilities.upsertModel}
+              disabled={saving || !state.capabilities.upsertModel || !!(allocation?.invalid && (form.api !== model.api || Object.keys(form.capacity).length))}
               onClick={handleSave}
               title={state.capabilities.upsertModel ? undefined : t("models.disable.write")}
               type="button"

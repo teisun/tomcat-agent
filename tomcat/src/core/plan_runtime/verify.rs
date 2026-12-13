@@ -361,7 +361,7 @@ impl VerifierDispatcher for ProdVerifierDispatcher {
             plan_runtime.expose_skills_to_reviewer() && !skill_set.visible_skills().is_empty();
         let tool_defs = resolve_internal_tools(&verifier_allowed_tools_with_policy(expose_skills));
         let (model_id, level) = deps.resolve_model_settings(&plan_runtime);
-        let thinking_level = Some(level);
+        let registry = deps.agent_registry.clone();
         let speed = deps.resolve_speed(&model_id);
         let parent_session_id = deps.parent_session_id.clone();
         let parent_session_id_for_closure = parent_session_id.clone();
@@ -456,6 +456,13 @@ impl VerifierDispatcher for ProdVerifierDispatcher {
                         );
                     let initial_message_sink = transcript_sink.clone();
 
+                    let thinking_level = super::child_session::record_child_model(
+                        &registry,
+                        &parent_session_id_for_closure,
+                        &child_session_id,
+                        &binding,
+                        level,
+                    );
                     let cfg = AgentLoopConfig {
                         max_attempts,
                         system_prompt: Some(system_text.clone()),
@@ -467,11 +474,14 @@ impl VerifierDispatcher for ProdVerifierDispatcher {
                         tool_definitions: tool_defs,
                         context_config,
                         compaction_provider,
+                        compaction_catalog_id: runtime.compaction_catalog_id,
                         compaction_output_limit,
                         compaction_input_budget,
                         title_provider: None,
                         title_model: String::new(),
                         title_output_limit: None,
+                        title_thinking_level: None,
+                        fallback_compaction_level: runtime.fallback_compaction_level,
                         agent_trail_dir,
                         read_file_state,
                         openai_files_runtime,

@@ -41,11 +41,20 @@ retention_days = 7
 default_model = "gpt-5.6"
 # 辅助模型：会话标题、回合标题与命令说明；默认 deepseek-v4-flash。
 # title_model = "deepseek-v4-flash"
-max_concurrent_requests = 4
+# title_thinking_level = "low"
+# 每会话、每条服务商线路独立限流，0 表示不限。重新运行 init 会把 4 迁移到 16。
+max_concurrent_requests = 16
 retry_count = 3
 stream_timeout_sec = 60
 # proxy = "http://127.0.0.1:7890"
 # api_base_fallback = "https://api.chatanywhere.tech"
+
+[context]
+# compaction_model = ""  # 默认跟随当前会话
+# compaction_thinking_level = "medium"
+# context_window_fallback = 400000  # 未声明模型窗口时使用
+# output_reserve_tokens = 128000    # 示例下限，未设不另加下限。仅主动固定最大输出的模型可跳过。
+# 单个模型的窗口、最大输出和联动标记属于 models.toml，不在本节设置。
 
 [llm.files]
 # OpenAI Files 上传兜底 TTL（秒）：

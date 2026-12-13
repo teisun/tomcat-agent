@@ -66,6 +66,9 @@ fn run_init_writes_default_model_without_legacy_llm_connection_fields() {
             "generated config should persist context overrides, got:\n{config_text}"
         );
         let written: AppConfig = toml::from_str(&config_text).expect("parse generated config");
+        assert_eq!(written.llm.max_concurrent_requests, 16);
+        assert!(!config_text.contains("title_thinking_level"));
+        assert!(!config_text.contains("compaction_thinking_level"));
         assert!(
             !written.llm.default_model.is_empty(),
             "init records the chosen default model"
@@ -74,6 +77,30 @@ fn run_init_writes_default_model_without_legacy_llm_connection_fields() {
             written.context.compaction_model, "",
             "init must not pin compaction to the chosen default, got:\n{config_text}"
         );
+    });
+}
+
+#[test]
+#[serial(env_lock)]
+fn run_init_migrates_only_old_concurrency_default() {
+    with_temp_home(|| {
+        let path = normalize_path(DEFAULT_CONFIG_PATH).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for (value, expected) in [(4, 16), (8, 8), (0, 0)] {
+            let data = format!("[llm]\nmax_concurrent_requests={value}\n");
+            std::fs::write(&path, &data).unwrap();
+            assert_eq!(
+                crate::load_config(Some(&path))
+                    .unwrap()
+                    .llm
+                    .max_concurrent_requests,
+                value
+            );
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), data);
+            run_init().unwrap();
+            let cfg: AppConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(cfg.llm.max_concurrent_requests, expected);
+        }
     });
 }
 
@@ -494,6 +521,7 @@ fn apply_model_choice_updates_provider_and_key_env() {
         context_window: None,
         context_window_options: Vec::new(),
         max_input_tokens: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: Vec::new(),
@@ -638,6 +666,7 @@ fn apply_model_choice_skips_default_openai_base_url() {
         context_window: None,
         context_window_options: Vec::new(),
         max_input_tokens: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: Vec::new(),

@@ -58,7 +58,10 @@ pub(super) fn maybe_spawn_turn_summary_update(
     }
 
     let llm = agent.title_provider();
-    let title_output_limit = agent.config.title_output_limit;
+    let options = crate::core::summary::UtilityOptions {
+        resolved_output_limit: agent.config.title_output_limit,
+        thinking_level: agent.config.title_thinking_level,
+    };
     let emitter = agent.emitter.clone();
     let session_manager = agent.session_manager.clone();
     let session_id = agent.config.session_id.clone();
@@ -76,7 +79,7 @@ pub(super) fn maybe_spawn_turn_summary_update(
             &tools,
             llm.as_ref(),
             &model,
-            title_output_limit,
+            options,
         )
         .await;
         let title = title.trim().to_string();

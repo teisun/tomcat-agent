@@ -49,6 +49,7 @@ const PREHEAT_TAIL_MESSAGE_SCAN: usize = 256;
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct SummaryRequestOptions<'a> {
     pub cache_key: Option<&'a str>,
+    pub thinking_level: Option<crate::core::llm::ThinkingLevel>,
     pub resolved_output_limit: Option<u32>,
     pub input_budget_tokens: Option<usize>,
     pub transcript_path: Option<&'a Path>,
@@ -456,6 +457,7 @@ impl Preheat {
         let snapshot = messages.to_vec();
         let transcript_path = transcript_path.to_path_buf();
         let compaction_model = config.compaction_model.clone();
+        let thinking_level = config.compaction_thinking_level;
         let running_start_id = covered_start_id.clone();
         let running_end_id = covered_end_id.clone();
         let ratio_before = usage_ratio;
@@ -474,6 +476,7 @@ impl Preheat {
                 &compaction_model,
                 control.as_ref(),
                 SummaryRequestOptions {
+                    thinking_level,
                     cache_key: (!cache_key.is_empty()).then_some(cache_key.as_str()),
                     resolved_output_limit,
                     input_budget_tokens,
@@ -725,6 +728,7 @@ impl Preheat {
 /// 模型只负责中间那段叙述。控制态与用户原话由 [`machine_block`] 在模型返回**之后**
 /// 拼到最前面，`## Progress` 也由控制态快照选定的待办来源重写——
 /// 这三样东西不经过模型，也就不可能被模型编造。
+#[cfg(test)]
 pub async fn generate_summary(
     snapshot: &[ChatMessage],
     previous_summary: Option<&str>,
@@ -747,8 +751,7 @@ pub async fn generate_summary(
     .await
 }
 
-/// Same as [`generate_summary`], with a provider-wire output limit resolved
-/// from the selected compaction model's capability.
+/// Summarize with the selected compaction model's resolved options.
 pub(crate) async fn generate_summary_with_output_limit(
     snapshot: &[ChatMessage],
     previous_summary: Option<&str>,
@@ -775,6 +778,7 @@ pub(crate) async fn generate_summary_with_output_limit(
         model: compaction_model.to_string(),
         messages: vec![ChatMessage::system(&prompt), ChatMessage::user(&batch_text)],
         resolved_output_limit: options.resolved_output_limit,
+        thinking_level: options.thinking_level,
         stream: Some(false),
         tools: None,
         cache_key: options.cache_key.map(str::to_owned),

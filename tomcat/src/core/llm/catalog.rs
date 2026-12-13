@@ -69,6 +69,8 @@ pub struct ModelEntry {
     /// Explicit prompt capacity from a managed catalog, before local headroom.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_input_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_global_output_reserve: Option<bool>,
     #[serde(default)]
     pub max_output_tokens: Option<u32>,
     #[serde(default)]
@@ -185,7 +187,8 @@ pub struct ModelCatalog {
     user_path: PathBuf,
     ordered_ids: Vec<String>,
     user_ids: HashSet<String>,
-    builtin_ids: HashSet<String>,
+    pub(super) builtin: HashMap<String, ModelEntry>,
+    pub(super) overrides: HashMap<String, UserModelEntry>,
     managed_keys: HashMap<String, managed::FragmentKey>,
     /// User entries skipped because they lack `api`/`provider` and no builtin supplies them
     /// (e.g. a partial override of a retired builtin). One stale entry must not stop the catalog.
@@ -208,13 +211,13 @@ impl ModelCatalog {
         let mut by_id = HashMap::new();
         let mut ordered_ids = Vec::new();
         let mut user_ids = HashSet::new();
-        let mut builtin_ids = HashSet::new();
+        let mut overrides = HashMap::new();
         let mut diagnostics = Vec::new();
         for entry in builtin_seed_entries_result(&config.context)? {
-            builtin_ids.insert(entry.id.clone());
             ordered_ids.push(entry.id.clone());
             by_id.insert(entry.id.clone(), entry);
         }
+        let builtin = by_id.clone();
         if user_path.exists() {
             let file = load_user_models_file(&user_path)?;
             for raw in file.models {
@@ -234,6 +237,7 @@ impl ModelCatalog {
                     }
                 }
                 user_ids.insert(model_id.clone());
+                overrides.insert(model_id.clone(), raw.clone());
                 let merged = merge_user_model(raw, existing, &config.context, true)?;
                 if !ordered_ids.iter().any(|existing| existing == &merged.id) {
                     ordered_ids.push(merged.id.clone());
@@ -246,7 +250,8 @@ impl ModelCatalog {
             user_path,
             ordered_ids,
             user_ids,
-            builtin_ids,
+            builtin,
+            overrides,
             diagnostics,
             managed_keys: HashMap::new(),
         };
@@ -295,7 +300,7 @@ impl ModelCatalog {
     }
 
     pub fn is_builtin_seed(&self, model_id: &str) -> bool {
-        self.builtin_ids.contains(model_id.trim())
+        self.builtin.contains_key(model_id.trim())
     }
 }
 
@@ -445,6 +450,8 @@ pub(crate) struct UserModelEntry {
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) use_global_output_reserve: Option<bool>,
     #[serde(default)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) description: Option<String>,
@@ -532,7 +539,7 @@ fn missing_definition_field(raw: &UserModelEntry) -> Option<&'static str> {
     }
 }
 
-fn merge_user_model(
+pub(super) fn merge_user_model(
     raw: UserModelEntry,
     existing: Option<ModelEntry>,
     context: &ContextConfig,
@@ -549,6 +556,7 @@ fn merge_user_model(
         context_window: None,
         context_window_options: Vec::new(),
         max_input_tokens: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         thinking_format: None,
@@ -600,6 +608,7 @@ fn merge_user_model(
     }
     if let Some(max_output_tokens) = raw.max_output_tokens {
         merged.max_output_tokens = Some(max_output_tokens);
+        merged.use_global_output_reserve = raw.use_global_output_reserve;
     }
     if let Some(description) = raw.description {
         merged.description = Some(description);

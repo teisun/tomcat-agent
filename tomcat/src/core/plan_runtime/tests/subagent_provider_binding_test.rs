@@ -296,6 +296,7 @@ struct FakeResolver {
     default_model: String,
     fail_main: bool,
     main_input_budget: Option<usize>,
+    tiers: Vec<String>,
     log: ResolveLog,
 }
 
@@ -313,14 +314,18 @@ impl FakeResolver {
             default_model: default_model.into(),
             fail_main: false,
             main_input_budget: None,
+            tiers: vec!["off".into(), "high".into()],
             log,
         }
     }
 }
 
 impl LlmResolver for FakeResolver {
-    fn worker_thinking_level(&self) -> Option<ThinkingLevel> {
-        self.selections.read().subagents.worker.thinking_level
+    fn subagent_thinking_level(
+        &self,
+        role: crate::infra::config::ModelRole,
+    ) -> Option<ThinkingLevel> {
+        role.thinking_level(&self.selections.read())
     }
 
     fn selected_model_id(&self, session: Option<&str>) -> String {
@@ -369,6 +374,8 @@ impl LlmResolver for FakeResolver {
             .cloned()
             .unwrap_or_else(|| catalog_id.clone());
         let mut call = ResolvedCall::from_parts_unchecked(provider, catalog_id, wire);
+        call.supported_reasoning_levels = self.tiers.clone();
+        call.thinking_config = self.selections.read().llm.thinking.clone();
         if scene == LlmScene::Main {
             if let Some(budget) = self.main_input_budget {
                 call.limits.input_budget_tokens = budget;
@@ -1563,6 +1570,114 @@ summary: verify ok
         "transcript={transcript}"
     );
     let _ = fx.home;
+}
+
+#[tokio::test]
+async fn panel_and_provider_share_the_resolved_child_effort() {
+    let _guard = home_lock().lock().unwrap();
+    for (tiers, enabled, expected) in [
+        (vec!["low", "high"], true, Some(ThinkingLevel::High)),
+        (vec![], true, None),
+        (vec!["low", "high"], false, Some(ThinkingLevel::Low)),
+    ] {
+        let (main, requests) = RecordingProvider::success("main", "report");
+        let (other, unused) = RecordingProvider::success("other", "unused");
+        let mut fx = build_fixture(main, other, requests.clone(), unused, false);
+        let resolver = Arc::get_mut(&mut fx.resolver).unwrap();
+        resolver.tiers = tiers.into_iter().map(str::to_owned).collect();
+        resolver.selections.write().llm.thinking.enabled = enabled;
+        let dispatcher = ProdExplorerDispatcher::new("effort", reviewer_deps(&fx, None));
+        let report = dispatcher
+            .dispatch(&ExplorerTask {
+                description: "tiers".into(),
+                prompt: "inspect".into(),
+            })
+            .await;
+        assert!(!report.aborted);
+        let rows = fx.registry.child_rows("parent-binding");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].model.as_deref(), Some("fcodex/gpt-5.6-sol"));
+        assert_eq!(
+            rows[0].thinking_level.as_deref(),
+            expected.map(|level| level.as_str())
+        );
+        assert_eq!(requests.lock()[0].thinking_level, expected);
+    }
+}
+
+#[test]
+fn child_compaction_keeps_resolved_catalog_id_even_with_shared_wire_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let (provider, _) = RecordingProvider::success("fixture", "unused");
+    let mut resolver = FakeResolver::new(
+        HashMap::from([
+            ("a/x".into(), provider.clone() as Arc<dyn LlmProvider>),
+            ("b/x".into(), provider as Arc<dyn LlmProvider>),
+        ]),
+        HashMap::from([("a/x".into(), "x".into()), ("b/x".into(), "x".into())]),
+        "b/x",
+        ResolveLog::default(),
+    );
+    for (id, expected) in [
+        ("b/x", Some("b/x")),
+        ("a/x", Some("a/x")),
+        ("missing", None),
+    ] {
+        resolver.default_model = id.into();
+        let runtime = super::super::prod_reviewer::resolve_subagent_runtime(
+            &resolver,
+            &ContextConfig::default(),
+            &LlmFilesConfig::default(),
+            dir.path(),
+            "test",
+            "a/x",
+        )
+        .unwrap();
+        assert_eq!(runtime.compaction_catalog_id.as_deref(), expected);
+        assert_eq!(runtime.context_config.compaction_model, "x");
+        assert_eq!(runtime.main_call.catalog_id(), "a/x");
+    }
+}
+
+#[tokio::test]
+async fn live_role_effort_changes_do_not_cross_dispatchers() {
+    let _g = home_lock().lock().unwrap();
+    let report = "<review>\nsummary: ok\nchanges_summary: none\napplied_changes: false\n</review>";
+    let (first, requests) = RecordingProvider::success("parent", report);
+    for _ in 1..4 {
+        let (reply, _) = RecordingProvider::success("parent", report);
+        first.streams.lock().append(&mut reply.streams.lock());
+    }
+    let (other, unused) = RecordingProvider::success("other", "unused");
+    let fx = build_fixture(first, other, requests.clone(), unused.clone(), false);
+    let explorer = ProdExplorerDispatcher::new("effort", reviewer_deps(&fx, None));
+    let reviewer = ProdPlanReviewerDispatcher::new("effort", reviewer_deps(&fx, None));
+    for (e, r) in [("off", "high"), ("high", "off")] {
+        let cfg:AppConfig=toml::from_str(&format!("[subagents.explorer]\nthinking_level='{e}'\n[subagents.plan_reviewer]\nthinking_level='{r}'")).unwrap();
+        fx.resolver.reload_config(cfg);
+        let task = ExplorerTask {
+            description: "area".into(),
+            prompt: "inspect".into(),
+        };
+        assert!(!explorer.dispatch(&task).await.aborted);
+        assert_eq!(
+            requests.lock().last().unwrap().thinking_level,
+            ThinkingLevel::parse(e)
+        );
+        assert!(
+            !reviewer
+                .dispatch("binding_plan", "## Goal\nbinding\n", true)
+                .await
+                .aborted
+        );
+        assert_eq!(
+            requests.lock().last().unwrap().thinking_level,
+            ThinkingLevel::parse(r)
+        );
+    }
+    fx.resolver.reload_config(AppConfig::default());
+    assert!(unused.lock().is_empty());
+    assert_eq!(requests.lock().len(), 4);
 }
 
 #[tokio::test]

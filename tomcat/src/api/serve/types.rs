@@ -224,7 +224,36 @@ pub struct WorkerLimits {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct LimitDefaults {
+    pub context_window_fallback: usize,
+    pub output_reserve_tokens: Option<usize>,
+    pub anthropic_max_output_tokens: u32,
+    pub estimate_divisor: usize,
+    pub estimate_cap: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuxiliaryRole {
+    Utility,
+    Compaction,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ListModelsPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit_defaults: Option<LimitDefaults>,
+    #[serde(default)]
+    pub compaction_model_id: String,
+    #[serde(default)]
+    pub compaction_thinking_level: Option<String>,
+    #[serde(default)]
+    pub utility_thinking_level: Option<String>,
+    #[serde(default)]
+    pub subagent_thinking_levels: std::collections::BTreeMap<String, Option<String>>,
+    #[serde(default)]
+    pub locked_model_keys: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worker_limits: Option<WorkerLimits>,
     pub models: Vec<ModelView>,
@@ -654,6 +683,23 @@ pub enum ServeCommand {
         /// Write only when no default is configured yet (`set_default_model_if_unset`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         only_if_unset: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdateAuxiliarySettings {
+        id: Option<String>,
+        role: AuxiliaryRole,
+        #[serde(
+            default,
+            deserialize_with = "present_model",
+            skip_serializing_if = "Option::is_none"
+        )]
+        model: Option<Option<String>>,
+        #[serde(
+            default,
+            deserialize_with = "present_model",
+            skip_serializing_if = "Option::is_none"
+        )]
+        thinking_level: Option<Option<String>>,
     },
     #[serde(rename_all = "camelCase")]
     UpdateSubagentSettings {
@@ -1101,6 +1147,7 @@ impl ServeCommand {
             | Self::RemoveModel { id, .. }
             | Self::SetProviderKey { id, .. }
             | Self::SetDefaultModel { id, .. }
+            | Self::UpdateAuxiliarySettings { id, .. }
             | Self::UpdateSubagentSettings { id, .. }
             | Self::SetUtilityModel { id, .. }
             | Self::ListProviderKeys { id, .. }
@@ -1189,6 +1236,7 @@ impl ServeCommand {
             | Self::RemoveModel { .. }
             | Self::SetProviderKey { .. }
             | Self::SetDefaultModel { .. }
+            | Self::UpdateAuxiliarySettings { .. }
             | Self::UpdateSubagentSettings { .. }
             | Self::SetUtilityModel { .. }
             | Self::ListProviderKeys { .. }
@@ -1268,6 +1316,7 @@ impl ServeCommand {
             Self::SetProviderKey { .. } => "set_provider_key",
             Self::SetDefaultModel { .. } => "set_default_model",
             Self::SetUtilityModel { .. } => "set_utility_model",
+            Self::UpdateAuxiliarySettings { .. } => "update_auxiliary_settings",
             Self::UpdateSubagentSettings { .. } => "update_subagent_settings",
             Self::ListProviderKeys { .. } => "list_provider_keys",
             Self::WebSearchSettings { .. } => "web_search_settings",

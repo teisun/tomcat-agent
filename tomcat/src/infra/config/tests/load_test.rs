@@ -13,6 +13,27 @@ use serial_test::serial;
 use std::io::Write;
 
 #[test]
+fn role_effort_reload_keeps_startup_concurrency() {
+    use crate::core::llm::ThinkingLevel;
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("roles.toml");
+    let base = AppConfig::default();
+    assert_eq!(base.llm.max_concurrent_requests, 16);
+    let old: AppConfig = toml::from_str("[llm]\nretry_count=7").unwrap();
+    assert_eq!(old.llm.max_concurrent_requests, 16);
+    assert_eq!(old.llm.title_thinking_level, None);
+    assert_eq!(old.context.compaction_thinking_level, None);
+    std::fs::write(&file,"[llm]\nmax_concurrent_requests=4\ntitle_thinking_level='low'\n[context]\ncompaction_thinking_level='high'").unwrap();
+    let selected = load_model_selection_config(&file, &base).unwrap();
+    assert_eq!(selected.llm.max_concurrent_requests, 16);
+    assert_eq!(selected.llm.title_thinking_level, Some(ThinkingLevel::Low));
+    assert_eq!(
+        selected.context.compaction_thinking_level,
+        Some(ThinkingLevel::High)
+    );
+}
+
+#[test]
 fn current_model_selection_reads_latest_values_without_mutating_environment_or_runtime_policy() {
     // Startup config reads in other tests sanitize process-wide sensitive variables.
     // A separate process tests the no-mutation contract without racing those readers.
@@ -80,6 +101,7 @@ fn mcp_example_defaults_and_explicit_sixty_second_start_are_loadable() {
     let path = dir.path().join("tomcat.config.toml");
     std::fs::write(&path, &example).unwrap();
     let defaults = load_config(Some(&path)).unwrap();
+    assert_eq!(defaults.llm.max_concurrent_requests, 16);
     assert_eq!(defaults.connector.mcp.startup_timeout_ms, 30_000);
     assert_eq!(defaults.connector.mcp.call_timeout_ms, 120_000);
     assert_eq!(defaults.connector.mcp.max_concurrent_calls, 16);

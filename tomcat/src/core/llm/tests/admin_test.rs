@@ -73,6 +73,124 @@ fn managed_entries_are_selectable_but_not_writable_or_env_consumers() {
     assert!(admin::clear_provider_key(&cfg, "EXTERNAL_API_KEY").unwrap());
 }
 
+#[test]
+fn reserve_opt_out_requires_an_explicit_output_even_for_builtins() {
+    let (dir, mut cfg) = temp_cfg();
+    cfg.context.output_reserve_tokens = Some(150_000);
+    fs::write(
+        dir.path().join("models.toml"),
+        r#"
+[[models]]
+id = "gpt-5.6"
+use_global_output_reserve = false
+[[models]]
+id = "custom-empty"
+api = "openai"
+provider = "openai"
+context_window = 400000
+use_global_output_reserve = false
+"#,
+    )
+    .unwrap();
+    let catalog = ModelCatalog::load(&cfg).unwrap();
+    for id in ["gpt-5.6", "custom-empty"] {
+        let entry = catalog.lookup(id).unwrap();
+        assert_ne!(entry.use_global_output_reserve, Some(false));
+        let limits = crate::core::llm::EffectiveModelLimits::resolve(entry, &cfg.context).unwrap();
+        assert!(limits.output_reserve_tokens >= 150_000);
+    }
+}
+
+#[test]
+fn explicit_output_roundtrip_preserves_intent_and_rejects_conflicts() {
+    let (_dir, mut cfg) = temp_cfg();
+    cfg.context.output_reserve_tokens = Some(128_000);
+    let mut input = custom_claude_input();
+    let budget = || {
+        let catalog = ModelCatalog::load(&cfg).unwrap();
+        crate::core::llm::EffectiveModelLimits::resolve(
+            catalog.lookup("custom-claude").unwrap(),
+            &cfg.context,
+        )
+        .unwrap()
+        .input_budget_tokens
+    };
+    for (window, output, flag, expected) in [
+        (400_000, Some(32_000), None, 272_000),
+        (1_000_000, Some(32_000), None, 872_000),
+        (1_000_000, Some(32_000), Some(false), 968_000),
+        (400_000, Some(32_000), None, 368_000),
+        (400_000, None, Some(true), 272_000),
+        (232_000, Some(32_000), Some(false), 200_000),
+        (232_000, None, Some(true), 104_000),
+    ] {
+        input.context_window = Some(window);
+        input.max_output_tokens = output;
+        input.use_global_output_reserve = flag;
+        upsert_user_model(&cfg, input.clone()).unwrap();
+        assert_eq!(budget(), expected);
+        let catalog = ModelCatalog::load(&cfg).unwrap();
+        let entry = catalog.lookup("custom-claude").unwrap();
+        assert_eq!(entry.context_window, Some(window));
+        assert_eq!(entry.max_output_tokens, output);
+        assert_eq!(
+            entry.use_global_output_reserve == Some(false),
+            expected == 968_000 || expected == 368_000 || expected == 200_000
+        );
+    }
+    input.context_window = Some(128_000);
+    assert!(upsert_user_model(&cfg, input.clone()).is_err());
+    assert_eq!(budget(), 104_000);
+    input.max_output_tokens = Some(32_000);
+    input.use_global_output_reserve = Some(false);
+    upsert_user_model(&cfg, input).unwrap();
+    assert_eq!(budget(), 96_000);
+}
+
+#[test]
+#[serial(env_lock)]
+fn output_intent_is_per_catalog_id_and_survives_legacy_updates() {
+    let (dir, mut cfg) = temp_cfg();
+    cfg.context.output_reserve_tokens = Some(128_000);
+    let mut entry = custom_claude_input();
+    entry.context_window = Some(400_000);
+    entry.max_output_tokens = Some(32_000);
+    entry.use_global_output_reserve = Some(false);
+    upsert_user_model(&cfg, entry.clone()).unwrap();
+    let batch = |rows| crate::core::llm::admin::upsert_user_models(&cfg, rows);
+    assert!(batch(vec![entry.clone()]).is_err());
+    entry.use_global_output_reserve = None;
+    entry.description = Some("legacy edit".into());
+    let mut copy = entry.clone();
+    copy.id = "another-id".into();
+    batch(vec![entry.clone(), copy]).unwrap();
+    let catalog = ModelCatalog::load(&cfg).unwrap();
+    for (id, expected) in [("custom-claude", 368_000), ("another-id", 272_000)] {
+        let limits = crate::core::llm::EffectiveModelLimits::resolve(
+            catalog.lookup(id).unwrap(),
+            &cfg.context,
+        )
+        .unwrap();
+        assert_eq!(limits.input_budget_tokens, expected);
+    }
+    let path = dir.path().join("models.toml");
+    let original = fs::read(&path).unwrap();
+    entry.use_global_output_reserve = Some(true);
+    assert!(upsert_user_model(&cfg, entry.clone()).is_err());
+    entry.max_output_tokens = None;
+    entry.use_global_output_reserve = Some(false);
+    assert!(upsert_user_model(&cfg, entry.clone()).is_err());
+    entry.use_global_output_reserve = Some(true);
+    entry.context_window_options = Some(vec![128_000, 400_000]);
+    assert!(upsert_user_model(&cfg, entry.clone()).is_err());
+    assert_eq!(fs::read(&path).unwrap(), original);
+    entry.context_window_options = None;
+    upsert_user_model(&cfg, entry).unwrap();
+    assert!(!fs::read_to_string(path)
+        .unwrap()
+        .contains("use_global_output_reserve"));
+}
+
 fn custom_claude_input() -> ModelEntryInput {
     ModelEntryInput {
         id: "custom-claude".to_string(),
@@ -84,6 +202,7 @@ fn custom_claude_input() -> ModelEntryInput {
         capabilities: Capabilities::default(),
         context_window: None,
         context_window_options: None,
+        use_global_output_reserve: None,
         max_output_tokens: Some(128_000),
         description: None,
         supported_speeds: None,
@@ -112,6 +231,7 @@ fn upsert_list_and_remove_user_model_roundtrip() {
         capabilities,
         context_window: Some(256_000),
         context_window_options: None,
+        use_global_output_reserve: None,
         max_output_tokens: Some(128_000),
         description: None,
         supported_speeds: None,
@@ -309,6 +429,15 @@ fn model_views_resolve_defaults_for_unselected_preferences() {
 
     assert_eq!(model.selected_reasoning_level.as_deref(), Some("medium"));
     assert_eq!(model.selected_context_window, Some(400_000));
+    assert!(!model.context_window_explicit);
+    let selected = *model.context_window_options.last().unwrap();
+    prefs.set_context_window(&model.id, Some(selected)).unwrap();
+    let explicit = list_model_views_with_prefs(&catalog, &prefs)
+        .into_iter()
+        .find(|v| v.id == model.id)
+        .unwrap();
+    assert_eq!(explicit.selected_context_window, Some(selected));
+    assert!(explicit.context_window_explicit);
 }
 
 #[test]
@@ -334,6 +463,7 @@ fn model_views_clamp_invalid_persisted_preferences_to_supported_defaults() {
 
     assert_eq!(model.selected_reasoning_level.as_deref(), Some("high"));
     assert_eq!(model.selected_context_window, Some(256_000));
+    assert!(!model.context_window_explicit);
 }
 
 #[test]
@@ -430,6 +560,7 @@ fn upsert_user_model_accepts_id_with_slash() {
         },
         context_window: None,
         context_window_options: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: None,
@@ -468,6 +599,7 @@ fn upsert_user_model_collects_warning_for_openai_api_with_non_effort_format() {
             },
             context_window: None,
             context_window_options: None,
+            use_global_output_reserve: None,
             max_output_tokens: None,
             description: None,
             supported_speeds: None,
@@ -851,6 +983,7 @@ fn upsert_user_model_rejects_unknown_api() {
             capabilities: Capabilities::default(),
             context_window: None,
             context_window_options: None,
+            use_global_output_reserve: None,
             max_output_tokens: None,
             description: None,
             supported_speeds: None,
@@ -985,6 +1118,7 @@ fn model_config_reload_rebuilds_provider_without_restart() {
             capabilities: capabilities.clone(),
             context_window: None,
             context_window_options: None,
+            use_global_output_reserve: None,
             max_output_tokens: None,
             description: None,
             supported_speeds: None,
@@ -1025,6 +1159,7 @@ fn model_config_reload_rebuilds_provider_without_restart() {
             capabilities,
             context_window: None,
             context_window_options: None,
+            use_global_output_reserve: None,
             max_output_tokens: None,
             description: None,
             supported_speeds: None,
@@ -1056,6 +1191,7 @@ fn relay_input(id: &str, api: &str, key_env: &str) -> ModelEntryInput {
         capabilities: Capabilities::default(),
         context_window: None,
         context_window_options: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: None,

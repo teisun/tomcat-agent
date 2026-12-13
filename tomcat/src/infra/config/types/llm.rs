@@ -124,6 +124,8 @@ pub struct LlmConfig {
     /// 不可用时会话标题回落对话模型，回合标题与命令说明不生成。
     #[serde(default = "default_title_model")]
     pub title_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_thinking_level: Option<crate::core::llm::ThinkingLevel>,
     /// 仅供 `#[cfg(test)]` 单测维持最小迁移成本的隐藏覆写字段：
     /// - 不参与真实配置反序列化；
     /// - 生产代码与用户配置都不可见；
@@ -375,7 +377,7 @@ fn default_title_model() -> Option<String> {
 }
 
 fn default_max_concurrent_requests() -> u32 {
-    4
+    16
 }
 
 fn default_llm_retry_count() -> u32 {
@@ -428,6 +430,7 @@ impl Default for LlmConfig {
             default_model: String::new(),
             vision_model: None,
             title_model: default_title_model(),
+            title_thinking_level: None,
             #[cfg(test)]
             provider: "openai-responses".to_string(),
             #[cfg(test)]

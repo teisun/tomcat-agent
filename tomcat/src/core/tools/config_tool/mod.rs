@@ -1,10 +1,6 @@
 //! # `config_get` / `config_set` LLM 工具实现（plan §6）
 //!
-//! 让 Agent 能够"用自然语言改配置"，但同时通过键级双向白名单 + 硬黑名单
-//! 防止 Agent 自我提权或泄漏敏感信息：
-//!
-//! - **读路径**：`CONFIG_READ_ALLOWLIST` ∪ 否定 `CONFIG_HARDCODED_READ_DENY`。
-//! - **写路径**：`CONFIG_WRITE_ALLOWLIST` ∪ 否定 `CONFIG_HARDCODED_WRITE_DENY`。
+//! 精确键表统一管理可读、可写、类型和地址脱敏。未登记的键一律拒绝。
 //! - **数组语义**：单元素追加 only；删除 / 整数组替换返回错误并引导 `tomcat config edit`。
 //! - **二次 confirm**：每次 `config_set` 都强制走 `UserConfirmationProvider::confirm`
 //!   并展示 unified diff，用户拒绝直接返回 `applied=false`。
@@ -18,7 +14,7 @@
 //! ## 测试位置
 //!
 //! 见本模块 `tests/config_tool_test.rs`：
-//! - 白名单 / hardcoded deny 矩阵
+//! - 键级授权矩阵
 //! - 数组单元素追加正反案例
 //! - confirm AllowOnce / Deny / AllowAndPersistRoot 分支
 
@@ -45,7 +41,13 @@ pub use set::{config_set_impl, ConfigSetOutcome};
 ///
 /// chat 启动时由 `ChatContext::from_config` 构造一次；之后每次工具调用都重新
 /// 从 `config_path` 读取最新配置（避免内存中的 `AppConfig` 与磁盘漂移）。
+pub(crate) type RefreshModels = Arc<dyn Fn() -> Result<(), AppError> + Send + Sync>;
+
 pub struct ConfigToolContext {
+    pub(crate) refresh: Option<RefreshModels>,
+    pub(crate) service: bool,
+    pub(crate) search_order: Option<crate::core::tools::web_search::SearchOrder>,
+    pub(crate) workspace: Option<PathBuf>,
     /// `tomcat.config.toml` 绝对路径；写盘 / 读盘均经由 `with_config_lock` 串行化。
     pub config_path: PathBuf,
     /// 二次 confirm 提供方；与 primitive 层共享同一 `CliConfirmation` 实例。
@@ -60,6 +62,10 @@ impl ConfigToolContext {
             config_path,
             confirmation,
             gate: None,
+            refresh: None,
+            service: false,
+            search_order: None,
+            workspace: None,
         }
     }
 
@@ -82,7 +88,8 @@ pub struct ChatConfigBackend {
 #[async_trait]
 impl ConfigBackend for ChatConfigBackend {
     async fn config_get(&self, key: &str) -> Result<serde_json::Value, AppError> {
-        let cfg = load_config(Some(&self.ctx.config_path))?;
+        let cfg = load_config(Some(&self.ctx.config_path))
+            .map_err(|_| AppError::Config("Cannot load configuration".into()))?;
         config_get_impl(key, &cfg)
     }
 

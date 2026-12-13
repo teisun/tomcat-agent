@@ -1544,12 +1544,38 @@ export async function assertWebviewAddModelsFlow(
     20_000,
   );
 
-  const openListInputs = async () => {
-    await api.__testing.sendSettingsDomAction({ kind: "clickTestId", testId: `settings-edit-${modelId}` });
+  const openListInputs = async (id = modelId) => {
+    // The host snapshot can include a newly added model before React has mounted its edit button.
+    const editId = `settings-edit-${id}`;
+    await waitForSettingsPanelDom(api, (dom) => dom.html.includes(`data-testid="${editId}"`) ? dom : undefined);
+    await api.__testing.sendSettingsDomAction({ kind: "clickTestId", testId: editId });
     await waitForSettingsPanelDom(api, (dom) => dom.html.includes('data-testid="settings-model-form"') ? dom : undefined);
     await api.__testing.sendSettingsDomAction({ kind: "clickTestId", testId: "settings-model-advanced" });
     await waitForSettingsPanelDom(api, (dom) => dom.html.includes('data-testid="settings-supported-effort-levels"') ? dom : undefined);
   };
+  const capacityId = `${relayProvider}/capacity-probe`;
+  await api.__testing.sendSettingsIntent(buildSettingsIntent({
+    type:'upsertModel', messageId:'capacity-create', data:{model:{
+      api:materializedModel.api, apiKeyEnv:materializedModel.apiKeyEnv, baseUrl:relayBaseUrl,
+      capabilities:materializedModel.capabilities, provider:relayProvider, id:capacityId, modelName:'capacity-probe',
+      contextWindow:400000, maxOutputTokens:32000,
+    }},
+  }));
+  await waitForSettingsPanelState(api, snapshot => snapshot.state.models.find(m => m.id === capacityId));
+  await openListInputs(capacityId);
+  const click = (testId:string) => api.__testing.sendSettingsDomAction({kind:'clickTestId',testId});
+  await click('capacity-fetch');
+  await waitForSettingsPanelDom(api, dom => dom.html.includes('capacity-apply') && dom.html.includes('272K') ? dom : undefined);
+  await click('capacity-apply');
+  const allocated = () => waitForSettingsPanelDom(api, dom => dom.html.includes('value="232000"') && dom.html.includes('200K') && dom.html.includes('32K') && dom.html.split('data-testid="capacity-allocation"').length === 2 ? dom : undefined);
+  await allocated();
+  await click('settings-save-model');
+  await waitForSettingsPanelState(api, snapshot => snapshot.state.models.find(m => m.id === capacityId && m.contextWindow === 232000 && m.maxOutputTokens === 32000 && m.useGlobalOutputReserve === false));
+  await waitForSettingsPanelDom(api, dom => !dom.html.includes('settings-model-form') ? dom : undefined);
+  await openListInputs(capacityId);
+  assert.ok(!(await allocated()).html.includes('capacity-apply'));
+  await click('settings-close-model-form');
+  await waitForSettingsPanelDom(api, dom => !dom.html.includes('settings-model-form') ? dom : undefined);
   await openListInputs();
   let levelsText = materializedModel.supportedReasoningLevels?.join(", ") ?? "";
   for (const character of ",max，high,") {

@@ -141,6 +141,7 @@ fn connection_command(command: &ServeCommand) -> bool {
             | ServeCommand::SetDefaultModel { .. }
             | ServeCommand::SetUtilityModel { .. }
             | ServeCommand::UpdateSubagentSettings { .. }
+            | ServeCommand::UpdateAuxiliarySettings { .. }
             | ServeCommand::ListProviderKeys { .. }
             | ServeCommand::WebSearchSettings { .. }
             | ServeCommand::SetWebSearchRouting { .. }

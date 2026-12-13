@@ -11,7 +11,9 @@ mod load;
 pub mod lock;
 mod subagents;
 mod types;
-pub(crate) use default_model::write_subagent_settings;
+pub(crate) use default_model::{
+    environment_locked, write_selection, write_subagent_settings, Selection, SelectionPatch,
+};
 pub use subagents::{ModelRole, SubagentConfig, WorkerConfig};
 pub mod ui;
 

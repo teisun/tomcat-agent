@@ -454,7 +454,7 @@ impl PlanRuntime {
         Self::with_session_identity(session_key, None::<String>, lock_timeout_ms)
     }
 
-    /// 生产装配入口：同时绑定固定 session_key 与本次 run 的真实 session_id。
+    /// 同时绑定 session_key 与真实 session_id，使用默认锁超时。
     pub fn new_with_session_id(
         session_key: impl Into<String>,
         session_id: impl Into<String>,
@@ -466,7 +466,7 @@ impl PlanRuntime {
         )
     }
 
-    fn with_session_identity(
+    pub(crate) fn with_session_identity(
         session_key: impl Into<String>,
         current_session_id: Option<String>,
         lock_timeout_ms: u64,

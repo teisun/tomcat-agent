@@ -133,6 +133,15 @@ function parseModelView(value: WireModelView): SettingsModelView {
     contextWindow:
       typeof value.contextWindow === "number" ? value.contextWindow : null,
     contextWindowOptions: parseNumberArray(value.contextWindowOptions),
+    selectedContextWindow: value.selectedContextWindow,
+    contextWindowExplicit: value.contextWindowExplicit,
+    defaultContextWindow: value.defaultContextWindow,
+    defaultContextWindowOptions: parseNumberArray(value.defaultContextWindowOptions),
+    defaultMaxOutputTokens: value.defaultMaxOutputTokens,
+    contextWindowOverridden: value.contextWindowOverridden,
+    optionsOverridden: value.optionsOverridden,
+    outputOverridden: value.outputOverridden,
+    useGlobalOutputReserve: value.useGlobalOutputReserve ?? undefined,
     description: value.description ?? null,
     id: value.id,
     keyPresent: value.keyPresent === true,
@@ -224,6 +233,7 @@ function toWireModelEntryInput(model: SettingsModelInput): ModelEntryInput {
     description: model.description ?? null,
     id: model.id,
     maxOutputTokens: model.maxOutputTokens ?? null,
+    ...(model.useGlobalOutputReserve === undefined ? {} : {useGlobalOutputReserve:model.useGlobalOutputReserve}),
     modelName: model.modelName ?? null,
     provider: model.provider,
     supportedReasoningLevels: model.supportedReasoningLevels ?? null,
@@ -695,34 +705,10 @@ export class SettingsPanel implements vscode.Disposable {
       case "setDefaultModel":
         await this.handleSetDefaultModel(intent.data.modelId);
         return;
-      case 'updateSubagentSettings': {
-        if (this.route !== 'subagents') return;
-        const limits = intent.data.maxPerSession !== undefined || intent.data.maxTotal !== undefined;
-        if (limits && this.state.workerLimitsSaving) return;
-        try {
-          if (limits) {
-            if (!this.state.ready || !this.state.workerLimits || !this.state.capabilities.updateSubagentSettings) throw new Error(t('models.child.readOnly'));
-            this.state = {...this.state, workerLimitsSaving:true, status:null, error:null};
-            this.postState();
-          }
-          if (!this.state.capabilities.updateSubagentSettings || (intent.data.thinkingLevel !== undefined && this.state.workerThinkingLevel === undefined)) throw new Error(t('models.child.readOnly'));
-          const response=await this.deps.messenger.request({type:'update_subagent_settings',...intent.data});
-          if (!response.success) throw new Error(response.error ?? t('error.unknown'));
-          const warnings=isRecord(response.payload) ? parseStringArray(response.payload.warnings) : [];
-          await this.refreshState(null,t('subagent.saved'),warnings);
-        } catch(error) {
-          if (limits) this.state = {...this.state, error:String(error), status:null};
-          else await this.refreshState(String(error));
-        } finally {
-          if (limits) {
-            this.state = {...this.state, workerLimitsSaving:false};
-            this.postState();
-          }
-        }
-        return;
-      }
+      case "updateAuxiliarySettings":
+      case "updateSubagentSettings":
       case "setUtilityModel":
-        await this.handleSetUtilityModel(intent.data.modelId);
+        await this.saveRole(intent);
         return;
       case "setProviderKey":
         await this.handleSetProviderKey(intent.data.envName, intent.data.value, intent.data.defaultModelId);
@@ -1054,6 +1040,7 @@ export class SettingsPanel implements vscode.Disposable {
     try {
       const capabilities = this.buildCapabilities(await this.deps.ensureInitialized());
       if (!capabilities.upsertModel) throw new Error(t("settings.host.modelUnavailable"));
+      if (model.useGlobalOutputReserve !== undefined && (!this.state.limitDefaults || this.state.models.find(m => m.id === model.id)?.useGlobalOutputReserve === undefined)) throw new Error(t('capacity.legacy'));
       if (setAsDefault && !capabilities.setDefaultModel) throw new Error(t("settings.host.defaultUnsupported"));
       const response = await this.deps.messenger.sendUpsertModel(toWireModelEntryInput(model));
       if (!response.success) throw new Error(response.error ?? t("settings.host.modelSaveFailed"));
@@ -1134,16 +1121,30 @@ export class SettingsPanel implements vscode.Disposable {
     this.postState();
   }
 
+  private latestRemoteRequest?: string;
+
   /** The temporary key lives only in this request; it is never stored, logged, or echoed. */
   private async handleListRemoteModels(
     data: Extract<SettingsIntent, { type: "listRemoteModels" }>["data"],
     requestId: string,
   ): Promise<void> {
+    this.latestRemoteRequest = requestId;
     let receipt: SettingsRemoteModelsReceipt;
     try {
       const capabilities = this.buildCapabilities(await this.deps.ensureInitialized());
       if (!capabilities.listRemoteModels) {
         receipt = { failure: "unknown", requestId };
+      } else if ('modelId' in data) {
+        const saved = this.state.models.find(m => m.id === data.modelId);
+        if (!capabilities.listRemoteModelsCapacity || this.route !== 'models' || !saved?.baseUrl || saved.source === 'managed' || !saved.apiKeyEnv) throw new Error();
+        const response = await this.deps.messenger.sendListRemoteModels({api:saved.api, baseUrl:saved.baseUrl, apiKeyEnv:saved.apiKeyEnv});
+        const normalize = (name:string) => saved.api === 'google-gemini' ? name.replace(/^models\//,'') : name;
+        const name = normalize(saved.modelName?.trim() || saved.id);
+        const match = response.payload?.models?.find(m => normalize(m.id) === name);
+        receipt = response.success ? {requestId, capacity: match ? {
+          id:match.id, contextWindow:match.contextWindow, maxInputTokens:match.maxInputTokens, maxOutputTokens:match.maxOutputTokens,
+          invalidCapacity:match.invalidCapacity, topProviderOutput:match.topProviderOutput,
+        } : null} : {requestId, failure:parseRemoteModelsFailure(response.payload)};
       } else {
         const response = await this.deps.messenger.sendListRemoteModels({
           api: data.api,
@@ -1158,6 +1159,7 @@ export class SettingsPanel implements vscode.Disposable {
     } catch {
       receipt = { failure: "unknown", requestId };
     }
+    if (this.latestRemoteRequest !== requestId) return;
     this.state = { ...this.state, remoteModelsReceipt: receipt };
     this.postState();
   }
@@ -1188,24 +1190,55 @@ export class SettingsPanel implements vscode.Disposable {
     await this.publishModelWrite(error, error === null ? t("settings.host.providerRemoved") : null, warnings, error === null);
   }
 
-  private async handleSetUtilityModel(modelId: string): Promise<void> {
-    const warnings: string[] = [];
-    let error: string | null = null;
+  private async saveRole(intent: Extract<SettingsIntent, {
+    type: "updateAuxiliarySettings" | "updateSubagentSettings" | "setUtilityModel";
+  }>): Promise<void> {
+    const state = this.state;
+    const legacy = intent.type === "setUtilityModel";
+    const child = intent.type === "updateSubagentSettings";
+    if (state.roleSaving || (!legacy && !state.ready) || this.route !== (child ? "subagents" : "models")) return;
+    const limits = child && (intent.data.maxPerSession !== undefined || intent.data.maxTotal !== undefined);
+    if (limits && state.workerLimitsSaving) return;
+    if (intent.type === "updateAuxiliarySettings") {
+      const { role, thinkingLevel } = intent.data;
+      if (!state.capabilities.updateAuxiliarySettings || state[`${role}ModelId`] === undefined ||
+          (thinkingLevel !== undefined && state[`${role}ThinkingLevel`] === undefined)) return;
+    }
+    this.state = { ...state, roleSaving: true, workerLimitsSaving: limits, status: null, error: null };
+    this.postState();
     try {
-      const capabilities = this.buildCapabilities(await this.deps.ensureInitialized());
-      if (!capabilities.setUtilityModel) throw new Error(t("models.utility.readOnly"));
-      const response = await this.deps.messenger.sendSetUtilityModel(modelId);
+      if (child) {
+        const { role, thinkingLevel } = intent.data;
+        const level = role === "worker" && state.subagentThinkingLevels?.worker === undefined
+          ? state.workerThinkingLevel : state.subagentThinkingLevels?.[role];
+        if (!state.capabilities.updateSubagentSettings || (limits && !state.workerLimits) ||
+            (thinkingLevel !== undefined && level === undefined)) throw new Error(t("models.child.readOnly"));
+      }
+      if (legacy && !this.buildCapabilities(await this.deps.ensureInitialized()).setUtilityModel) {
+        throw new Error(t("models.utility.readOnly"));
+      }
+      const response = legacy ? await this.deps.messenger.sendSetUtilityModel(intent.data.modelId)
+        : child ? await this.deps.messenger.request({ ...intent.data, type: "update_subagent_settings" })
+        : await this.deps.messenger.request({ ...intent.data, type: "update_auxiliary_settings" });
       if (!response.success) {
-        throw new Error(t("settings.host.utilityFailed", { detail: response.error ?? t("error.unknown") }));
+        const detail = response.error ?? t("error.unknown");
+        throw new Error(legacy ? t("settings.host.utilityFailed", { detail }) : detail);
       }
       const payload: Record<string, unknown> = isRecord(response.payload) ? response.payload : {};
-      warnings.push(...parseStringArray(payload.warnings));
-      if (payload.envOverride === true) warnings.push(t("settings.host.utilityEnvOverride"));
+      const warnings = parseStringArray(payload.warnings);
+      if (legacy && payload.envOverride === true) warnings.push(t("settings.host.utilityEnvOverride"));
+      const status = legacy ? t("settings.host.utilitySaved", { name: intent.data.modelId })
+        : t(child ? "subagent.saved" : "models.roleSaved");
+      await this.publishModelWrite(null, status, warnings, legacy);
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause);
+      const error = cause instanceof Error ? cause.message : String(cause);
+      // Refreshing limits after a rejected write would silently replace the user's draft.
+      if (limits) this.state = { ...this.state, error, status: null };
+      else await this.refreshState(error);
+    } finally {
+      this.state = { ...this.state, roleSaving: false, workerLimitsSaving: false };
+      this.postState();
     }
-    const status = error === null ? t("settings.host.utilitySaved", { name: modelId }) : null;
-    await this.publishModelWrite(error, status, warnings, error === null);
   }
 
   private async handleSetDefaultModel(modelId: string): Promise<void> {
@@ -1683,30 +1716,23 @@ export class SettingsPanel implements vscode.Disposable {
       const providerKeysResult = capabilities.listProviderKeys
         ? await this.fetchProviderKeys(this.state.providerKeys)
         : { error: null, providerKeys: [] };
-      const modelsResult = capabilities.listModels
-        ? await this.fetchModels(this.state.models, this.state.defaultModelId, this.state.utilityModelId)
-        : { catalogWarnings: [], error: null, models: [], defaultModelId: undefined, utilityModelId: undefined, subagentModels:undefined, workerThinkingLevel:undefined, workerLimits:undefined, planReviewerModelLocked:undefined };
+      const { snapshot, catalogWarnings, error: modelError } = await this.fetchModels(capabilities.listModels);
       if (viewEpoch !== this.viewEpoch) return;
       this.state = {
         ...this.state,
         capabilities,
-        error: error ?? modelsResult.error ?? providerKeysResult.error,
+        error: error ?? modelError ?? providerKeysResult.error,
         expectedCliVersion: this.deps.expectedCliVersion,
         extensionVersion: this.deps.extensionVersion,
-        models: modelsResult.models,
-        defaultModelId: modelsResult.defaultModelId,
-        utilityModelId: modelsResult.utilityModelId,
-        subagentModels:modelsResult.subagentModels,
-        workerThinkingLevel:modelsResult.workerThinkingLevel,
-        workerLimits:modelsResult.workerLimits,
-        planReviewerModelLocked:modelsResult.planReviewerModelLocked,
+        // A failed read has no snapshot: leave the last catalog and all its metadata together.
+        ...snapshot,
         modelRemovalReceipt,
         providerKeys: providerKeysResult.providerKeys,
         ready: true,
         route: this.route,
         serverVersion: initializeResult.serverVersion,
         status,
-        warnings: modelsResult.catalogWarnings.length > 0 ? [...(warnings ?? []), ...modelsResult.catalogWarnings] : warnings,
+        warnings: catalogWarnings.length ? [...(warnings ?? []), ...catalogWarnings] : warnings,
       };
     } catch (cause) {
       if (viewEpoch !== this.viewEpoch) return;
@@ -1743,49 +1769,34 @@ export class SettingsPanel implements vscode.Disposable {
     this.postState();
   }
 
-  private async fetchModels(
-    fallback: SettingsModelView[],
-    fallbackDefault: string | undefined,
-    fallbackUtility: string | undefined,
-  ): Promise<{
-    /** Per-entry catalog diagnostics, e.g. an orphaned partial override that was skipped. */
-    catalogWarnings: string[];
-    error: string | null;
-    models: SettingsModelView[];
-    defaultModelId: string | undefined;
-    utilityModelId: string | undefined;
-    subagentModels?:SettingsStateSnapshot['subagentModels'];
-    workerThinkingLevel?:string|null;
-    workerLimits?:SettingsStateSnapshot['workerLimits'];
-    planReviewerModelLocked?:boolean;
-  }> {
-    const failed = (error: string) => ({
-      catalogWarnings: [],
-      error,
-      models: fallback,
-      defaultModelId: fallbackDefault,
-      utilityModelId: fallbackUtility,
-    });
+  private async fetchModels(supported: boolean) {
     try {
-      const response = await this.deps.messenger.sendListModels();
-      if (!response.success) {
-        return failed(response.error ?? t("settings.host.modelsLoadFailed"));
+      const response = supported ? await this.deps.messenger.sendListModels() : undefined;
+      if (response && (!response.success || !response.payload)) {
+        throw new Error(response.error ?? t("settings.host.modelsLoadFailed"));
       }
-      const defaultModelId: unknown = response.payload?.defaultModelId;
-      const utilityModelId: unknown = response.payload?.utilityModelId;
+      const data = response?.payload;
       return {
-        catalogWarnings: parseStringArray(response.payload?.warnings),
         error: null,
-        models: parseModelsPayload(response.payload),
-        defaultModelId: typeof defaultModelId === "string" ? defaultModelId : undefined,
-        utilityModelId: typeof utilityModelId === "string" ? utilityModelId : undefined,
-        subagentModels: response.payload?.subagentModels,
-        workerThinkingLevel: response.payload?.workerThinkingLevel,
-        workerLimits: response.payload?.workerLimits ?? undefined,
-        planReviewerModelLocked: response.payload?.planReviewerModelLocked,
+        catalogWarnings: parseStringArray(data?.warnings),
+        snapshot: {
+          models: parseModelsPayload(data),
+          defaultModelId: typeof data?.defaultModelId === "string" ? data.defaultModelId : undefined,
+          utilityModelId: typeof data?.utilityModelId === "string" ? data.utilityModelId : undefined,
+          limitDefaults: data?.limitDefaults ?? undefined,
+          lockedModelKeys: data?.lockedModelKeys,
+          utilityThinkingLevel: data?.utilityThinkingLevel,
+          compactionThinkingLevel: data?.compactionThinkingLevel,
+          compactionModelId: data?.compactionModelId,
+          subagentThinkingLevels: data?.subagentThinkingLevels,
+          subagentModels: data?.subagentModels,
+          workerThinkingLevel: data?.workerThinkingLevel,
+          workerLimits: data?.workerLimits ?? undefined,
+          planReviewerModelLocked: data?.planReviewerModelLocked,
+        },
       };
-    } catch (error) {
-      return failed(String(error));
+    } catch (cause) {
+      return { error: cause instanceof Error ? cause.message : String(cause), catalogWarnings: [], snapshot: undefined };
     }
   }
 
@@ -1956,6 +1967,8 @@ export class SettingsPanel implements vscode.Disposable {
       setDefaultModelIfUnset: hasServeCapability(initializeResult, "set_default_model_if_unset"),
       setUtilityModel: hasServeCapability(initializeResult, "set_utility_model"),
       updateSubagentSettings: hasServeCapability(initializeResult,'update_subagent_settings'),
+      updateAuxiliarySettings: hasServeCapability(initializeResult,'update_auxiliary_settings'),
+      listRemoteModelsCapacity: hasServeCapability(initializeResult,'list_remote_models_capacity'),
       listRemoteModels: hasServeCapability(initializeResult, "list_remote_models"),
       removeProvider: hasServeCapability(initializeResult, "remove_provider"),
       upsertModels: hasServeCapability(initializeResult, "upsert_models"),

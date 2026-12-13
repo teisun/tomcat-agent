@@ -59,6 +59,73 @@ fn shared_configuration_ignores_starter_overrides_without_changing_standalone_de
     println!("SHARED_CONFIG_ASSERTIONS_PASSED");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[serial(env_lock)]
+async fn session_applies_configured_lock_timeout_and_read_limit() {
+    use crate::core::plan_runtime::file_store::{with_advisory_lock, PlanError};
+    use fs2::FileExt;
+    let root = tempfile::tempdir().unwrap();
+    let cwd = crate::infra::platform::canonicalize(root.path()).unwrap();
+    let mut cfg = AppConfig::default();
+    assert_eq!(
+        (cfg.plan.lock_timeout_ms, cfg.tools.read.max_bytes),
+        (2000, 25 * 1024 * 1024)
+    );
+    cfg.storage.work_dir = Some(cwd.join("data").display().to_string());
+    cfg.workspace.workspace_roots = vec![cwd.display().to_string()];
+    cfg.plan.lock_timeout_ms = 100;
+    cfg.tools.read.max_bytes = 64;
+    let ctx = ChatContext::from_config_with_overrides(
+        cfg,
+        crate::api::chat::ChatContextOverrides::default()
+            .with_session_cwd_override(cwd.clone())
+            .suppress_cli_output(),
+    )
+    .unwrap();
+    let runtime = &ctx.session_runtime.plan_runtime;
+    assert_eq!(
+        runtime.current_session_id(),
+        Some(
+            ctx.session_runtime
+                .session
+                .current_session_entry()
+                .unwrap()
+                .unwrap()
+                .session_id
+                .clone()
+        )
+    );
+    assert_eq!(runtime.lock_timeout_ms(), 100);
+    let lock = cwd.join("sample.plan.md.lock");
+    let plan = cwd.join("sample.plan.md");
+    let held = std::fs::File::create(&lock).unwrap();
+    held.lock_exclusive().unwrap();
+    let save = || {
+        with_advisory_lock(&lock, runtime.lock_timeout_ms(), || {
+            std::fs::write(&plan, "ok").map_err(PlanError::Io)
+        })
+    };
+    assert!(matches!(save(), Err(PlanError::LockBusy { .. })));
+    assert!(!plan.exists());
+    drop(held);
+    save().unwrap();
+    let exec = &ctx.global_services.primitive;
+    let file = cwd.join("text.txt").display().to_string();
+    std::fs::write(&file, [b'x'; 64]).unwrap();
+    exec.read(&file, None, None, false, false, "limit")
+        .await
+        .unwrap();
+    std::fs::write(&file, [b'x'; 65]).unwrap();
+    let error = exec
+        .read(&file, None, None, false, false, "limit")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("offset"));
+    exec.read(&file, Some(1), Some(1), false, false, "limit")
+        .await
+        .unwrap();
+}
+
 fn model_prefs(path: &std::path::Path) -> Arc<ModelPrefsStore> {
     Arc::new(
         ModelPrefsStore::load(path.join("model-thinking.json"), ThinkingLevel::Medium)

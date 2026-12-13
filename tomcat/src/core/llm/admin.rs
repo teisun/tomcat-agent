@@ -58,12 +58,29 @@ pub struct ModelView {
     pub context_window_options: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_context_window: Option<u32>,
+    /// Only a still-valid choice made in chat takes precedence over a new default.
+    #[serde(default)]
+    pub context_window_explicit: bool,
+    #[serde(default)]
+    pub default_context_window: Option<u32>,
+    #[serde(default)]
+    pub default_context_window_options: Vec<u32>,
+    #[serde(default)]
+    pub default_max_output_tokens: Option<u32>,
+    #[serde(default)]
+    pub context_window_overridden: bool,
+    #[serde(default)]
+    pub output_overridden: bool,
+    #[serde(default)]
+    pub options_overridden: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_reasoning_level: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_global_output_reserve: Option<bool>,
     #[serde(default)]
     pub supported_reasoning_levels: Vec<String>,
     #[serde(default)]
@@ -97,6 +114,8 @@ pub struct ModelEntryInput {
     pub context_window_options: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_global_output_reserve: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -170,6 +189,33 @@ impl ModelView {
             context_window: entry.context_window,
             context_window_options: entry.context_window_options.clone(),
             selected_context_window: None,
+            context_window_explicit: false,
+            use_global_output_reserve: Some(entry.use_global_output_reserve.unwrap_or(true)),
+            default_context_window: catalog
+                .builtin
+                .get(&entry.id)
+                .and_then(|e| e.context_window),
+            default_context_window_options: catalog
+                .builtin
+                .get(&entry.id)
+                .map(|e| e.context_window_options.clone())
+                .unwrap_or_default(),
+            default_max_output_tokens: catalog
+                .builtin
+                .get(&entry.id)
+                .and_then(|e| e.max_output_tokens),
+            context_window_overridden: catalog
+                .overrides
+                .get(&entry.id)
+                .is_some_and(|e| e.context_window.is_some()),
+            output_overridden: catalog
+                .overrides
+                .get(&entry.id)
+                .is_some_and(|e| e.max_output_tokens.is_some()),
+            options_overridden: catalog
+                .overrides
+                .get(&entry.id)
+                .is_some_and(|e| e.context_window_options.is_some()),
             selected_reasoning_level: None,
             description: entry.description.clone().or_else(|| {
                 catalog
@@ -255,6 +301,7 @@ impl ModelEntryInput {
             context_window: self.context_window,
             context_window_options,
             max_input_tokens: None,
+            use_global_output_reserve: self.use_global_output_reserve,
             max_output_tokens: self.max_output_tokens,
             description,
             thinking_format,
@@ -293,15 +340,16 @@ pub fn list_model_views_with_prefs(
                         .to_string()
                 });
             view.selected_speed = entry.resolve_speed(prefs.speed_for(&entry.id));
-            view.selected_context_window = explicit_prefs
+            let chosen = explicit_prefs
                 .and_then(|prefs| prefs.context_window)
-                .filter(|value| entry.context_window_options.contains(value))
-                .or_else(|| {
-                    entry.context_window.filter(|value| {
-                        entry.context_window_options.is_empty()
-                            || entry.context_window_options.contains(value)
-                    })
-                });
+                .filter(|value| entry.context_window_options.contains(value));
+            view.context_window_explicit = chosen.is_some();
+            view.selected_context_window = chosen.or_else(|| {
+                entry.context_window.filter(|value| {
+                    entry.context_window_options.is_empty()
+                        || entry.context_window_options.contains(value)
+                })
+            });
             view
         })
         .collect()
@@ -352,8 +400,8 @@ pub fn upsert_user_model(
     let path = ModelCatalog::default_user_path(cfg)?;
     with_file_lock(&models_lock_path(&path), || {
         let mut file = load_user_models_file(&path)?;
-        reject_managed(&ModelCatalog::load_from_path(cfg, path.clone())?, &entry.id)?;
-        upsert_user_model_entry(&mut file, model_entry_to_user_model(&entry));
+        let catalog = ModelCatalog::load_from_path(cfg, path.clone())?;
+        stage_model(cfg, &catalog, &mut file, &entry)?;
         let rendered = render_user_models_file(&file)?;
         validate_and_write_models(cfg, &path, rendered.as_bytes())?;
         let reloaded = ModelCatalog::load_from_path(cfg, path.clone())?;
@@ -378,6 +426,9 @@ pub fn upsert_user_models(
     let mut entries = Vec::with_capacity(inputs.len());
     let mut warnings = Vec::new();
     for input in inputs {
+        if input.use_global_output_reserve.is_some() {
+            return Err(AppError::Config(tr("model.reserveSingleOnly", &[])));
+        }
         let entry = input.into_model_entry()?;
         validate_mutable_model_entry(&entry)?;
         warnings.extend(collect_model_warnings(&entry));
@@ -394,8 +445,7 @@ pub fn upsert_user_models(
         let mut file = load_user_models_file(&path)?;
         let catalog = ModelCatalog::load_from_path(cfg, path.clone())?;
         for entry in &entries {
-            reject_managed(&catalog, &entry.id)?;
-            upsert_user_model_entry(&mut file, model_entry_to_user_model(entry));
+            stage_model(cfg, &catalog, &mut file, entry)?;
         }
         let rendered = render_user_models_file(&file)?;
         validate_and_write_models(cfg, &path, rendered.as_bytes())?;
@@ -643,6 +693,48 @@ fn write_model_selection(
     })
 }
 
+/// Keep the catalog locked until the latest on-disk selection has been validated and saved.
+pub(crate) fn save_role_settings(
+    cfg: &AppConfig,
+    path: &Path,
+    role: crate::infra::config::Selection,
+    patch: crate::infra::config::SelectionPatch<'_>,
+) -> Result<(), AppError> {
+    use crate::infra::config::{environment_locked, write_selection};
+    with_current_model_catalog(cfg, |catalog| {
+        if let Some(Some(id)) = patch.model {
+            if id.trim().is_empty() || id.contains("://") {
+                return Err(AppError::Config(tr("model.defaultRequired", &[])));
+            }
+            catalog.lookup_explicit(id.trim())?;
+        }
+        write_selection(path, role, patch, |latest| {
+            if let Some(Some(level)) = patch.effort {
+                let fixed = if environment_locked(role.keys().0) {
+                    role.selected(cfg)
+                } else {
+                    role.selected(latest)
+                };
+                if let Some(id) = fixed {
+                    let entry = catalog.lookup_explicit(id.trim())?;
+                    if !entry
+                        .supported_reasoning_levels
+                        .iter()
+                        .any(|v| crate::core::llm::ThinkingLevel::parse(v) == Some(level))
+                    {
+                        return Err(AppError::Config(format!(
+                            "Unsupported thinking level: {}",
+                            level.as_str()
+                        )));
+                    }
+                }
+            }
+            Ok(())
+        })
+        .map(|_| ())
+    })
+}
+
 pub fn set_provider_key(
     cfg: &AppConfig,
     input: ProviderKeyInput,
@@ -759,6 +851,7 @@ fn model_entry_to_user_model(entry: &ModelEntry) -> UserModelEntry {
         context_window_options: (!entry.context_window_options.is_empty())
             .then(|| entry.context_window_options.clone()),
         max_output_tokens: entry.max_output_tokens,
+        use_global_output_reserve: None,
         description: entry.description.clone(),
         thinking_format: entry.thinking_format.clone(),
         supported_reasoning_levels: Some(entry.supported_reasoning_levels.clone()),
@@ -784,6 +877,52 @@ fn collect_model_warnings(entry: &ModelEntry) -> Vec<String> {
         }
     }
     warnings
+}
+
+/// Validate the effective model before loading the file with the tolerant startup reader.
+fn stage_model(
+    cfg: &AppConfig,
+    catalog: &ModelCatalog,
+    file: &mut UserModelsFile,
+    entry: &ModelEntry,
+) -> Result<(), AppError> {
+    reject_managed(catalog, &entry.id)?;
+    let old = catalog.overrides.get(&entry.id);
+    let mut next = model_entry_to_user_model(entry);
+    next.use_global_output_reserve =
+        match (entry.use_global_output_reserve, entry.max_output_tokens) {
+            (Some(false), Some(_)) => Some(false),
+            (Some(true), None) | (None, None) => None,
+            (None, Some(n)) => old
+                .filter(|v| v.max_output_tokens == Some(n))
+                .and_then(|v| v.use_global_output_reserve),
+            _ => return Err(AppError::Config(tr("model.reserveSelectionInvalid", &[]))),
+        };
+    let merged = super::catalog::merge_user_model(
+        next.clone(),
+        catalog.builtin.get(&entry.id).cloned(),
+        &cfg.context,
+        false,
+    )?;
+    let changed = catalog.lookup(&entry.id).is_none_or(|prev| {
+        prev.api != merged.api
+            || prev.context_window != merged.context_window
+            || prev.max_output_tokens != merged.max_output_tokens
+            || prev.context_window_options != merged.context_window_options
+            || prev.use_global_output_reserve != merged.use_global_output_reserve
+    });
+    if changed || entry.use_global_output_reserve.is_some() {
+        super::EffectiveModelLimits::resolve(&merged, &cfg.context)?;
+        if let Some(min) = merged.context_window_options.iter().min() {
+            super::EffectiveModelLimits::resolve_with_context_window(
+                &merged,
+                &cfg.context,
+                Some(*min),
+            )?;
+        }
+    }
+    upsert_user_model_entry(file, next);
+    Ok(())
 }
 
 fn upsert_user_model_entry(file: &mut UserModelsFile, mut next: UserModelEntry) {

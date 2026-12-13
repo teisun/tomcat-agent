@@ -1985,64 +1985,49 @@ pub(crate) async fn handle_command(
             max_per_session,
             max_total,
         } => {
-            if model.is_some() || thinking_level.is_some() {
-                if role.env_override().is_some() {
-                    send_error(
-                        &state,
-                        id,
-                        state.active_session_id(),
-                        "TOMCAT_REVIEWER_MODEL is set; this selection is read-only",
-                    )?;
-                    return Ok(());
-                }
-                let model = model.as_ref().map(|m| m.as_deref().map(str::trim));
-                let level = thinking_level
-                    .map(|value| {
-                        value
-                            .map(|v| {
-                                crate::core::llm::ThinkingLevel::parse(&v).ok_or_else(|| {
-                                    AppError::Config(format!("Unknown thinkingLevel: {v}"))
-                                })
-                            })
-                            .transpose()
-                    })
-                    .transpose()?;
-                with_current_model_catalog(&state.cfg, |catalog| {
-                    if let Some(Some(m)) = model {
-                        catalog.lookup_explicit(m)?;
-                    }
-                    crate::infra::config::write_subagent_settings(
-                        &state.config_path,
-                        role,
-                        model,
-                        level,
-                        max_per_session,
-                        max_total,
-                    )
-                })?;
-            } else if max_per_session.is_some() || max_total.is_some() {
-                crate::infra::config::write_subagent_settings(
-                    &state.config_path,
-                    role,
-                    None,
-                    None,
-                    max_per_session,
-                    max_total,
-                )?;
-            }
-            let warnings: Vec<_> = refresh_all_model_catalogs(&state)
-                .err()
-                .map(|e| render_error_message(&e))
-                .into_iter()
-                .collect();
-            state.writer.send(OutFrame::Response(ResponseFrame::ok(
+            save_task_selection(
+                &state,
                 id,
-                state.active_session_id(),
-                Some(json!({"warnings":warnings})),
-            )))?;
+                crate::infra::config::Selection::Child(role),
+                model,
+                thinking_level,
+                max_per_session,
+                max_total,
+            )?;
+        }
+        ServeCommand::UpdateAuxiliarySettings {
+            id,
+            role,
+            model,
+            thinking_level,
+        } => {
+            use super::types::AuxiliaryRole;
+            use crate::infra::config::Selection;
+            let target = match role {
+                AuxiliaryRole::Utility => Selection::Utility,
+                AuxiliaryRole::Compaction => Selection::Compaction,
+            };
+            if model.is_none() && thinking_level.is_none() {
+                send_error(
+                    &state,
+                    id,
+                    state.active_session_id(),
+                    "Empty auxiliary settings patch",
+                )?;
+            } else {
+                save_task_selection(&state, id, target, model, thinking_level, None, None)?;
+            }
         }
         ServeCommand::SetUtilityModel { id, model_id } => {
-            crate::core::llm::set_utility_model(&state.cfg, &state.config_path, &model_id)?;
+            crate::core::llm::admin::save_role_settings(
+                &state.cfg,
+                &state.config_path,
+                crate::infra::config::Selection::Utility,
+                crate::infra::config::SelectionPatch {
+                    model: Some(Some(&model_id)),
+                    ..Default::default()
+                },
+            )?;
             let warnings: Vec<String> = refresh_all_model_catalogs(&state)
                 .err()
                 .map(|error| render_error_message(&error))
@@ -2053,7 +2038,7 @@ pub(crate) async fn handle_command(
                 state.active_session_id(),
                 Some(serde_json::json!({
                     "modelId": model_id,
-                    "envOverride": std::env::var_os("TOMCAT__LLM__TITLE_MODEL").is_some(),
+                    "envOverride": crate::infra::config::environment_locked("llm.title_model"),
                     "warnings": warnings,
                 })),
             )))?;
@@ -3095,6 +3080,54 @@ fn resolve_connector_registry_for_context(
     )
 }
 
+fn save_task_selection(
+    state: &ServeState,
+    id: Option<String>,
+    role: crate::infra::config::Selection,
+    model: Option<Option<String>>,
+    level: Option<Option<String>>,
+    max_per_session: Option<std::num::NonZeroU32>,
+    max_total: Option<std::num::NonZeroU32>,
+) -> Result<(), AppError> {
+    // An empty legacy child patch is a no-op. A present null still resets the field.
+    if model.is_none() && level.is_none() && max_per_session.is_none() && max_total.is_none() {
+        state.writer.send(OutFrame::Response(ResponseFrame::ok(
+            id,
+            state.active_session_id(),
+            Some(json!({"warnings": []})),
+        )))?;
+        return Ok(());
+    }
+    let effort = level
+        .map(|v| {
+            v.map(|s| {
+                crate::ThinkingLevel::parse(&s)
+                    .ok_or_else(|| AppError::Config("Unknown thinkingLevel".into()))
+            })
+            .transpose()
+        })
+        .transpose()?;
+    let patch = crate::infra::config::SelectionPatch {
+        model: model.as_ref().map(|v| v.as_deref()),
+        effort,
+        max_per_session,
+        max_total,
+        ..Default::default()
+    };
+    crate::core::llm::admin::save_role_settings(&state.cfg, &state.config_path, role, patch)?;
+    let warnings: Vec<_> = refresh_all_model_catalogs(state)
+        .err()
+        .map(|_| crate::infra::i18n::tr("configTool.roleDeferred", &[]))
+        .into_iter()
+        .collect();
+    state.writer.send(OutFrame::Response(ResponseFrame::ok(
+        id,
+        state.active_session_id(),
+        Some(json!({"warnings":warnings})),
+    )))?;
+    Ok(())
+}
+
 /// One catalog projection for the Native/ACP command and offline `serve models`.
 /// Offline discovery does not load the preference store (loading can create/repair files).
 pub(crate) fn list_models_payload(
@@ -3102,7 +3135,38 @@ pub(crate) fn list_models_payload(
     catalog: &crate::core::llm::ModelCatalog,
     prefs: Option<&crate::ModelPrefsStore>,
 ) -> ListModelsPayload {
+    use crate::infra::config::{environment_locked, ContextConfig, ModelRole, Selection};
+    let roles = [
+        ModelRole::Explorer,
+        ModelRole::PlanReviewer,
+        ModelRole::Worker,
+    ];
+    let effort = |v: Option<crate::ThinkingLevel>| v.map(|l| l.as_str().to_owned());
     ListModelsPayload {
+        limit_defaults: Some(super::types::LimitDefaults {
+            context_window_fallback: config.context.context_window_fallback,
+            output_reserve_tokens: config.context.output_reserve_tokens,
+            anthropic_max_output_tokens:
+                crate::core::llm::thinking_policy::UNKNOWN_ANTHROPIC_MAX_OUTPUT_TOKENS,
+            estimate_divisor: ContextConfig::ESTIMATE_DIVISOR,
+            estimate_cap: ContextConfig::ESTIMATE_CAP,
+        }),
+        compaction_model_id: config.context.compaction_model.trim().into(),
+        utility_thinking_level: effort(config.llm.title_thinking_level),
+        compaction_thinking_level: effort(config.context.compaction_thinking_level),
+        subagent_thinking_levels: roles
+            .into_iter()
+            .map(|r| (r.key().into(), effort(r.thinking_level(config))))
+            .collect(),
+        locked_model_keys: Selection::TASKS
+            .into_iter()
+            .flat_map(|r| {
+                let (m, e) = r.keys();
+                [m, e]
+            })
+            .filter(|k| environment_locked(k))
+            .map(str::to_owned)
+            .collect(),
         models: match prefs {
             Some(prefs) => list_model_views_with_prefs(catalog, prefs),
             None => crate::core::llm::list_model_views(catalog),
@@ -3112,22 +3176,12 @@ pub(crate) fn list_models_payload(
             max_per_session: config.subagents.worker.max_per_session,
             max_total: config.subagents.worker.max_total,
         }),
-        worker_thinking_level: config
-            .subagents
-            .worker
-            .thinking_level
-            .map(|l| l.as_str().into()),
-        subagent_models: [
-            crate::infra::config::ModelRole::Explorer,
-            crate::infra::config::ModelRole::PlanReviewer,
-            crate::infra::config::ModelRole::Worker,
-        ]
-        .into_iter()
-        .map(|r| (r.key().to_owned(), r.selected(config).unwrap_or_default()))
-        .collect(),
-        plan_reviewer_model_locked: crate::infra::config::ModelRole::PlanReviewer
-            .env_override()
-            .is_some(),
+        worker_thinking_level: effort(ModelRole::Worker.thinking_level(config)),
+        subagent_models: roles
+            .into_iter()
+            .map(|r| (r.key().to_owned(), r.selected(config).unwrap_or_default()))
+            .collect(),
+        plan_reviewer_model_locked: environment_locked("subagents.plan_reviewer.model"),
         utility_model_id: config
             .llm
             .title_model
@@ -3140,7 +3194,7 @@ pub(crate) fn list_models_payload(
 }
 
 /// Returns the applied selection config so callers report the same default the resolvers use.
-fn refresh_all_model_catalogs(state: &ServeState) -> Result<AppConfig, AppError> {
+pub(super) fn refresh_all_model_catalogs(state: &ServeState) -> Result<AppConfig, AppError> {
     let config = crate::infra::config::load_model_selection_config(&state.config_path, &state.cfg)?;
     refresh_model_runtime(state, &config)?;
     Ok(config)

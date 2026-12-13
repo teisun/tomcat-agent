@@ -59,6 +59,31 @@ fn managed_calls_bind_a_fragment_key_to_the_same_catalog_as_the_endpoint() {
     }
 }
 
+#[test]
+fn effort_stays_with_task_and_clamps_on_fallback() {
+    use crate::core::llm::resolver::task_effort;
+    use ThinkingLevel::*;
+    let mut cfg = AppConfig::default();
+    let tiers = ["off", "low", "medium", "high"].map(str::to_owned);
+    assert_eq!(task_effort(LlmScene::Title, &cfg, &tiers), Some(Low));
+    assert_eq!(
+        task_effort(LlmScene::Compaction, &cfg, &tiers),
+        Some(Medium)
+    );
+    assert_eq!(
+        task_effort(LlmScene::Title, &cfg, &tiers[2..]),
+        Some(Medium)
+    );
+    assert_eq!(task_effort(LlmScene::Main, &cfg, &tiers), None);
+    cfg.llm.title_thinking_level = Some(Off);
+    cfg.context.compaction_thinking_level = Some(High);
+    assert_eq!(task_effort(LlmScene::Title, &cfg, &tiers), Some(Off));
+    assert_eq!(task_effort(LlmScene::Compaction, &cfg, &tiers), Some(High));
+    cfg.llm.thinking.enabled = false;
+    assert_eq!(task_effort(LlmScene::Compaction, &cfg, &tiers), Some(Low));
+    assert_eq!(task_effort(LlmScene::Title, &cfg, &[]), None);
+}
+
 fn limit_test_entry(
     api: &str,
     context_window: Option<u32>,
@@ -75,6 +100,7 @@ fn limit_test_entry(
         context_window,
         context_window_options: Vec::new(),
         max_input_tokens: None,
+        use_global_output_reserve: None,
         max_output_tokens,
         description: None,
         supported_speeds: Vec::new(),
@@ -818,6 +844,146 @@ capabilities = { vision = true, files = true, tools = true, reasoning = true }
     unsafe {
         std::env::remove_var("OPENAI_API_KEY");
     }
+}
+
+#[tokio::test]
+#[serial(env_lock)]
+async fn shared_provider_isolates_effort_and_local_limits_on_the_wire() {
+    use super::mocks::{MockHttpServer, ScriptedHttpResponse};
+    use crate::core::compaction::preheat::{
+        generate_summary_with_output_limit, SummaryRequestOptions,
+    };
+    use crate::core::llm::{ChatMessage, ChatRequest};
+    use crate::core::summary::{
+        generate_command_summary_with_output_limit,
+        generate_session_title_with_cache_key_and_output_limit,
+        generate_turn_summary_with_output_limit,
+    };
+    let mut response = ScriptedHttpResponse::json(200,concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"A short title\"},\"finish_reason\":\"stop\"}]}\n\n",
+        "data: [DONE]\n\n"
+    ));
+    response.headers[0].1 = "text/event-stream".into();
+    let server = MockHttpServer::start(vec![response; 5]).await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("models.toml");
+    std::fs::write(
+        &path,
+        format!(
+            r#"[[models]]
+id="local/main"
+model_name="wire-model"
+api="openai"
+provider="relay"
+api_key_env="ROLE_WIRE_TEST_KEY"
+base_url="{}"
+thinking_format="openai"
+supported_reasoning_levels=["off","low","medium","high"]
+context_window=232000
+max_output_tokens=32000
+use_global_output_reserve=false
+capabilities={{reasoning=true,tools=true}}
+"#,
+            server.base_url
+        ),
+    )
+    .unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.llm.default_model = "local/main".into();
+    cfg.llm.thinking.level = "high".into();
+    cfg.llm.retry_count = 0;
+    cfg.llm.title_model = Some("not-found".into());
+    cfg.context.compaction_model = "not-found".into();
+    cfg.context.output_reserve_tokens = Some(128000);
+    let catalog = Arc::new(ModelCatalog::load_from_path(&cfg, path).unwrap());
+    let resolver = DefaultLlmResolver::new(cfg.clone(), catalog, model_prefs(dir.path()));
+    std::env::set_var("ROLE_WIRE_TEST_KEY", "fixture");
+    let main = resolver.resolve(LlmScene::Main, None).unwrap();
+    let compact = resolver.resolve(LlmScene::Compaction, None).unwrap();
+    assert_eq!(compact.limits.input_budget_tokens, 200000);
+    assert!(resolver.resolve(LlmScene::Title, None).is_err());
+    let fallback = resolver.task_effort_for(LlmScene::Title, &main);
+    cfg.llm.title_model = Some(main.catalog_id.clone());
+    resolver.reload_config(cfg);
+    let title = resolver.resolve(LlmScene::Title, None).unwrap();
+    std::env::remove_var("ROLE_WIRE_TEST_KEY");
+    assert!(
+        Arc::ptr_eq(&main.provider_impl, &title.provider_impl)
+            && Arc::ptr_eq(&main.provider_impl, &compact.provider_impl)
+    );
+    let provider = main.provider_impl.as_ref();
+    let messages = vec![ChatMessage::user("input")];
+    let opts = crate::core::summary::UtilityOptions {
+        resolved_output_limit: None,
+        thinking_level: title.thinking_level,
+    };
+    let (a, b, c, _, _) = tokio::join!(
+        provider.chat_collect(ChatRequest {
+            messages: messages.clone(),
+            model: main.model.clone(),
+            thinking_level: Some(ThinkingLevel::High),
+            stream: Some(false),
+            ..Default::default()
+        }),
+        generate_summary_with_output_limit(
+            &messages,
+            None,
+            provider,
+            &compact.model,
+            None,
+            SummaryRequestOptions {
+                thinking_level: compact.thinking_level,
+                ..Default::default()
+            }
+        ),
+        generate_session_title_with_cache_key_and_output_limit(
+            "title",
+            provider,
+            &main.model,
+            None,
+            crate::core::summary::UtilityOptions {
+                thinking_level: fallback,
+                ..opts
+            }
+        ),
+        generate_turn_summary_with_output_limit(
+            Some("thinking"),
+            &[],
+            provider,
+            &title.model,
+            opts
+        ),
+        generate_command_summary_with_output_limit(
+            "echo hello",
+            None,
+            provider,
+            &title.model,
+            opts
+        )
+    );
+    a.unwrap();
+    b.unwrap();
+    c.unwrap();
+    let mut efforts = vec![];
+    for request in server.request_texts() {
+        let body: serde_json::Value =
+            serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["model"], "wire-model");
+        for key in [
+            "tools",
+            "max_tokens",
+            "max_completion_tokens",
+            "context_window",
+            "use_global_output_reserve",
+            "output_reserve_tokens",
+        ] {
+            assert!(body.get(key).is_none(), "{key}: {body}");
+        }
+        efforts.push(body["reasoning_effort"].as_str().unwrap().to_owned());
+    }
+    efforts.sort();
+    assert_eq!(efforts, ["high", "low", "low", "low", "medium"]);
+    server.shutdown().await;
 }
 
 #[tokio::test]

@@ -56,7 +56,7 @@ impl Default for ServeConfig {
 /// 详见 `docs/architecture/plan-runtime.md`（PR-PLB / PR-PLE）。
 ///
 /// env 覆盖：
-/// - `TOMCAT_PLAN_FILE_LOCK_TIMEOUT_MS` → `lock_timeout_ms`
+/// - `TOMCAT__PLAN__LOCK_TIMEOUT_MS` → `lock_timeout_ms`
 /// - `TOMCAT_PLAN_AUTO_CHECKPOINT_ON_BUILD` → `auto_checkpoint_on_build`
 /// - `TOMCAT_PLAN_MAX_REVIEW_ROUNDS` → `max_review_rounds`
 ///

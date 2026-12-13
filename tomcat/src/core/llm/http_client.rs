@@ -12,7 +12,18 @@ pub(crate) fn build_http_client(
     base_url: Option<&str>,
     fallback_url: Option<&str>,
 ) -> Result<reqwest::Client, AppError> {
+    build_with_redirects(cfg, proxy_override, base_url, fallback_url, None)
+}
+
+pub(super) fn build_with_redirects(
+    cfg: &LlmRuntimeConfig,
+    proxy_override: Option<&str>,
+    base_url: Option<&str>,
+    fallback_url: Option<&str>,
+    policy: Option<reqwest::redirect::Policy>,
+) -> Result<reqwest::Client, AppError> {
     let mut options = OutboundClientOptions::new(proxy_override.or(cfg.proxy.as_deref()));
+    options.redirect_policy = policy;
     let loopback = |url: &str| reqwest::Url::parse(url).is_ok_and(|url| is_loopback_url(&url));
     // A route and its fallback share one client. Unknown or remote targets keep discovery.
     options.bypass_system_proxy = options

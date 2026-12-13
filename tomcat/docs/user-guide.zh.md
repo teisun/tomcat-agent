@@ -621,6 +621,8 @@ tomcat config edit
 # 使用 $EDITOR（默认 vi）打开配置文件，保存后自动重新校验
 ```
 
+工作目录增删、工作区条目和路径或命令规则的追加共用同一把配置锁。每次读最新文件，只改目标列表，保留其他字段和注释；校验通过后才原子替换，不会把环境变量或未填写的默认值写进配置。`workspace remove` 只移除根目录记录，不删除工作区条目或磁盘目录。
+
 ### 路径规则（pathrules）
 
 除工作区根目录外，可用 `tomcat pathrules` 追加细粒度路径规则（写入 `primitive.path_rules`，与内置 deny/readonly 规则合并生效）：

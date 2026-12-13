@@ -14,6 +14,28 @@ use crate::core::session::subagent_transcript as transcript;
 use crate::core::tools::pipeline::read_state::ReadFileState;
 use crate::core::ContextState;
 
+/// Use the same resolved binding as the request, even if the catalog reloads mid-dispatch.
+pub(super) fn record_child_model(
+    registry: &crate::core::agent_registry::AgentRegistry,
+    parent: &str,
+    id: &str,
+    binding: &crate::core::llm::ResolvedCall,
+    level: ThinkingLevel,
+) -> Option<ThinkingLevel> {
+    let effective = crate::core::llm::thinking_policy::effective_request_level(
+        &binding.thinking_config,
+        level,
+        &binding.supported_reasoning_levels,
+    );
+    registry.record_model(
+        parent,
+        id,
+        binding.catalog_id(),
+        effective.map(|level| level.as_str().into()),
+    );
+    effective
+}
+
 pub(super) struct ChildSession {
     agent: AgentLoop,
     messages: Vec<ChatMessage>,
@@ -56,19 +78,12 @@ impl ChildSession {
         let root = &deps.agent_trail_dir;
         let id = &spawn.child_session_id;
         let binding = runtime.main_call;
-        let display_level = deps.model_catalog.with_catalog(|catalog| {
-            let entry = catalog.lookup_explicit(binding.catalog_id()).ok()?;
-            crate::core::llm::thinking_policy::effective_request_level(
-                &binding.thinking_config,
-                level,
-                &entry.supported_reasoning_levels,
-            )
-        });
-        deps.agent_registry.record_model(
+        let effective_level = record_child_model(
+            &deps.agent_registry,
             &spawn.parent_session_id,
             id,
-            binding.catalog_id(),
-            display_level.map(|level| level.as_str().into()),
+            &binding,
+            level,
         );
         let tokens = binding.limits.input_budget_tokens;
         let turns = deps.max_turns.max(1);
@@ -161,7 +176,7 @@ impl ChildSession {
                 turns as usize
             },
             retry_base_delay_ms: deps.agent_retry_base_delay_ms,
-            thinking_level: Some(level),
+            thinking_level: effective_level,
             speed: deps
                 .model_catalog
                 .resolve_speed(deps.model_prefs.as_ref(), binding.catalog_id()),
@@ -169,6 +184,7 @@ impl ChildSession {
             tool_definitions: tools,
             context_config: runtime.context_config,
             compaction_provider: runtime.compaction_provider,
+            compaction_catalog_id: runtime.compaction_catalog_id,
             compaction_output_limit: runtime
                 .compaction_output_limit
                 .or_else(|| binding.output_limit_for_request(None).0),
@@ -176,6 +192,8 @@ impl ChildSession {
             title_provider: None,
             title_model: String::new(),
             title_output_limit: None,
+            title_thinking_level: None,
+            fallback_compaction_level: runtime.fallback_compaction_level,
             agent_trail_dir: root.clone(),
             read_file_state: Arc::new(ReadFileState::with_mutation_stamp_refresh(
                 deps.refresh_mutation_stamp,

@@ -370,7 +370,7 @@ fn normalize_domain_list<'a>(
     Ok(set.into_iter().collect())
 }
 
-fn normalize_domain(value: &str, field: &str) -> Result<Option<String>, AppError> {
+pub(crate) fn normalize_domain(value: &str, field: &str) -> Result<Option<String>, AppError> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         return Ok(None);

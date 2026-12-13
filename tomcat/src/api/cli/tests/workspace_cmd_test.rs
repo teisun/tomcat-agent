@@ -21,6 +21,9 @@ fn run_workspace_add_list_remove() {
     let cfg = test_config(dir.path());
     with_tomcat_config_in_home(dir.path(), || {
         crate::ensure_work_dir_structure(&cfg).unwrap();
+        let path = crate::normalize_path(DEFAULT_CONFIG_PATH).unwrap();
+        let original = "# untouched\n[workspace]\nworkspace_roots=[]\nentries=[{path='saved',alias='other'}]\nfuture=true\n";
+        std::fs::write(&path, original).unwrap();
 
         let target = tempfile::tempdir().unwrap();
         let target_path = target.path().to_str().unwrap().to_string();
@@ -37,8 +40,19 @@ fn run_workspace_add_list_remove() {
         let r = run_workspace(WorkspaceSub::List, &cfg);
         assert!(r.is_ok());
 
-        let r = run_workspace(WorkspaceSub::Remove { path: target_path }, &cfg);
-        assert!(r.is_ok());
+        let once = std::fs::read_to_string(&path).unwrap();
+        assert!(once.contains("# untouched") && once.contains("future=true"));
+        run_workspace(
+            WorkspaceSub::Add {
+                path: Some(target_path.clone()),
+                cwd: false,
+            },
+            &cfg,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), once);
+        run_workspace(WorkspaceSub::Remove { path: target_path }, &cfg).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
 
         let r = run_workspace(WorkspaceSub::List, &cfg);
         assert!(r.is_ok());

@@ -8,6 +8,8 @@ import type {
   ConnectorView,
 } from "./connectorsProtocol";
 
+import { THINKING_LEVELS } from './thinkingLevels';
+import type { LimitDefaults, RemoteModelView, AuxiliaryRole } from '../serveClient/wire';
 import { isChildRole } from './backgroundTasks';
 import { isSpeed, type Speed } from "./modelSpeed";
 import { isLanguagePreference, type LanguagePreference } from "./i18n";
@@ -27,6 +29,15 @@ export type SettingsKeySource = import("../serveClient/wire").KeySource;
 export type SettingsRemoteModelsFailure = "auth" | "format" | "network" | "timeout" | "unsupported" | "unknown";
 
 export interface SettingsModelView {
+  selectedContextWindow?: number | null;
+  contextWindowExplicit?: boolean;
+  defaultContextWindow?: number | null;
+  defaultContextWindowOptions?: number[];
+  defaultMaxOutputTokens?: number | null;
+  contextWindowOverridden?: boolean;
+  outputOverridden?: boolean;
+  optionsOverridden?: boolean;
+  useGlobalOutputReserve?: boolean;
   api: string;
   apiKeyEnv: string;
   baseUrl?: string | null;
@@ -47,6 +58,7 @@ export interface SettingsModelView {
 }
 
 export interface SettingsModelInput {
+  useGlobalOutputReserve?: boolean;
   api: string;
   apiKeyEnv?: string | null;
   baseUrl?: string | null;
@@ -82,12 +94,15 @@ export interface SettingsModelRemovalReceipt {
 }
 
 export interface SettingsRemoteModelsReceipt {
+  capacity?: RemoteModelView | null;
   requestId: string;
   models?: string[];
   failure?: SettingsRemoteModelsFailure;
 }
 
 export interface SettingsCapabilities {
+  updateAuxiliarySettings?: boolean;
+  listRemoteModelsCapacity?: boolean;
   setDefaultModel?: boolean;
   setDefaultModelIfUnset?: boolean;
   setUtilityModel?: boolean;
@@ -147,6 +162,13 @@ export interface SettingsConnectorToolToggleReceipt {
 
 
 export interface SettingsStateSnapshot {
+  limitDefaults?: LimitDefaults;
+  compactionModelId?: string;
+  compactionThinkingLevel?: string | null;
+  utilityThinkingLevel?: string | null;
+  subagentThinkingLevels?: Partial<Record<SubagentRole, string | null>>;
+  lockedModelKeys?: string[];
+  roleSaving?: boolean;
   /** Effective default model; undefined for CLIs that do not report it. */
   defaultModelId?: string;
   /** Configured utility model; undefined for CLIs that do not report it. */
@@ -200,6 +222,7 @@ export type SettingsHostFrame = {
 };
 
 export type SettingsIntent =
+  | {messageId:string; type:'updateAuxiliarySettings'; data:{role:AuxiliaryRole;model?:string|null;thinkingLevel?:string|null}}
   | {messageId:string; type:'updateSubagentSettings'; data:{role:SubagentRole;model?:string|null;thinkingLevel?:string|null;maxPerSession?:number;maxTotal?:number}}
   | { messageId: string; type: "setWebSearchRouting"; data: { backends: string[] } }
   | { messageId: string; type: "clearSearchKey"; data: { backendId: string } }
@@ -244,7 +267,7 @@ export type SettingsIntent =
   | {
       messageId: string;
       type: "listRemoteModels";
-      data: {
+      data: { modelId: string } | {
         api: string;
         apiKey?: string;
         apiKeyEnv?: string;
@@ -267,7 +290,12 @@ export type SettingsIntent =
     }
   | {
       messageId: string;
-      type: "setDefaultModel" | "setUtilityModel";
+      type: "setDefaultModel";
+      data: { modelId: string };
+    }
+  | {
+      messageId: string;
+      type: "setUtilityModel";
       data: {
         modelId: string;
       };
@@ -362,16 +390,19 @@ function isSettingsModelInput(value: unknown): value is SettingsModelInput {
     isSettingsModelCapabilities(value.capabilities) &&
     (value.contextWindow === undefined ||
       value.contextWindow === null ||
-      typeof value.contextWindow === "number") &&
+      isPositiveU32(value.contextWindow)) &&
     (value.contextWindowOptions === undefined ||
       value.contextWindowOptions === null ||
       (Array.isArray(value.contextWindowOptions) &&
-        value.contextWindowOptions.every((entry) => typeof entry === "number"))) &&
+        value.contextWindowOptions.every(isPositiveU32))) &&
     (value.description === undefined || value.description === null || typeof value.description === "string") &&
     typeof value.id === "string" &&
     (value.maxOutputTokens === undefined ||
       value.maxOutputTokens === null ||
-      typeof value.maxOutputTokens === "number") &&
+      isPositiveU32(value.maxOutputTokens)) &&
+    (value.useGlobalOutputReserve === undefined ||
+      (value.useGlobalOutputReserve === false && isPositiveU32(value.maxOutputTokens)) ||
+      (value.useGlobalOutputReserve === true && value.maxOutputTokens == null)) &&
     (value.modelName === undefined || value.modelName === null || typeof value.modelName === "string") &&
     typeof value.provider === "string" &&
     (value.supportedReasoningLevels === undefined ||
@@ -393,7 +424,8 @@ function isSettingsProviderKeyInput(value: unknown): value is SettingsProviderKe
   return isRecord(value) && typeof value.envName === "string" && typeof value.value === "string";
 }
 
-export function isWorkerLimit(value: unknown): value is number {
+export const isWorkerLimit = isPositiveU32;
+export function isPositiveU32(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 0xffffffff;
 }
 
@@ -402,13 +434,16 @@ export function isSettingsIntent(value: unknown): value is SettingsIntent {
     return false;
   }
   switch (value.type) {
+    case 'updateAuxiliarySettings':
     case 'updateSubagentSettings':
-      return isRecord(value.data) && isChildRole(value.data.role)
+      return isRecord(value.data) && (value.type === 'updateAuxiliarySettings'
+        ? value.data.role === 'utility' || value.data.role === 'compaction' : isChildRole(value.data.role))
+        && Object.keys(value.data).every(key => ['role','model','thinkingLevel','maxPerSession','maxTotal'].includes(key))
         && (value.data.model !== undefined || value.data.thinkingLevel !== undefined || value.data.maxPerSession !== undefined || value.data.maxTotal !== undefined)
         && (value.data.maxPerSession === undefined || (value.data.role === 'worker' && isWorkerLimit(value.data.maxPerSession)))
         && (value.data.maxTotal === undefined || (value.data.role === 'worker' && isWorkerLimit(value.data.maxTotal)))
-        && (value.data.model == null || typeof value.data.model === 'string')
-        && (value.data.thinkingLevel === undefined || (value.data.role === 'worker' && (value.data.thinkingLevel === null || typeof value.data.thinkingLevel === 'string')));
+        && (value.data.model == null || (typeof value.data.model === 'string' && !!value.data.model.trim()))
+        && (value.data.thinkingLevel == null || (typeof value.data.thinkingLevel === 'string' && (THINKING_LEVELS as readonly string[]).includes(value.data.thinkingLevel)));
     case "setUiLanguage":
       return isRecord(value.data) && isLanguagePreference(value.data.language);
     case "settings.ready":
@@ -432,12 +467,15 @@ export function isSettingsIntent(value: unknown): value is SettingsIntent {
       return (
         isRecord(value.data) &&
         Array.isArray(value.data.models) &&
-        value.data.models.every(isSettingsModelInput) &&
+        value.data.models.every(model => isSettingsModelInput(model) && model.useGlobalOutputReserve === undefined) &&
         isOptionalString(value.data.defaultModelId) &&
         (value.data.setAsDefault === undefined || typeof value.data.setAsDefault === "boolean") &&
         (value.data.providerKey === undefined || isSettingsProviderKeyInput(value.data.providerKey))
       );
     case "listRemoteModels":
+      if (isRecord(value.data) && 'modelId' in value.data) {
+        return Object.keys(value.data).length === 1 && typeof value.data.modelId === 'string' && !!value.data.modelId.trim();
+      }
       return (
         isRecord(value.data) &&
         typeof value.data.api === "string" &&

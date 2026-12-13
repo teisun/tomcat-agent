@@ -80,6 +80,16 @@ Chat 的 `/context`、`/effort` 和 Serve 的 `set_context_window`、`set_thinki
 
 `ResolvedCall` 带私有 `sealed: Sealed`，模块外无法结构体字面量构造。`AgentLoopConfig` 不再持有裸 `model` 字段。 两个 unchecked 工厂是公开但隐藏于文档的测试/适配入口，不等于编译器只允许测试调用；生产调用限制需要遵守 resolver 入口并由源码扫描回归检查。不可将“禁止模块外字面量”夸大为对所有字段修改和工厂调用的静态证明。
 
+### 4.1 任务设置与请求隔离
+
+`Settings / 对话确认 → save_role_settings → 目录锁 → 配置锁 → 写盘 → 刷新当前进程的解析器`。等待确认不持锁；锁内读取最新原文、重新验证目录 ID，未传字段保持不变，`null` 清除对应设置。刷新失败和写入失败分别报告。不重启服务，不追改进行中的任务。
+
+- `llm.title_thinking_level` 未设置时，会话标题、回合标题、命令说明用 `low`；`context.compaction_thinking_level` 未设置时，手动、后台、轮内与子任务压缩用 `medium`。解析时按**实际模型**校准，回退也一样。模型没有档位声明时沿用全局策略。显式 `off` 不等于清除。强度和输出上限随请求走，不加入连接缓存键。
+- 标题模型缺省或重置时用默认辅助模型；显式空串优先借用压缩模型，但不借用压缩强度。辅助模型不可用时只有会话标题借用主模型。Explorer 和 Plan Reviewer 的自动档在同模型下继承父会话，换模型时使用目标模型偏好。Worker 沿用原继承策略；代码审阅和验证不读其他角色的强度。
+- 对话配置工具仅开放精确键表中的 129 个叶子键（另保留原 `workspace` 查询），其中 60 个可逐次确认写入，含 10 个单项追加列表；69 个只读。代理和备用地址只显示来源，`security.default_plugin_permission_level` 只读。模型选择与强度共 10 个键；写入不顺带热载权限、全局预留或请求并发。搜索顺序另走共享状态，下次搜索生效。
+
+回归入口：`settings_and_confirmed_chat_patch_refresh_two_live_sessions_without_listing`、`shared_provider_isolates_effort_and_local_limits_on_the_wire`、`live_role_effort_changes_do_not_cross_dispatchers` 与 `exact_permissions_and_typed_settings`。
+
 ## 5. 同行实现调研（证据）
 
 至少查了 6 家同级目录实现：

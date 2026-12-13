@@ -240,6 +240,7 @@ async fn compaction_request_projects_tool_results_without_changing_history() {
             None,
             SummaryRequestOptions {
                 input_budget_tokens: Some(budget),
+                thinking_level: Some(crate::ThinkingLevel::Medium),
                 ..Default::default()
             },
         )
@@ -247,6 +248,8 @@ async fn compaction_request_projects_tool_results_without_changing_history() {
         .unwrap();
         let request = captured.lock().unwrap().take().unwrap();
         assert_eq!(request.messages.len(), 2);
+        assert_eq!(request.thinking_level, Some(crate::ThinkingLevel::Medium));
+        assert!(request.tools.is_none());
         let projection = request.messages[1].text_content().unwrap();
         assert_eq!(projection.contains("short tool result"), !strips_tools);
         assert_eq!(projection.contains("long result"), !strips_tools);

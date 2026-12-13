@@ -25,6 +25,7 @@ fn entry_with_api(api: &str) -> ModelEntry {
         context_window: None,
         context_window_options: Vec::new(),
         max_input_tokens: None,
+        use_global_output_reserve: None,
         max_output_tokens: None,
         description: None,
         supported_speeds: Vec::new(),

@@ -140,6 +140,7 @@ fn build_agent(
         AgentLoopConfig {
             session_id: "sess-preheat-routing".to_string(),
             context_config: ContextConfig {
+                compaction_thinking_level: Some(crate::ThinkingLevel::Medium),
                 compaction_model: "compaction-x".to_string(),
                 ..Default::default()
             },
@@ -223,6 +224,10 @@ async fn timing5_try_start_uses_compaction_provider_same_provider() {
     assert_eq!(compaction_calls.len(), 1);
     assert_eq!(compaction_calls[0].provider, "openai");
     assert_eq!(compaction_calls[0].model, "compaction-x");
+    assert_eq!(
+        compaction_calls[0].effort,
+        Some(crate::ThinkingLevel::Medium)
+    );
     assert!(
         compaction_calls[0]
             .message_texts

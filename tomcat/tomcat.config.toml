@@ -8,7 +8,7 @@ file_enabled = true
 
 [llm]
 default_model = "gpt-5.4"
-max_concurrent_requests = 4
+max_concurrent_requests = 16
 retry_count = 3
 # 三层超时：
 # - stream_timeout_sec: 流式 chunk 空闲超时，不是整次请求超时（0 = 关闭）

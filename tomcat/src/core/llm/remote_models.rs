@@ -1,5 +1,5 @@
 //! Lists the model names an upstream endpoint advertises for the provider dialog.
-//! Only names are returned: capabilities still come from the catalog or the user.
+//! Report raw capacity hints without changing the catalog or runtime.
 
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use crate::infra::config::LlmRuntimeConfig;
 
 use super::auth::read_env_value;
 use super::endpoint::{build_path_aware_endpoint, gemini_api_root};
-use super::http_client::build_http_client;
+use super::http_client::build_with_redirects;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(10);
 const ANTHROPIC_PAGE_LIMIT: &str = "1000";
@@ -20,6 +20,16 @@ const GEMINI_PAGE_SIZE: &str = "1000";
 #[serde(rename_all = "camelCase")]
 pub struct RemoteModelView {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_input_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub top_provider_output: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub invalid_capacity: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -88,8 +98,14 @@ pub(crate) async fn list_remote_models_within(
     timeout: Duration,
 ) -> Result<Vec<RemoteModelView>, RemoteModelsFailure> {
     let network = || RemoteModelsFailure::new(RemoteModelsFailureReason::Network, None);
-    let client =
-        build_http_client(runtime, None, Some(&request.base_url), None).map_err(|_| network())?;
+    let client = build_with_redirects(
+        runtime,
+        None,
+        Some(&request.base_url),
+        None,
+        Some(reqwest::redirect::Policy::none()),
+    )
+    .map_err(|_| network())?;
     let key = request
         .api_key
         .map(|key| key.trim().to_string())
@@ -150,24 +166,70 @@ pub(crate) async fn list_remote_models_within(
     let parsed = if is_gemini {
         parse_gemini_model_list(&body)
     } else {
-        parse_model_list(&body)
+        parse_model_list(&body, &request.api)
     };
     parsed.ok_or_else(|| RemoteModelsFailure::new(RemoteModelsFailureReason::Format, None))
 }
 
-fn parse_model_list(body: &[u8]) -> Option<Vec<RemoteModelView>> {
+fn capacity(id: &str, item: &serde_json::Value, api: &str) -> RemoteModelView {
+    let mut invalid_capacity = false;
+    let mut number = |v: &serde_json::Value| {
+        let result = v
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| *n > 0);
+        invalid_capacity |= !v.is_null() && result.is_none();
+        result
+    };
+    let mut top_provider_output = false;
+    let (context_window, max_input_tokens, max_output_tokens) = match api {
+        "google-gemini" => (
+            None,
+            number(&item["inputTokenLimit"]),
+            number(&item["outputTokenLimit"]),
+        ),
+        "anthropic-messages" => (
+            number(&item["context_window"]),
+            number(&item["max_input_tokens"]),
+            number(&item["max_tokens"]),
+        ),
+        _ => {
+            let w = number(&item["context_window"]);
+            let length = number(&item["context_length"]);
+            let input = number(&item["max_input_tokens"]);
+            let output = number(&item["max_output_tokens"]).or_else(|| {
+                let limit = number(&item["top_provider"]["max_completion_tokens"]);
+                top_provider_output = limit.is_some();
+                limit
+            });
+            invalid_capacity |= w.is_some() && length.is_some() && w != length;
+            (w.or(length), input, output)
+        }
+    };
+    RemoteModelView {
+        id: id.to_owned(),
+        context_window,
+        max_input_tokens,
+        max_output_tokens,
+        top_provider_output,
+        invalid_capacity,
+    }
+}
+
+fn parse_model_list(body: &[u8], api: &str) -> Option<Vec<RemoteModelView>> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
     let mut ids = Vec::new();
     for item in value.get("data")?.as_array()? {
         let id = item.get("id")?.as_str()?.trim();
         if !id.is_empty() && !ids.iter().any(|known: &RemoteModelView| known.id == id) {
-            ids.push(RemoteModelView { id: id.to_string() });
+            ids.push(capacity(id, item, api));
         }
     }
     Some(ids)
 }
 
 fn parse_gemini_model_list(body: &[u8]) -> Option<Vec<RemoteModelView>> {
+    let api = "google-gemini";
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
     let mut ids = Vec::new();
     for item in value.get("models")?.as_array()? {
@@ -185,7 +247,7 @@ fn parse_gemini_model_list(body: &[u8]) -> Option<Vec<RemoteModelView>> {
         let raw_name = item.get("name")?.as_str()?.trim();
         let id = raw_name.strip_prefix("models/").unwrap_or(raw_name).trim();
         if !id.is_empty() && !ids.iter().any(|known: &RemoteModelView| known.id == id) {
-            ids.push(RemoteModelView { id: id.to_string() });
+            ids.push(capacity(id, item, api));
         }
     }
     Some(ids)

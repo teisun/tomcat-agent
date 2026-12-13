@@ -164,11 +164,14 @@ it('sets and clears Worker effort independently and hides the control for an old
   const state=readyState({route:'subagents',subagentModels:{worker:''}});
   state.capabilities.updateSubagentSettings=true;
   await emitState(state);
-  expect(screen.queryByLabelText('Effort')).toBeNull();
+  const effort='Worker reasoning effort';
+  expect(screen.queryByLabelText(effort)).toBeNull();
   await emitState({...state,workerThinkingLevel:null});
-  fireEvent.change(screen.getByLabelText('Effort'),{target:{value:'high'}});
+  fireEvent.click(screen.getByLabelText(effort));
+  fireEvent.click(screen.getByTestId('settings-worker-effort-option-high'));
   await emitState({...state,workerThinkingLevel:'high'});
-  fireEvent.change(screen.getByLabelText('Effort'),{target:{value:''}});
+  fireEvent.click(screen.getByLabelText(effort));
+  fireEvent.click(screen.getByTestId('settings-worker-effort-option-default'));
   expect(sent(postMessage,'updateSubagentSettings').map(m=>m.data)).toEqual([{role:'worker',thinkingLevel:'high'},{role:'worker',thinkingLevel:null}]);
 });
 
@@ -693,6 +696,167 @@ describe("SettingsApp", () => {
   });
 
   describe("model edit form", () => {
+    it('preserves intent and adopts a provider pair with exactly one allocation', async () => {
+      const { postMessage } = mount();
+      const model = builtinModel({ keyPresent:true, maxOutputTokens:32000, defaultContextWindow:400000, defaultMaxOutputTokens:32000,
+        contextWindowOverridden:false, outputOverridden:false, useGlobalOutputReserve:true });
+      const state = connectState({models:[model],limitDefaults:{contextWindowFallback:400000, outputReserveTokens:128000, anthropicMaxOutputTokens:32000, estimateCap:128000, estimateDivisor:4}});
+      state.capabilities.listRemoteModelsCapacity = true;
+      state.lockedModelKeys = ['llm.title_model'];
+      state.utilityModelId = model.id;
+      await emitState(state);
+      const click = (id:string) => fireEvent.click(screen.getByTestId(id));
+      click('settings-edit-gpt-5.4'); click('settings-model-advanced');
+      const allocation = (input:string,reserve:string,width:number) => {
+        const bar = screen.getByTestId('capacity-allocation');
+        expect(bar.textContent).toContain(input);
+        expect(bar.textContent).toContain(reserve);
+        expect(parseFloat(bar.querySelector<HTMLElement>('.tc-capacity__bar > div')!.style.width)).toBeCloseTo(width);
+      };
+      allocation('272K','128K',68);
+      click('capacity-output-custom'); allocation('272K','128K',68);
+      click('capacity-output-32000'); allocation('368K','32K',92);
+      click('capacity-output-custom');
+      fireEvent.change(input('settings-max-output-tokens'), {target:{value:'32K'}});
+      expect(input('capacity-output-custom').getAttribute('aria-pressed')).toBe('true');
+      expect(input('capacity-output-32000').getAttribute('aria-pressed')).toBe('false');
+      click('capacity-output-default'); allocation('272K','128K',68);
+      click('capacity-window-128000');
+      expect(screen.queryByTestId('capacity-allocation')).toBeNull();
+      expect(input('settings-save-model').disabled).toBe(true);
+      click('capacity-window-default'); click('capacity-fetch'); click('capacity-fetch');
+      expect(sent(postMessage,'listRemoteModels')).toHaveLength(1);
+      const [request] = sent(postMessage,'listRemoteModels');
+      expect(request.data).toEqual({modelId:model.id});
+      const capacity = {id:model.id,maxInputTokens:200000,maxOutputTokens:32000};
+      await emitState({...state,remoteModelsReceipt:{requestId:'expired',capacity}});
+      expect(screen.queryByTestId('capacity-apply')).toBeNull();
+      await emitState({...state,remoteModelsReceipt:{requestId:request.messageId,capacity}});
+      allocation('272K','128K',68); click('capacity-apply');
+      allocation('200K','32K',200/232*100);
+      expect(input('settings-context-window').value).toBe('232000');
+      expect(sent(postMessage,'upsertModel')).toHaveLength(0);
+      click('capacity-output-default'); allocation('104K','128K',104/232*100);
+      click('capacity-apply'); click('settings-save-model');
+      const [saved] = sent(postMessage,'upsertModel');
+      expect(saved.data.model).toMatchObject({contextWindow:232000,maxOutputTokens:32000,useGlobalOutputReserve:false,contextWindowOptions:null});
+      await emitState({...state,modelSaveReceipt:{success:false,requestId:saved.messageId},error:'disk full'});
+      allocation('200K','32K',200/232*100);
+      await emitState({...state,error:'list_models failed'});
+      expect(input('settings-utility-model-input').disabled).toBe(true);
+      click('settings-save-model');
+      const retry = sent(postMessage,'upsertModel')[1];
+      expect(retry.data.model.contextWindow).toBe(232000);
+      await emitState({...state,modelSaveReceipt:{success:false,requestId:retry.messageId},error:'disk full'});
+      fireEvent.change(input('settings-model-base-url'),{target:{value:'https://changed.example'}});
+      expect(input('capacity-fetch').disabled).toBe(true);
+      expect(screen.queryByTestId('capacity-apply')).toBeNull();
+    });
+
+    it('restores built-in tiers after a single override and saves the next choice with the complete list', async () => {
+      const { postMessage } = mount();
+      const model = builtinModel({keyPresent:true,contextWindow:512000,contextWindowOptions:[],contextWindowOverridden:true,
+        defaultContextWindow:400000,defaultContextWindowOptions:[400000,1000000],useGlobalOutputReserve:true,selectedContextWindow:400000});
+      const state = connectState({models:[model],limitDefaults:{contextWindowFallback:400000,outputReserveTokens:128000,anthropicMaxOutputTokens:32000,estimateCap:128000,estimateDivisor:4}});
+      await emitState(state);
+      const click = (id:string) => fireEvent.click(screen.getByTestId(id));
+      click('settings-edit-gpt-5.4'); click('settings-model-advanced');
+      click('capacity-window-default'); click('capacity-window-1000000');
+      expect(input('capacity-window-1000000').getAttribute('aria-pressed')).toBe('true');
+      expect(screen.queryByText(en('capacity.chat',{window:'400K'}))).toBeNull();
+      click('settings-save-model');
+      expect(sent(postMessage,'upsertModel')[0].data.model).toMatchObject({contextWindow:1000000,contextWindowOptions:[400000,1000000]});
+    });
+
+    it('rejects out-of-range legacy counts before sending anything', async () => {
+      const {postMessage} = mount();
+      await emitState(connectState({models:[builtinModel({keyPresent:true,contextWindowOptions:[]})]}));
+      fireEvent.click(screen.getByTestId('settings-edit-gpt-5.4'));
+      fireEvent.click(screen.getByTestId('settings-model-advanced'));
+      fireEvent.change(input('settings-context-window'),{target:{value:'4294967296'}});
+      fireEvent.click(screen.getByTestId('settings-save-model'));
+      expect(screen.getByText(en('models.validate.tokens'))).toBeTruthy();
+      expect(sent(postMessage,'upsertModel')).toHaveLength(0);
+    });
+
+    it('uses role-specific patches, independent environment locks and snapshot presence',async()=>{
+      const {postMessage}=mount();
+      const state=readyState({utilityModelId:'',compactionModelId:'',utilityThinkingLevel:null,compactionThinkingLevel:'medium',
+        models:[builtinModel({keyPresent:true,supportedReasoningLevels:['low','high']})]});
+      state.capabilities.updateAuxiliarySettings=true;
+      await emitState(state);
+      const chooseEffort = (role: string, level: string) => {
+        fireEvent.click(screen.getByTestId(`settings-${role}-effort`));
+        fireEvent.click(screen.getByTestId(`settings-${role}-effort-option-${level || 'default'}`));
+      };
+      // Compaction's fixed default (medium) is folded into the "medium" option; choosing it clears the override to null.
+      chooseEffort('compaction','medium');
+      chooseEffort('utility','high');
+      expect(sent(postMessage,'updateAuxiliarySettings').map(x=>x.data)).toEqual([{role:'compaction',thinkingLevel:null},{role:'utility',thinkingLevel:'high'}]);
+      // Effort sits inside its task row's composite bar: no separate label column, one shared hint line.
+      const utilityEffort=screen.getByTestId('settings-utility-effort') as HTMLButtonElement;
+      expect(utilityEffort.closest('[data-testid="settings-utility-model"]')).toBeTruthy();
+      expect(utilityEffort.getAttribute('aria-label')).toBe(en('models.effortFor',{task:en('models.utility.title')}));
+      expect(utilityEffort.getAttribute('aria-describedby')?.split(' ')).toContain('settings-utility-hint');
+      expect(document.getElementById('settings-utility-hint')?.textContent).toBe(en('models.utility.hint'));
+      expect(utilityEffort.textContent).toContain(en('term.effort.low'));
+      expect(screen.queryByText(en('models.effortLocked'))).toBeNull();
+      fireEvent.click(screen.getByTestId('settings-utility-model-toggle'));
+      fireEvent.click(screen.getByText(en('models.utility.reset')));
+      expect(sent(postMessage,'updateAuxiliarySettings').at(-1)?.data).toEqual({role:'utility',model:null});
+      state.capabilities.updateSubagentSettings=true;
+      await emitState({...state,route:'subagents',subagentModels:{explorer:'',plan_reviewer:'gpt-5.4'},planReviewerModelLocked:true,subagentThinkingLevels:{explorer:null,plan_reviewer:null}});
+      expect(input('settings-plan_reviewer-model-input').disabled).toBe(true);
+      expect((screen.getByTestId('settings-plan_reviewer-effort') as HTMLButtonElement).disabled).toBe(false);
+      chooseEffort('plan_reviewer','low');
+      chooseEffort('explorer','medium');
+      expect(sent(postMessage,'updateSubagentSettings').map(x=>x.data)).toEqual([{role:'plan_reviewer',thinkingLevel:'low'},{role:'explorer',thinkingLevel:'medium'}]);
+      expect(document.getElementById('settings-plan_reviewer-hint')?.textContent).toBe(en('models.modelLocked'));
+    });
+
+    it('uses borrowed tiers, announces keyboard focus and resets Low without changing the model', async () => {
+      const {postMessage} = mount();
+      const model = builtinModel({keyPresent:true, supportedReasoningLevels:['high']});
+      const state = readyState({models:[model],utilityModelId:'',compactionModelId:model.id,utilityThinkingLevel:'low'});
+      state.capabilities.updateAuxiliarySettings = true;
+      await emitState(state);
+      const trigger = screen.getByTestId('settings-utility-effort');
+      fireEvent.click(trigger);
+      expect(input('settings-utility-effort-option-low').disabled).toBe(true);
+      expect(screen.queryByTestId('settings-utility-effort-option-medium')).toBeNull();
+      fireEvent.keyDown(trigger,{key:'ArrowDown'});
+      expect(trigger.getAttribute('aria-activedescendant')).toBe(screen.getByTestId('settings-utility-effort-option-high').id);
+      fireEvent.keyDown(trigger,{key:'Escape'});
+      expect(trigger.hasAttribute('aria-activedescendant')).toBe(false);
+      expect(sent(postMessage,'updateAuxiliarySettings')).toHaveLength(0);
+      await emitState({...state,utilityThinkingLevel:'high',models:[{...model,supportedReasoningLevels:['low','high']}]});
+      fireEvent.click(trigger);
+      expect(screen.queryByTestId('settings-utility-effort-option-default')).toBeNull();
+      fireEvent.keyDown(trigger,{key:'ArrowUp'});
+      fireEvent.keyDown(trigger,{key:'Enter'});
+      expect(sent(postMessage,'updateAuxiliarySettings').map(x => x.data)).toEqual([{role:'utility',thinkingLevel:null}]);
+    });
+
+    it('names the followed model and replaces the hint with the one actionable state',async()=>{
+      mount();
+      const model=builtinModel({keyPresent:true,supportedReasoningLevels:['low','high']});
+      const state=readyState({utilityModelId:'',compactionModelId:model.id,utilityThinkingLevel:null,compactionThinkingLevel:'medium',
+        models:[model],lockedModelKeys:['llm.title_thinking_level']});
+      state.capabilities.updateAuxiliarySettings=true;
+      await emitState(state);
+      expect(input('settings-utility-model-input').value).toBe(en('models.utility.followCompaction',{name:model.id}));
+      expect((screen.getByTestId('settings-utility-effort') as HTMLButtonElement).disabled).toBe(true);
+      expect(document.getElementById('settings-utility-hint')?.textContent).toBe(en('models.effortLocked'));
+      const compaction=screen.getByTestId('settings-compaction-effort') as HTMLButtonElement;
+      expect(document.getElementById('settings-compaction-hint')?.textContent).toBe(en('models.effortUnsupported'));
+      fireEvent.click(compaction);
+      expect((screen.getByTestId('settings-compaction-effort-option-medium') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.keyDown(compaction,{key:'Escape'});
+      await emitState({...state,models:[{...model,supportedReasoningLevels:[]}],compactionThinkingLevel:null});
+      expect(compaction.disabled).toBe(true);
+      expect(compaction.textContent).toContain(en('models.effortGlobal'));
+    });
+
     it("edits a built-in at its real address with no key field and saves the full entry", async () => {
       const { postMessage } = mount();
       await emitState(connectState({ models: [builtinModel({ id: "gpt-5.6", keyPresent: true, maxOutputTokens: 128000, modelName: "gpt-5.6" })] }));

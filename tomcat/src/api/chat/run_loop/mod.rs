@@ -885,22 +885,14 @@ async fn run_chat_turn_with_message_and_tool_definitions(
     let compaction_output_limit = compaction_call.output_limit_for_request(None).0;
     let compaction_input_budget = Some(compaction_call.limits.input_budget_tokens);
     let title_provider = title_call.as_ref().map(|c| c.provider_impl.clone());
-    let (session_title_provider, session_title_model, session_title_output_limit) = title_call
-        .as_ref()
-        .map(|c| {
-            (
-                c.provider_impl.clone(),
-                c.model.clone(),
-                c.output_limit_for_request(None).0,
-            )
-        })
-        .unwrap_or_else(|| {
-            (
-                main_call.provider_impl.clone(),
-                main_call.model.clone(),
-                main_call.output_limit_for_request(None).0,
-            )
-        });
+    let session_title_call = title_call.as_ref().unwrap_or(&main_call);
+    let title_thinking_level = match &title_call {
+        Some(call) => call.thinking_level,
+        None => ctx
+            .global_services
+            .llm_resolver
+            .task_effort_for(LlmScene::Title, &main_call),
+    };
     let title_model = title_call
         .as_ref()
         .map(|c| c.model.clone())
@@ -925,6 +917,7 @@ async fn run_chat_turn_with_message_and_tool_definitions(
     let speed = ctx.resolve_speed(&thinking_model_id);
     let mut context_config = ctx.config.context.clone();
     context_config.compaction_model = compaction_call.model.clone();
+    context_config.compaction_thinking_level = compaction_call.thinking_level;
 
     let planned_messages = drain_planned_turn_messages(ctx, input_message);
     if let Err(error) = ctx.global_services.model_catalog.with_catalog(|catalog| {
@@ -970,9 +963,8 @@ async fn run_chat_turn_with_message_and_tool_definitions(
     maybe_spawn_semantic_session_title(
         &ctx.session_runtime.session,
         &planned_messages,
-        session_title_provider,
-        session_title_model,
-        session_title_output_limit,
+        session_title_call,
+        title_thinking_level,
         root_event_emitter.clone(),
         session_id.clone(),
     );
@@ -1055,11 +1047,17 @@ async fn run_chat_turn_with_message_and_tool_definitions(
         tool_definitions,
         context_config: context_config.clone(),
         compaction_provider: Some(compaction_provider.clone()),
+        compaction_catalog_id: Some(compaction_call.catalog_id.clone()),
         compaction_output_limit,
         compaction_input_budget,
         title_provider: title_provider.clone(),
         title_model,
         title_output_limit,
+        title_thinking_level,
+        fallback_compaction_level: ctx
+            .global_services
+            .llm_resolver
+            .task_effort_for(LlmScene::Compaction, &main_call),
         agent_trail_dir: ctx
             .scope_services
             .agent_trail_dir

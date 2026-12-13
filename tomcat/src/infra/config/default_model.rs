@@ -5,70 +5,108 @@ use crate::infra::config::with_config_lock;
 use crate::infra::platform::write_file_atomic;
 use crate::{validate_config, AppConfig, AppError};
 
-/// Writes one `[llm]` model selection (`default_model`, `title_model`). With
-/// `only_if_unset` the write happens only when the file has no non-blank value, and
-/// the check runs under the same config lock, so concurrent first saves cannot
-/// overwrite each other. Returns whether the file was written.
-pub fn write_llm_model_key(
-    config_path: &Path,
-    key: &str,
-    model_id: &str,
-    only_if_unset: bool,
-) -> Result<bool, AppError> {
-    with_config_lock(config_path, || {
-        let content = match std::fs::read_to_string(config_path) {
-            Ok(content) => content,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(error) => return Err(error.into()),
-        };
-        let mut value: toml::Value = content
-            .parse()
-            .map_err(|error: toml::de::Error| AppError::Config(error.to_string()))?;
-        let root = value
-            .as_table_mut()
-            .ok_or_else(|| AppError::Config(tr("config.rootTable", &[])))?;
-        let llm = root
-            .entry("llm")
-            .or_insert_with(|| toml::Value::Table(Default::default()))
-            .as_table_mut()
-            .ok_or_else(|| AppError::Config(tr("config.llmTableMissing", &[])))?;
-        if only_if_unset
-            && llm
-                .get(key)
-                .and_then(toml::Value::as_str)
-                .is_some_and(|current| !current.trim().is_empty())
-        {
-            return Ok(false);
-        }
-        llm.insert(key.to_string(), toml::Value::String(model_id.to_string()));
+use super::ModelRole;
+use crate::core::llm::ThinkingLevel;
+use std::num::NonZeroU32;
 
-        let rendered =
-            toml::to_string_pretty(&value).map_err(|error| AppError::Config(error.to_string()))?;
-        let check: AppConfig =
-            toml::from_str(&rendered).map_err(|error| AppError::Config(error.to_string()))?;
-        validate_config(&check)?;
-        write_file_atomic(config_path, rendered.as_bytes())?;
-        Ok(true)
-    })
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Selection {
+    Main,
+    Utility,
+    Compaction,
+    Child(ModelRole),
 }
 
-pub(crate) fn write_subagent_settings(
+impl Selection {
+    pub(crate) const TASKS: [Self; 5] = [
+        Self::Utility,
+        Self::Compaction,
+        Self::Child(ModelRole::PlanReviewer),
+        Self::Child(ModelRole::Explorer),
+        Self::Child(ModelRole::Worker),
+    ];
+
+    pub(crate) fn keys(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Main => ("llm.default_model", ""),
+            Self::Utility => ("llm.title_model", "llm.title_thinking_level"),
+            Self::Compaction => (
+                "context.compaction_model",
+                "context.compaction_thinking_level",
+            ),
+            Self::Child(ModelRole::Explorer) => (
+                "subagents.explorer.model",
+                "subagents.explorer.thinking_level",
+            ),
+            Self::Child(ModelRole::PlanReviewer) => (
+                "subagents.plan_reviewer.model",
+                "subagents.plan_reviewer.thinking_level",
+            ),
+            Self::Child(ModelRole::Worker) => {
+                ("subagents.worker.model", "subagents.worker.thinking_level")
+            }
+        }
+    }
+
+    pub(crate) fn selected(self, cfg: &AppConfig) -> Option<String> {
+        match self {
+            Self::Main => Some(cfg.llm.default_model.clone()),
+            Self::Utility => cfg.llm.title_model.clone(),
+            Self::Compaction => Some(cfg.context.compaction_model.clone()),
+            Self::Child(role) => role.selected(cfg),
+        }
+        .filter(|id| !id.trim().is_empty())
+    }
+}
+
+pub(crate) fn environment_locked(key: &str) -> bool {
+    if super::saved_configuration_only() {
+        return false;
+    }
+    if key == "subagents.plan_reviewer.model" && ModelRole::PlanReviewer.env_override().is_some() {
+        return true;
+    }
+    let name = format!("TOMCAT__{}", key.replace('.', "__"));
+    std::env::vars_os().any(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(&name))
+}
+
+/// An absent patch leaves a field untouched; a present None clears it.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct SelectionPatch<'a> {
+    pub model: Option<Option<&'a str>>,
+    pub effort: Option<Option<ThinkingLevel>>,
+    pub max_per_session: Option<NonZeroU32>,
+    pub max_total: Option<NonZeroU32>,
+    pub only_if_unset: bool,
+}
+
+pub(crate) fn write_selection(
     path: &Path,
-    role: super::ModelRole,
-    model: Option<Option<&str>>,
-    thinking_level: Option<Option<crate::core::llm::ThinkingLevel>>,
-    max_per_session: Option<std::num::NonZeroU32>,
-    max_total: Option<std::num::NonZeroU32>,
-) -> Result<(), AppError> {
-    if (max_per_session.is_some() || max_total.is_some()) && role != super::ModelRole::Worker {
+    role: Selection,
+    patch: SelectionPatch<'_>,
+    validate: impl FnOnce(&AppConfig) -> Result<(), AppError>,
+) -> Result<bool, AppError> {
+    let (model_key, effort_key) = role.keys();
+    let limits = patch.max_per_session.is_some() || patch.max_total.is_some();
+    if limits && role != Selection::Child(ModelRole::Worker) {
         return Err(AppError::Config(
             "Concurrency limits are Worker-only settings".into(),
         ));
     }
-    if thinking_level.is_some() && role != super::ModelRole::Worker {
-        return Err(AppError::Config(
-            "thinkingLevel is a Worker-only setting".into(),
-        ));
+    if role != Selection::Main {
+        for (key, changed) in [
+            (model_key, patch.model.is_some()),
+            (effort_key, patch.effort.is_some()),
+        ] {
+            if changed && environment_locked(key) {
+                return Err(AppError::Config(format!(
+                    "{key} is controlled by the environment"
+                )));
+            }
+        }
+    }
+    if patch.model.flatten().is_some_and(|m| m.trim().is_empty()) {
+        return Err(AppError::Config(tr("model.defaultRequired", &[])));
     }
     with_config_lock(path, || {
         let text = match std::fs::read_to_string(path) {
@@ -77,33 +115,68 @@ pub(crate) fn write_subagent_settings(
             Err(e) => return Err(e.into()),
         };
         let mut doc: toml::Table =
-            toml::from_str(&text).map_err(|e| AppError::Config(e.to_string()))?;
-        let table = doc
-            .entry("subagents")
-            .or_insert_with(|| toml::Value::Table(Default::default()))
-            .as_table_mut()
-            .ok_or_else(|| AppError::Config("expected [subagents] table".into()))?;
-        let section = table
-            .entry(role.key())
-            .or_insert_with(|| toml::Value::Table(Default::default()))
-            .as_table_mut()
-            .ok_or_else(|| {
-                AppError::Config(format!("expected [subagents.{}] table", role.key()))
-            })?;
+            toml::from_str(&text).map_err(|_| AppError::Config("Invalid configuration".into()))?;
+        let (table, model) = model_key.rsplit_once('.').unwrap();
+        let effort = effort_key.rsplit('.').next().unwrap();
+        let legacy = if role == Selection::Child(ModelRole::PlanReviewer)
+            && patch.model.is_none()
+            && patch.effort.flatten().is_some()
+            && doc
+                .get("subagents")
+                .and_then(|s| s.get("plan_reviewer"))
+                .is_none()
+        {
+            if environment_locked("reviewer.model_override") && !environment_locked(model_key) {
+                return Err(AppError::Config(
+                    "Cannot migrate environment-only reviewer selection".into(),
+                ));
+            }
+            doc.get("reviewer")
+                .and_then(|v| v.get("model_override"))
+                .and_then(toml::Value::as_str)
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        let mut section = &mut doc;
+        for key in table.split('.') {
+            section = section
+                .entry(key)
+                .or_insert_with(|| toml::Value::Table(Default::default()))
+                .as_table_mut()
+                .ok_or_else(|| {
+                    AppError::Config(tr("config.sectionTable", &[("section", table)]))
+                })?;
+        }
+        if patch.only_if_unset
+            && section
+                .get(model)
+                .and_then(toml::Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty())
+        {
+            return Ok(false);
+        }
+        if !limits
+            && patch.model.is_none()
+            && patch.effort.flatten().is_none()
+            && (patch.effort.is_none() || !section.contains_key(effort))
+        {
+            return Ok(false);
+        }
+        if let Some(id) = legacy {
+            section.insert(model.into(), id.into());
+        }
         for (key, value) in [
-            ("max_per_session", max_per_session),
-            ("max_total", max_total),
+            ("max_per_session", patch.max_per_session),
+            ("max_total", patch.max_total),
         ] {
             if let Some(value) = value {
                 section.insert(key.into(), i64::from(value.get()).into());
             }
         }
         for (key, change) in [
-            ("model", model),
-            (
-                "thinking_level",
-                thinking_level.map(|v| v.map(|t| t.as_str())),
-            ),
+            (model, patch.model.map(|v| v.map(str::trim))),
+            (effort, patch.effort.map(|v| v.map(|t| t.as_str()))),
         ] {
             match change {
                 Some(Some(value)) => {
@@ -115,11 +188,60 @@ pub(crate) fn write_subagent_settings(
                 None => {}
             }
         }
-        let text = toml::to_string_pretty(&doc).map_err(|e| AppError::Config(e.to_string()))?;
-        validate_config(&toml::from_str(&text).map_err(|e| AppError::Config(e.to_string()))?)?;
-        write_file_atomic(path, text.as_bytes())?;
-        Ok(())
+        let rendered = toml::to_string_pretty(&doc).map_err(|e| AppError::Config(e.to_string()))?;
+        let cfg: AppConfig = toml::from_str(&rendered)
+            .map_err(|_| AppError::Config("Invalid role configuration".into()))?;
+        validate_config(&cfg)?;
+        validate(&cfg)?;
+        write_file_atomic(path, rendered.as_bytes())?;
+        Ok(true)
     })
+}
+
+pub fn write_llm_model_key(
+    path: &Path,
+    key: &str,
+    model_id: &str,
+    only_if_unset: bool,
+) -> Result<bool, AppError> {
+    let role = match key {
+        "default_model" => Selection::Main,
+        "title_model" => Selection::Utility,
+        _ => return Err(AppError::Config("Unknown selection".into())),
+    };
+    write_selection(
+        path,
+        role,
+        SelectionPatch {
+            model: Some(Some(model_id)),
+            only_if_unset,
+            ..Default::default()
+        },
+        |_| Ok(()),
+    )
+}
+
+pub(crate) fn write_subagent_settings(
+    path: &Path,
+    role: ModelRole,
+    model: Option<Option<&str>>,
+    effort: Option<Option<ThinkingLevel>>,
+    max_per_session: Option<NonZeroU32>,
+    max_total: Option<NonZeroU32>,
+) -> Result<(), AppError> {
+    write_selection(
+        path,
+        Selection::Child(role),
+        SelectionPatch {
+            model,
+            effort,
+            max_per_session,
+            max_total,
+            ..Default::default()
+        },
+        |_| Ok(()),
+    )
+    .map(|_| ())
 }
 
 /// 清掉磁盘配置中恰好等于被删除模型的选择，并返回被清理的配置键。

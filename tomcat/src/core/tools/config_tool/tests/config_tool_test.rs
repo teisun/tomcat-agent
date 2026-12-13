@@ -41,15 +41,34 @@ fn read_allowlist_covers_documented_keys() {
 }
 
 #[test]
-fn read_hardcoded_deny_overrides_allowlist() {
+fn read_rejects_secrets_unknown_keys_and_whole_sections() {
     for k in [
         "llm.api_key",
         "llm.api_key_env",
-        "security.audit_log_retention_days",
-        "storage.work_dir",
+        "security",
+        "storage.work_dir.extra",
+        "llm",
+        "subagents.worker",
+        "llm.proxy.secret",
     ] {
         assert!(!is_readable(k), "{k} must be denied");
     }
+}
+
+#[test]
+fn sensitive_addresses_show_only_origins() {
+    let mut cfg = crate::AppConfig::default();
+    cfg.llm.proxy =
+        Some("https://a:not-for-output@proxy.example:8123/hidden?token=private#hash".into());
+    cfg.llm.api_base_fallback = Some("malformed private address".into());
+    assert_eq!(
+        config_get_impl("llm.proxy", &cfg).unwrap(),
+        "https://proxy.example:8123"
+    );
+    assert_eq!(
+        config_get_impl("llm.api_base_fallback", &cfg).unwrap(),
+        "configured"
+    );
 }
 
 #[test]
@@ -93,6 +112,345 @@ fn array_fields_classification() {
     assert!(is_array_field("primitive.bash_forbidden"));
     assert!(!is_array_field("log.level"));
     assert!(!is_array_field("llm.default_model"));
+}
+
+#[derive(Default)]
+struct RecordConfirm(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl UserConfirmationProvider for RecordConfirm {
+    async fn confirm(
+        &self,
+        _: PrimitiveOperation,
+        preview: &str,
+        _: &str,
+    ) -> Result<bool, AppError> {
+        self.0.lock().unwrap().push(preview.into());
+        Ok(true)
+    }
+}
+
+#[tokio::test]
+async fn previews_hide_proxy_credentials_and_describe_effective_timing() {
+    use crate::infra::i18n::tr;
+    let dir = TempDir::new().unwrap();
+    let path = empty_config(&dir);
+    let source = std::fs::read_to_string(&path).unwrap().replace("[llm]", "[llm]\nproxy='https://me:old-secret@old.example:8080/secret-path?credential=hidden'\ntitle_model=''");
+    std::fs::write(&path, source).unwrap();
+    let prompts = Arc::new(RecordConfirm::default());
+    let mut ctx = ConfigToolContext::new(path.clone(), prompts.clone());
+    ctx.service = true;
+    for (key, value) in [
+        ("log.file_enabled", "true"),
+        ("llm.proxy", "https://new.example:8081"),
+        ("plan.lock_timeout_ms", "250"),
+        ("tools.read.max_bytes", "300"),
+    ] {
+        let result = config_set_impl(key, value, &ctx).await.unwrap();
+        assert!(
+            result.applied
+                && result
+                    .message
+                    .contains(&tr("configTool.restartService", &[]))
+        );
+        assert!(!result.message.contains("old-secret"));
+    }
+    config_set_impl("context.compaction_model", "gpt-5.4", &ctx)
+        .await
+        .unwrap();
+    config_set_impl("context.compaction_thinking_level", "medium", &ctx)
+        .await
+        .unwrap();
+    let previews = prompts.0.lock().unwrap();
+    assert_eq!(previews.len(), 6);
+    assert!(previews[1].contains("https://old.example:8080"));
+    assert!(previews[1].contains(&tr("configTool.proxyNotice", &[])));
+    for secret in ["old-secret", "secret-path", "hidden"] {
+        assert!(!previews.join("\n").contains(secret));
+    }
+    assert!(previews[4].contains(&tr("configTool.titleTasks", &[])));
+    assert!(!previews[5].contains(&tr("configTool.titleTasks", &[])));
+}
+
+#[tokio::test]
+async fn exact_permissions_and_typed_settings() {
+    use crate::core::tools::config_tool::allowlist::KEYS;
+    let dir = TempDir::new().unwrap();
+    let p = empty_config(&dir);
+    let confirmations = Arc::new(RecordConfirm::default());
+    let ctx = ConfigToolContext::new(p.clone(), confirmations.clone());
+    let mut source = std::fs::read_to_string(&p).unwrap();
+    source.push_str("\n[security]\ndefault_plugin_permission_level='normal'\n");
+    std::fs::write(&p, &source).unwrap();
+    let cfg = load_config_toml_file(&p).unwrap();
+    let mut keys = std::collections::HashSet::new();
+    for &(key, _) in KEYS {
+        assert!(keys.insert(key));
+        assert!(config_get_impl(key, &cfg).is_ok(), "{key}");
+        assert!(!key.contains("api_key"));
+        if key.starts_with("security.") || key.starts_with("storage.") {
+            assert!(!is_writable(key));
+        }
+        if !is_writable(key) {
+            assert!(
+                matches!(
+                    config_set_impl(key, "trusted", &ctx).await,
+                    Err(AppError::Permission(_))
+                ),
+                "{key}"
+            );
+        }
+        if is_array_field(key) {
+            assert!(config_set_impl(key, "[]", &ctx).await.is_err());
+        }
+    }
+    assert!(confirmations.0.lock().unwrap().is_empty());
+    assert!(keys.remove("workspace"));
+    assert_eq!(keys.len(), 129);
+    assert_eq!(keys.iter().filter(|k| is_writable(k)).count(), 60);
+    assert_eq!(keys.iter().filter(|k| is_array_field(k)).count(), 10);
+    assert_eq!(
+        config_get_impl("security.default_plugin_permission_level", &cfg).unwrap(),
+        "normal"
+    );
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), source);
+    let scalars = [
+        ("ui.language", "zh-CN"),
+        ("context.layer0_single_result_max_chars", "1234"),
+        ("context.layer0_placeholder_threshold_chars", "123"),
+        ("llm.retry_count", "5"),
+        ("llm.max_concurrent_requests", "8"),
+        ("llm.proxy", "https://example.org:444"),
+        ("log.file_enabled", "true"),
+        ("plan.lock_timeout_ms", "1500"),
+        ("skills.prompt_budget_pct", "3"),
+        ("connector.mcp.startup_timeout_ms", "31000"),
+        ("connector.mcp.call_timeout_ms", "125000"),
+        ("tools.read.max_bytes", "128"),
+        ("tools.bash.max_output_chars", "512"),
+        ("serve.max_sessions", "2"),
+        ("tools.web_search.count", "7"),
+        ("tools.web_search.country", "CN"),
+        ("tools.web_search.language", "zh"),
+        ("tools.web_search.freshness", "day"),
+        ("tools.web_search.cache_ttl_secs", "333"),
+        ("tools.web_search.cache_capacity", "8"),
+        ("tools.web_search.timeout_ms", "9000"),
+        ("tools.web_fetch.max_redirects", "5"),
+        ("tools.web_fetch.fetch_timeout_ms", "45000"),
+        ("tools.web_fetch.max_http_content_bytes", "30000"),
+        ("tools.web_fetch.max_markdown_chars", "15000"),
+        ("tools.web_fetch.markdown_head_chars", "1500"),
+        ("tools.web_fetch.cache_ttl_secs", "500"),
+        ("tools.web_fetch.cache_capacity_bytes", "200000"),
+    ];
+    let mut expected: std::collections::HashSet<_> = scalars.iter().map(|(k, _)| *k).collect();
+    expected.extend([
+        "context.compaction_model",
+        "context.compaction_thinking_level",
+        "llm.title_model",
+        "llm.title_thinking_level",
+        "subagents.plan_reviewer.model",
+        "subagents.plan_reviewer.thinking_level",
+        "subagents.explorer.model",
+        "subagents.explorer.thinking_level",
+        "subagents.worker.model",
+        "subagents.worker.thinking_level",
+        "workspace.workspace_roots",
+        "workspace.entries",
+        "workspace.project_resource_dir",
+        "primitive.path_rules",
+        "primitive.bash_approval_required",
+        "primitive.bash_forbidden",
+        "session.default_mode",
+        "log.level",
+        "preflight.auto_install_search_tools",
+        "preflight.show_search_tools_ui",
+        "preflight.show_git_ui",
+        "context.context_window_fallback",
+        "context.output_reserve_tokens",
+        "context.keep_recent_turns",
+        "context.current_tail_compactable_min_chars",
+        "context.current_tail_single_result_max_chars",
+        "context.compaction_max_tokens",
+        "plugin.auto_load",
+        "tools.web_search.backends",
+        "tools.web_search.domain_filter",
+        "tools.web_search.blocked_domains",
+        "tools.web_search.allowed_domains",
+    ]);
+    assert_eq!(
+        keys.iter()
+            .copied()
+            .filter(|k| is_writable(k))
+            .collect::<std::collections::HashSet<_>>(),
+        expected
+    );
+    let deny = ConfigToolContext::new(p.clone(), Arc::new(DenyAllConfirmation));
+    for (k, v) in scalars {
+        let before = std::fs::read(&p).unwrap();
+        assert!(!config_set_impl(k, v, &deny).await.unwrap().applied);
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+        assert!(config_set_impl(k, v, &ctx).await.unwrap().applied, "{k}");
+        let got = config_get_impl(k, &load_config_toml_file(&p).unwrap()).unwrap();
+        assert_eq!(
+            got,
+            serde_json::from_str::<serde_json::Value>(v).unwrap_or_else(|_| v.into()),
+            "{k}"
+        );
+    }
+    let saved = std::fs::read(&p).unwrap();
+    for (k, v) in [
+        ("ui.language", "xx"),
+        ("llm.proxy", "https://user:pw@example.org"),
+        ("log.file_enabled", "1"),
+        ("serve.max_sessions", "0"),
+        ("tools.web_search.count", "21"),
+        ("tools.web_search.language", "eng"),
+        ("tools.web_search.freshness", "maybe"),
+        ("llm.retry_count", "-1"),
+    ] {
+        let err = config_set_impl(k, v, &ctx).await.unwrap_err();
+        assert!(!err.to_string().contains("user:pw"));
+    }
+    assert_eq!(std::fs::read(&p).unwrap(), saved);
+}
+
+#[tokio::test]
+async fn append_normalizes_and_keeps_legacy_search_order() {
+    let dir = TempDir::new().unwrap();
+    let p = empty_config(&dir);
+    let mut ctx = ConfigToolContext::new(p.clone(), Arc::new(AllowAllConfirmation));
+    let order: crate::core::tools::web_search::SearchOrder = Default::default();
+    ctx.search_order = Some(order.clone());
+    let text = std::fs::read_to_string(&p).unwrap() + "\n[tools.web_search]\nbackend='brave'\n";
+    std::fs::write(&p, text).unwrap();
+    crate::ext::plugin::builtin::materialize_builtin_plugins(&load_config_toml_file(&p).unwrap())
+        .unwrap();
+    for (k, v) in [
+        ("tools.web_search.backends", "tavily"),
+        ("plugin.auto_load", "tomcat.web-search-backends"),
+        ("tools.web_search.domain_filter", "EXAMPLE.org."),
+        ("tools.web_search.blocked_domains", "x.org"),
+        ("tools.web_search.allowed_domains", "y.org"),
+    ] {
+        assert!(config_set_impl(k, v, &ctx).await.unwrap().applied);
+        assert!(config_set_impl(k, v, &ctx).await.is_err());
+    }
+    let cfg = load_config_toml_file(&p).unwrap();
+    assert_eq!(cfg.tools.web_search.domain_filter, ["example.org"]);
+    assert_eq!(cfg.tools.web_search.backend, "brave");
+    assert_eq!(cfg.tools.web_search.backends, *order.read());
+    assert_eq!(order.read().as_ref().unwrap(), &["brave", "tavily"]);
+    for (k, v) in [
+        ("tools.web_search.backends", "unknown"),
+        ("plugin.auto_load", "unknown"),
+        ("tools.web_search.domain_filter", "invalid"),
+    ] {
+        assert!(config_set_impl(k, v, &ctx).await.is_err());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_appends_and_settings_patches_preserve_each_other() {
+    use crate::infra::config::{Selection, SelectionPatch};
+    let dir = TempDir::new().unwrap();
+    let path = empty_config(&dir);
+    let mut jobs = tokio::task::JoinSet::new();
+    for i in 0..10 {
+        let p = path.clone();
+        jobs.spawn(async move {
+            let ctx = ConfigToolContext::new(p.clone(), Arc::new(AllowAllConfirmation));
+            match i {
+                0 => crate::core::llm::admin::save_role_settings(
+                    &load_config_toml_file(&p).unwrap(),
+                    &p,
+                    Selection::Utility,
+                    SelectionPatch {
+                        model: Some(Some("gpt-5.4")),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+                1 => assert!(
+                    config_set_impl("llm.title_thinking_level", "low", &ctx)
+                        .await
+                        .unwrap()
+                        .applied
+                ),
+                _ => assert!(
+                    config_set_impl(
+                        "tools.web_search.domain_filter",
+                        &format!("d{i}.example.org"),
+                        &ctx
+                    )
+                    .await
+                    .unwrap()
+                    .applied
+                ),
+            }
+        });
+    }
+    while let Some(job) = jobs.join_next().await {
+        job.unwrap();
+    }
+    let cfg = load_config_toml_file(&path).unwrap();
+    assert_eq!(cfg.tools.web_search.domain_filter.len(), 8);
+    assert_eq!(cfg.llm.title_model.as_deref(), Some("gpt-5.4"));
+    assert_eq!(
+        cfg.llm.title_thinking_level,
+        Some(crate::ThinkingLevel::Low)
+    );
+}
+
+#[tokio::test]
+async fn role_changes_are_confirmed_and_refresh_only_after_success() {
+    use crate::infra::config::Selection;
+    let dir = TempDir::new().unwrap();
+    let path = empty_config(&dir);
+    let mut ctx = ConfigToolContext::new(path.clone(), Arc::new(AllowAllConfirmation));
+    let deny = ConfigToolContext::new(path.clone(), Arc::new(DenyAllConfirmation));
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = calls.clone();
+    ctx.refresh = Some(Arc::new(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }));
+    for role in Selection::TASKS {
+        let (model, level) = role.keys();
+        for (key, value) in [(model, "gpt-5.4"), (level, "low")] {
+            assert!(!config_set_impl(key, value, &deny).await.unwrap().applied);
+            assert!(config_set_impl(key, value, &ctx).await.unwrap().applied);
+            assert_eq!(
+                config_get_impl(key, &load_config_toml_file(&path).unwrap()).unwrap(),
+                value
+            );
+        }
+        assert!(config_set_impl(model, "missing-model", &ctx).await.is_err());
+        assert!(config_set_impl(level, "unknown", &ctx).await.is_err());
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 10);
+    ctx.refresh = Some(Arc::new(|| Err(AppError::Config("private".into()))));
+    let mut numeric =
+        crate::test_support::TestModelOverride::gpt54_openai_responses("OPENAI_API_KEY");
+    numeric.id = "123";
+    crate::test_support::write_models_override(dir.path(), &[numeric]);
+    let saved = config_set_impl("llm.title_model", "123", &ctx)
+        .await
+        .unwrap();
+    assert!(saved.applied && !saved.message.contains("private"));
+    assert_eq!(
+        saved.message,
+        crate::infra::i18n::tr("configTool.roleDeferred", &[])
+    );
+    assert_eq!(
+        load_config_toml_file(&path)
+            .unwrap()
+            .llm
+            .title_model
+            .as_deref(),
+        Some("123")
+    );
 }
 
 fn empty_config(dir: &TempDir) -> std::path::PathBuf {
@@ -348,6 +706,17 @@ async fn config_set_array_path_rule_appends_with_json_value() {
     .into_arc();
     let ctx = ConfigToolContext::new(p.clone(), confirm).with_gate(gate.clone());
     let rule = serde_json::json!({"path": blocked.to_string_lossy(), "mode": "deny"}).to_string();
+    let original = std::fs::read(&p).unwrap();
+    std::fs::write(&p, "[broken").unwrap();
+    assert!(config_set_impl("primitive.path_rules", &rule, &ctx)
+        .await
+        .is_err());
+    assert!(!matches!(
+        gate.check(PrimitiveOperation::Read, blocked.to_str().unwrap())
+            .unwrap(),
+        PermissionDecision::Deny { .. }
+    ));
+    std::fs::write(&p, original).unwrap();
     let outcome = config_set_impl("primitive.path_rules", &rule, &ctx)
         .await
         .unwrap();
@@ -367,6 +736,35 @@ async fn config_set_array_path_rule_appends_with_json_value() {
         "config_set primitive.path_rules 后，同一会话 gate 必须立即 deny，实际: {:?}",
         decision
     );
+}
+
+#[tokio::test]
+async fn command_rules_only_edit_the_confirmed_list() {
+    let dir = TempDir::new().unwrap();
+    let path = empty_config(&dir);
+    let source = "# keep\n[primitive]\nfuture='untouched'\n";
+    std::fs::write(&path, source).unwrap();
+    let allow = ConfigToolContext::new(path.clone(), Arc::new(AllowAllConfirmation));
+    let deny = ConfigToolContext::new(path.clone(), Arc::new(DenyAllConfirmation));
+    for key in [
+        "primitive.bash_forbidden",
+        "primitive.bash_approval_required",
+    ] {
+        let before = std::fs::read(&path).unwrap();
+        for value in [r#""""#, r#""   ""#] {
+            assert!(config_set_impl(key, value, &allow).await.is_err());
+        }
+        assert!(!config_set_impl(key, "^cmd$", &deny).await.unwrap().applied);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(config_set_impl(key, "^cmd$", &allow).await.unwrap().applied);
+        let once = std::fs::read_to_string(&path).unwrap();
+        assert!(once.starts_with(source));
+        assert!(config_set_impl(key, "^cmd$", &allow).await.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), once);
+    }
+    let rules = load_config_toml_file(&path).unwrap().primitive;
+    assert_eq!(rules.bash_forbidden, ["^cmd$"]);
+    assert_eq!(rules.bash_approval_required, ["^cmd$"]);
 }
 
 #[tokio::test]
