@@ -1,8 +1,10 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-14 22:43 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-14 22:44 +0800 | ACTIVE | develop | - |
 
-### 内置 Playwright 恢复与设置页反馈
+### 发布候选：CLI 0.2.25 / EXT 0.2.44
+
+- 发布范围：相对已发布的 `ext-v0.2.43` 仅含 `7cb0a153`。[0.2.44 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0244) 与版本镜像同批提交。平台 VSIX 内置 CLI `0.2.25`，纯扩展需升级外部 CLI 才能使用新的 MCP 行为。
 
 - **DONE**：内置 Playwright 在私有临时目录按锁文件安装，校验通过才发布，后续直接从本地启动。中断可重新加载，不依赖残缺的 `npx` 缓存。设置页切换时只丢弃旧提示，保存、删除等操作仍收到完成回执，断连后可解除忙碌状态。
 - **INTERFACE**：`mcp.json` 中每个来源可用 `startupTimeoutMs` 和 `callTimeoutMs` 覆盖全局默认值（30 秒、120 秒），重新加载后生效。内置依赖准备另有 120 秒，首次安装或修复需要 Node.js 20+ 和 npm，不改写用户配置，不接管自定义 MCP。
