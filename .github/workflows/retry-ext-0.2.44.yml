@@ -1,7 +1,7 @@
 name: Retry extension 0.2.44 macOS arm64 acceptance
 on:
   push:
-    tags: [retry-ext-0.2.44-49329054135]
+    tags: [retry-ext-0.2.44-49329054135-2]
 
 permissions:
   actions: write
@@ -21,5 +21,5 @@ jobs:
           gh api "$api/runs/49329054135" | jq -e '
             .head_sha == "829f238ed3a8c709ef2da0ff1ae626bd7ad65dc4" and
             .path == ".github/workflows/release-ext.yml" and
-            .run_attempt == 1 and .conclusion == "failure"'
-          gh api --method POST "$api/jobs/151795107514/rerun"
+            .run_attempt == 2 and .conclusion == "failure"'
+          gh api --method POST "$api/jobs/151808556495/rerun"
