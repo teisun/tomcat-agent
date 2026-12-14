@@ -7,7 +7,14 @@
 
 本文件区分资料包重放、当前分支受控旅程与正式部署；不代替公司分支验收。
 
-## 本轮推理强度同步（2026-11-14/15）
+## Windows ACP 环境修复（2026-12-14）
+
+- 从 Multica `ed429c7c7` 回迁启动过滤和对应子进程回归。原 `06835b8f5` 宿主基线、迁移 584、两份补丁及其他 30 个目标不变。`host.windows_acp_environment` 记录来源，`host.files` 记录交付文件的哈希。
+- 在干净的原基线上逐份 `git apply --check` 并应用补丁，按清单放入新增文件。32 个目标、两份补丁、两份许可证和两个修复来源文件的 SHA-256 均匹配，交付 Go 文件的 `gofmt -l` 无输出。
+- 在重放后的 `server/` 用 `go-test-with-agent-cli-guard.sh` 运行 `go test -count=1 -run 'Tomcat|^Test(BuildEnv|MergeEnv)' ./pkg/agent ./internal/daemon ./internal/daemon/execenv`，三包通过；`CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./cmd/multica` 通过。
+- 另用带相同修复的开发分支 daemon 和 Tomcat CLI 0.2.24 在 Windows amd64 执行只读任务。终端实际调用 `git --version`，退出码为 0，结果由智能体回传。该检查不等于在 Windows 上部署和验收整个旧基线包。下文为历史校验记录。
+
+## 推理强度同步（2026-11-14/15）
 
 - 原 Multica 基线不变：`06835b8f50606ca3f8bebbb5d07ac8901f831e69`。先重放原包并核对 31 个目标与许可证，再移入本次能力；新包 32 个目标，仅新增一个 `thinking.go` 补丁目标。新增文件与补丁目标不重复。
 - 来源是 Multica `5e36721c` 和 Tomcat `bfea42a7` 基线上的**未提交工作树**，不是新提交；`manifest.json.host.reasoning_effort` 记录当前来源哈希及原基线测试适配。原基线没有新版的任务告警消息机制，保留日志告警/丢弃行为，四项选择测试放在已有 Tomcat daemon 测试中，不扩生产范围。

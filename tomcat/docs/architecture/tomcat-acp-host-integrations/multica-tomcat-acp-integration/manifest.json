@@ -150,7 +150,7 @@
         "status": "A",
         "group": "runtime",
         "delivery": "new-files/server/pkg/agent/tomcat.go",
-        "sha256_after_integration": "ccbc582e405dd625d35541faa3830ba2d326f7b9a6b1e14915afecca9d412605"
+        "sha256_after_integration": "7ff32b27bc7fdf6a00d7962d9db2481eb3f9bb3acdbef82d26d4128852cbafcd"
       },
       {
         "path": "server/pkg/agent/tomcat_integration_test.go",
@@ -164,7 +164,7 @@
         "status": "A",
         "group": "tests",
         "delivery": "tests/new-files/server/pkg/agent/tomcat_test.go",
-        "sha256_after_integration": "c5d041d85ee1b7961e8d459c5919d8ea66209930910a59f2e82c12ff0d22515e"
+        "sha256_after_integration": "f140e000efecdd18de6f37c45297c5eb51083774d42cbd325665fe04bbc8319f"
       },
       {
         "path": "server/pkg/agent/version.go",
@@ -323,6 +323,14 @@
       },
       "scope": "catalog tiers/defaultModelId, one dynamic-thinking registration, confirmed model -> effort -> prompt; session-local persistence and default clearing; no other Agent production changes",
       "test_adaptations": "Preserve the default-unit-test placement of session_config_failed and actual service-version observer identity. The original baseline lacks thinking_level_warning_test.go and persisted warning messages: Tomcat selection tests live in existing tomcat_models_test.go and assert its existing log-and-drop behavior instead; no new warning mechanism. Browser source targets the current branch, not an imported UI migration."
+    },
+    "windows_acp_environment": {
+      "source_revision": "ed429c7c73b1f66110c0a9a3e0a0c729a329c703",
+      "source_sha256": {
+        "server/pkg/agent/tomcat.go": "fd13d0e075bf1240db3be14a1aea8bb962c28d110b62551bfb3e5cdd8a4686ab",
+        "server/pkg/agent/tomcat_test.go": "abffb3b4f1e78c0855b34426abd39cdfaaefe0fa9b701bf4a54607a873fccae0"
+      },
+      "scope": "Backport only the ACP child environment filter and regression test. Preserve the original host API, migration 584 and both existing-file patches."
     }
   },
   "tomcat_source_state": "base revision plus uncommitted reasoning-effort worktree; see host.reasoning_effort"

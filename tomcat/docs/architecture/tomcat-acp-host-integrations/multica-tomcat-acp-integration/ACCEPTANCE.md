@@ -37,7 +37,7 @@
 | 启动策略/人工等待 | 四参数独立透传；推荐答案不是批准，保存不是开工；真实待答卡片取消后撤回，同会话可继续。 |
 | 继续 | 兼容时走 `session/load`；worktree 已销毁时按宿主规则 fresh 或明确失败。 |
 | 结果 | 完成、取消、恢复拒绝、usage partial/unpriced 状态准确。 |
-| Windows | 预启动共享服务后再派任务；不能依赖受管 Job 内临时拉起服务。 |
+| Windows | 预启动共享服务后再派任务；不能依赖受管 Job 内临时拉起服务。运行 `TestTomcatACPExcludesWindowsPseudoVariables`，核对隐藏项被过滤，中文路径、值里的等号和任务 ID 均保留。再用重建后的 Windows daemon 执行只读任务，核对真实工具输出，不能只看任务状态。 |
 
 ## C.1 共享输入与网络接回（目标部署另验）
 

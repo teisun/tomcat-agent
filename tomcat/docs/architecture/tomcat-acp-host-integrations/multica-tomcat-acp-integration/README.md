@@ -16,6 +16,8 @@ Multica daemon / task workspace
 
 ## 1. 交付内容
 
+**Windows 启动修复**：Multica `ed429c7c7` 的增量已回迁到原宿主基线。更新旧包时只需合并 `tomcat.go` 和 `tomcat_test.go` 的对应差异，再重新构建并重启执行机器上的 Multica daemon；不需要更换数据库迁移。下文的推理强度与目录修复记录说明之前各次接入的来源。
+
 - `new-files/server/pkg/agent/tomcat.go`：Tomcat backend 完整实现；`tomcat_models.go`：只读模型发现 adapter。
 - `new-files/server/migrations/`：运行时类型白名单的 up/down 示例；编号必须按公司迁移 ledger 调整。
 - `existing-files.patch`：agent factory、daemon 探测、执行环境、模型和版本登记的增量修改。
@@ -122,6 +124,8 @@ Agent 绑定和执行参数分别负责：
 - `ResumeSessionID`：恢复时使用标准 ACP `session/load`，不是 Hermes 的 `session/resume`。
 
 cwd 必须是执行 daemon 上的现有绝对目录，backend 同时用于 ACP `session/new/load` 和子进程工作目录。不要让共享 Tomcat serve 的进程 cwd 充当任务 cwd。
+
+Windows 可能传入 `=C:=C:\work` 等隐藏环境项。Tomcat 会拒绝这类变量名，导致 `invalid connection environment` 和 `initialize failed: EOF`。只在启动 `tomcat acp` 子进程前移除以 `=` 开头的整项，不修改系统环境，也不删除值中带 `=` 的正常变量。
 
 ## 5. Tomcat 执行账号配置
 

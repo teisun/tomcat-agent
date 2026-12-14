@@ -45,9 +45,10 @@
 
 - 宿主基线：`06835b8f50606ca3f8bebbb5d07ac8901f831e69`
 - 接入提交：`e12a45e59d8bfddf2aba192f163899a9eb290a3b`
-- 本轮配套 Tomcat 源码：`bfea42a7625fee14c1a74e83e2ff471bd8209fb3` 基线加未提交的强度功能工作树；核心文件哈希见 `manifest.json.host.reasoning_effort`。上一轮配套为 `9d7221317e272645128d090bc38151f943d6a2aa`，原接入依赖为 `401b6f0cbd8be8478b5453815450f7ce6ada00e7`。
+- Windows ACP 环境修复：从 Multica `ed429c7c73b1f66110c0a9a3e0a0c729a329c703` 回迁 `server/pkg/agent/tomcat.go` 和 `server/pkg/agent/tomcat_test.go` 的差异。保留旧宿主 API、两份补丁和迁移 584；32 个目标中仅这两项的交付哈希变化。`host.windows_acp_environment.source_sha256` 是来源文件哈希，`host.files` 是重放后的交付哈希。
+- 推理强度配套 Tomcat 源码：`bfea42a7625fee14c1a74e83e2ff471bd8209fb3` 基线加未提交的强度功能工作树；核心文件哈希见 `manifest.json.host.reasoning_effort`。上一轮配套为 `9d7221317e272645128d090bc38151f943d6a2aa`，原接入依赖为 `401b6f0cbd8be8478b5453815450f7ce6ada00e7`。
 - 历史目录修复来源：Multica `3c7b4cde72ab4c8389dcec933e2573855b04cb7e` 的已审工作树；Tomcat `1f0fbf0c` 基线上的当时工作树（当时未提交，不代表本轮状态）。`manifest.json.host.catalog_repair` 保留原修复来源；逐文件 SHA-256 是当前交付内容的精确标识。
-- 上一轮 adapter 来源：Multica `5e36721c1329372d272e8c4b72f4ada2e31115a7`；原清理接线仅语义回迁必要行为。本轮在该基线上回迁三个生产文件的工作树差异；精确来源与每个目标文件哈希记录在 `manifest.json`，不声称存在未提交的新提交。不导入 Pi、桌面、实时 usage、调度或 native CLI 停机确认扩展。
+- 上一轮 adapter 来源：Multica `5e36721c1329372d272e8c4b72f4ada2e31115a7`；原清理接线仅语义回迁必要行为。推理强度接入时在该基线上回迁三个生产文件的工作树差异；精确来源与每个目标文件哈希记录在 `manifest.json`，不声称存在未提交的新提交。不导入 Pi、桌面、实时 usage、调度或 native CLI 停机确认扩展。
 - `tomcat_test.go` 沿用该提交并将配置失败分类测试放入默认单测；daemon 按旧基线的显式路径约定检查原路径与 Command，按真实 snake_case wire 捕获取消回报，加入 handoff/清理结果/两条取消回报回归；受控集成测试按真实服务版本核对 observer 身份，保留不同版本服务测试选项。
 
 完整哈希与补丁目标文件见 `manifest.json`。
