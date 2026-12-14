@@ -1,0 +1,25 @@
+name: Retry extension 0.2.44 macOS arm64 acceptance
+on:
+  push:
+    tags: [retry-ext-0.2.44-49329054135]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.repository == 'teisun/tomcat-agent' && github.actor == 'teisun' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Retry the unassigned macOS job with the original VSIX artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api=repos/teisun/tomcat-agent/actions
+          gh api "$api/runs/49329054135" | jq -e '
+            .head_sha == "829f238ed3a8c709ef2da0ff1ae626bd7ad65dc4" and
+            .path == ".github/workflows/release-ext.yml" and
+            .run_attempt == 1 and .conclusion == "failure"'
+          gh api --method POST "$api/jobs/151795107514/rerun"
