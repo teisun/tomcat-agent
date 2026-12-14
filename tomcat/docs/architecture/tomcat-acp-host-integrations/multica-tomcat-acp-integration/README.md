@@ -16,7 +16,7 @@ Multica daemon / task workspace
 
 ## 1. 版本与范围
 
-适用基线：[Multica v0.13.0](https://github.com/multica-ai/multica/releases/tag/v0.13.0)（`35b54a374`）。从 [PR #10660](https://github.com/multica-ai/multica/pull/10660) 的 `f276578b5` 提取 Tomcat 改动，未把新版 Multica 整体合入。最低 Tomcat CLI 版本 **0.1.97**。此包提供源码，不含可执行文件、账号和密钥。
+适用基线：[Multica v0.13.0](https://github.com/multica-ai/multica/releases/tag/v0.13.0)（`35b54a374`）。从 [PR #10660](https://github.com/multica-ai/multica/pull/10660) 的 `30412b029` 提取 Tomcat 改动，未把新版 Multica 整体合入。最低 Tomcat CLI 版本 **0.1.97**。此包提供源码，不含可执行文件、账号和密钥。
 
 | 要合入的内容 | 来源 | 目标数 |
 | --- | --- | ---: |
@@ -27,6 +27,8 @@ Multica daemon / task workspace
 目标逐项见 [FILES.md](FILES.md)，来源和 SHA-256 见 [manifest.json](manifest.json)。验证范围见 [VALIDATION.md](VALIDATION.md)，公司验收用 [ACCEPTANCE.md](ACCEPTANCE.md)。
 
 ## 2. 先核对公司代码和迁移记录
+
+**为什么有数据库迁移？** daemon 自动发现本机 CLI 和 ACP 通信本身不需要改表。完整接入还允许用户保存自定义运行时（例如指定命令和固定参数）。这时服务端会把 `tomcat` 写入 `runtime_profile.protocol_family`；原版 v0.13.0 的 `CHECK` 约束不允许这个值。迁移只重建该约束，不新增表或列，不改历史行。仅接入内置运行时是另一种裁剪方案，需同时限制自定义配置的入口和 API，不能照搬完整包后只跳过 SQL。
 
 - **首次接入**：在隔离分支核实公司实际基线，检查同名文件、运行时注册、数据库迁移编号和白名单。补丁不应用于运行中的服务或二进制文件。
 - **从旧包升级**：不要把两版补丁叠加。若已接入 Tomcat，先比较现有实现并只合入差异；复用 v0.13.0 自带的 `Session.CleanupRequired`、`cleanup_unconfirmed` 和取消交接，不再补写这些定义。旧包的 584 与官方 `584_quick_action_optional_target` 同号；若公司已执行旧迁移，先核对历史和实际表结构，不改已执行文件、不篡改 ledger、不盲目执行 down。已经具备等价的 Tomcat 约束时不要重复迁移。
@@ -134,7 +136,8 @@ Tomcat adapter → 仅保留有凭据的原始ID/provider → 原菜单 → agen
 - 目录只证明本地配置及凭据存在，不证明网关、余额或网络可用。
 - 零可用模型、坏配置/JSON、15秒超时、旧命令不支持都报告错误，不伪造空成功或假模型。
 - 创建页复用现有错误标题、原因、刷新、手填ID和默认路径；不新增toast。详情页首次失败可能空态、刷新失败可能保留旧列表而无原因，保持原状。
-- 新任务按 `agent.model` → `MULTICA_TOMCAT_MODEL` → Tomcat 默认选择模型，不默认取列表第一项。没有显式模型覆盖的续接保留会话模型。
+- 新任务按 `agent.model` → `MULTICA_TOMCAT_MODEL` → Tomcat 默认选择模型，不默认取列表第一项。新任务和显式指定模型的续接仍按启动时的模型目录校验推理强度。
+- 未指定模型的续接以会话保存的模型为准。daemon 只查询 `agent.DeferThinkingLevelCheck`；Tomcat Adapter 声明何时延后校验，在 `session/load` 后按实际模型确认推理强度，确认失败不发送 prompt。未声明此能力的后端沿用原校验。
 - 使用统一入口版本的 Tomcat 时，默认入口是执行账号的 `~/.local/bin/tomcat[.exe]`；VS Code 包内文件只作安装/更新素材，不再维护 standalone/bundled 两条默认运行路径。显式 `tomcat.path` / `MULTICA_TOMCAT_PATH` 覆盖仍保留。
 - 构建成功不等于安装，安装不等于运行服务已切换。正式安装、PATH 和重启由用户另行安排；重启会停止全部共享任务，插件维护不会自动重启后台。
 - Multica 使用原生命令 `multica daemon start --profile local-tomcat` 和已有 PATH/登录 shell 发现，不再需要 Tomcat 专用启动脚本。先检查已保存 profile 的 daemon 状态，启动后再确认 `running` 且包含 Tomcat；发现成功不等于注册或接单成功。本迁移包不执行登录、安装或 daemon 启停。

@@ -5,14 +5,20 @@
                             ↓ 独立提取并按旧版接口调整
 运行时 17 项 + 测试 21 项 + 独立文档 51 项
                             ↓ 干净基线重放、核对文件及源码树
-Go / PostgreSQL / Windows、Linux 交叉编译 / 前端与文档测试
+Go 定向回归、静态检查和本机构建 / 隔离 PostgreSQL 迁移验证
 ```
 
 ## 本次范围
 
 验证对象为原版 Multica `35b54a3742bb51bdf5ffa688655367ec98044862` 加本包，不是公司二开分支，也不是 PR 当前使用的新版宿主。PR 来源和逐文件校验值见 [manifest.json](manifest.json)。Tomcat CLI 0.1.97 是协议参考及最低版本，不是本次实机部署记录。旧基线的历史报告随旧版 ZIP 留存，不计入本次通过项。
 
-## 本地结果
+## 续接校验改由 Adapter 决定（`30412b029`）
+
+- 本次在 v0.13.0 上只更新了 3 个运行时目标和 2 个测试目标，新增文件数、交付范围及迁移 `756` 不变。本次提取源码树为 `825f3850f66f56c175141ecd9aa314e61b7723e1`。
+- 经 CLI guard 分批运行 Go 定向回归，覆盖新任务、指定模型续接、使用会话模型续接及其他后端的原有校验。模拟 ACP 对端未确认推理强度时，适配器不会发送 prompt。agent、daemon、execenv、metrics 的 `go vet` 和本机 CLI、服务端构建通过。
+- 隔离 PostgreSQL 17 的 `TestTomcatProtocolFamilyMigration` 实测原约束拒绝 `tomcat`，升级后允许，回退保留历史行并重新拒绝写入，再升级可写入。未连接公司数据库。
+
+## 上一版验证记录（`f276578b5`，非本次复测）
 
 环境：macOS x86_64、Go 1.26.9、PostgreSQL 17、Node 24.18.0、pnpm 10.28.2。具体重放和测试命令见 [README.md](README.md)。
 
@@ -31,4 +37,4 @@ Go / PostgreSQL / Windows、Linux 交叉编译 / 前端与文档测试
 
 - ZIP 的 SHA-256 放在同目录的 `.zip.sha256` 文件中。解压后核对 `host.patches`、`host.licenses`，再按 README 重放。原版 LF 检出才适合按 `host.files` 的 `sha256_before_integration` / `sha256_after_integration` 做逐字节比较；公司自有改动要人工确认，不能为匹配哈希覆盖代码。
 - 本版未跑全仓套件、真实 Tomcat CLI 或付费模型、浏览器交互和界面截图、公司服务及网关验收。显式测试须使用隔离账号、目录、数据库和本地模型服务，不能直接复用生产 daemon。部署检查见 [ACCEPTANCE.md](ACCEPTANCE.md)。
-- 无需把 PR 分支的 819 迁移复制到公司库；也不要在已接入旧包的库中重写迁移历史。合入前以公司迁移记录和当前 `runtime_profile` 约束为准。
+- 无需把 PR 分支的 820 迁移复制到公司库；也不要在已接入旧包的库中重写迁移历史。合入前以公司迁移记录和当前 `runtime_profile` 约束为准。

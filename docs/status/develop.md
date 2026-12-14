@@ -1,6 +1,6 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-14 19:35 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-14 19:58 +0800 | ACTIVE | develop | - |
 
 ### 发布候选：CLI 0.2.24 / EXT 0.2.43
 
@@ -111,9 +111,9 @@ R + 两个 tag → CLI 四包校验 → EXT 四平台原生验收 → GitHub 五
 
 ### Multica 会话推理强度与 ACP 适配包
 
-- **DONE**：将 [Tomcat ACP 适配包](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/README.md) 对齐到 Multica v0.13.0（`35b54a374`），从 `f276578b5` 提取接入改动。运行时、测试和文档补丁分开交付，便于二开项目保留定制内容。
-- **INTERFACE**：最低 Tomcat CLI 版本为 `0.1.97`，复用宿主的 ACP 模型读取和任务清理逻辑。原版基线的首次接入迁移示例改为 `756`；已执行旧版 `584` 的环境须先核对迁移记录和现有约束，不能直接改号重放。
-- **BLOCKED**：无提交阻塞。本次未运行测试，未测覆盖率。既有[验证记录](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/VALIDATION.md)仅适用于原版基线，不替代二开环境验收。
+- **DONE**：[Tomcat ACP 适配包](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/README.md) 基于 Multica v0.13.0（`35b54a374`）同步 [PR #10660](https://github.com/multica-ai/multica/pull/10660) 的 `30412b029`。续接且未指定模型时，由 Tomcat Adapter 在加载会话后校验推理强度，daemon 不再按名称判断。
+- **INTERFACE**：`agent.DeferThinkingLevelCheck` 默认返回 false，不改变其他后端的必需接口。最低 Tomcat CLI 版本仍为 `0.1.97`。原版首次接入的 `756` 迁移只扩展自定义运行时协议白名单；已执行旧版 `584` 的环境须先核对迁移记录和约束，不能直接改号重放。
+- **BLOCKED**：无提交阻塞。ZIP 在干净基线重放后 89 项哈希和源码树一致，Go 定向回归、静态检查、本机构建及隔离 PostgreSQL 迁移测试通过。未测覆盖率，未在公司二开环境部署；见[验证记录](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/VALIDATION.md)。
 
 **旧版接入记录（2026-11-15）**
 

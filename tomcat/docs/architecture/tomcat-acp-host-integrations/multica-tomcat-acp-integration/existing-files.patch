@@ -68,35 +68,35 @@ index e4d64de5465e6c07d61b0540fc62f607af2e404d..9a800b0533c4db17a9eaace29e5dd074
  
  // zcodeDesktopAppBundlePaths discovers the CLI in default Desktop installs.
 diff --git a/server/internal/daemon/daemon.go b/server/internal/daemon/daemon.go
-index c0fb8bf9a7da0c5d0e40c367291e578b19522b36..a871387b6a88baa6c92587d16e9b8ed5b9b006a5 100644
+index c0fb8bf9a7da0c5d0e40c367291e578b19522b36..26fe7905340965fd8f7b88fb6b9d1c195aa7ce63 100644
 --- a/server/internal/daemon/daemon.go
 +++ b/server/internal/daemon/daemon.go
 @@ -8112,6 +8112,7 @@ func skillRefFromBundle(bundle SkillData) SkillRefData {
  // taskModelSelection is what a task actually launches with: the model
  // selector plus the capability overrides that survived validation.
  type taskModelSelection struct {
-+	Resume               bool
++	DeferThinkingCheck   bool
  	Model                string
  	ThinkingLevel        string
  	ServiceTier          string
-@@ -8205,7 +8206,10 @@ func resolveTaskModelSelection(
+@@ -8205,7 +8206,7 @@ func resolveTaskModelSelection(
  	// drop a level: on a lookup error or a fallback/empty catalog we keep the
  	// persisted level and let the CLI object, unless the binary itself has no
  	// such effort flag (MUL-7691).
 -	if sel.ThinkingLevel != "" {
-+	// A resumed Tomcat session owns its model. Without an explicit override,
-+	// the global default is not evidence about that model's supported effort.
-+	// Let the adapter validate against session/load before sending a prompt.
-+	if sel.ThinkingLevel != "" && !(provider == "tomcat" && sel.Resume && sel.Model == "") {
++	if sel.ThinkingLevel != "" && !sel.DeferThinkingCheck {
  		check, err := agent.CheckThinkingLevelWith(loadCatalog, provider, sel.Model, sel.ThinkingLevel)
  		if err != nil {
  			taskLog.Warn("thinking_level: catalog cannot validate; passing through",
-@@ -9457,7 +9461,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
+@@ -9457,7 +9458,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
  		serviceTier = task.Agent.ServiceTier
  	}
  	selection := resolveTaskModelSelection(ctx, provider, agent.NewCommand(entry.Path, profileFixedArgs),
 -		taskModelSelection{Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog)
-+		taskModelSelection{Resume: task.PriorSessionID != "", Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog)
++		taskModelSelection{
++			Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier,
++			DeferThinkingCheck: agent.DeferThinkingLevelCheck(backend, task.PriorSessionID != "", model),
++		}, taskLog)
  	model, thinkingLevel, serviceTier = selection.Model, selection.ThinkingLevel, selection.ServiceTier
  
  	var idleWatchdogTimeout time.Duration
@@ -195,10 +195,27 @@ index 30499231020556db896d018516d6e1bbd1c467b1..e7e3e53778679c8de99cdcc960136121
  		// Amp selects its own models; manual IDs select native modes.
  		return Catalog{Models: []Model{}}, nil
 diff --git a/server/pkg/agent/thinking.go b/server/pkg/agent/thinking.go
-index f0f67065fa2675c599c84bdc8435598e4d81b5a9..422705d5cc478562520ec3388b13b2c2e7850dc6 100644
+index f0f67065fa2675c599c84bdc8435598e4d81b5a9..837bb63141c4b34f18ebe1b31316724faa9114a5 100644
 --- a/server/pkg/agent/thinking.go
 +++ b/server/pkg/agent/thinking.go
-@@ -992,6 +992,8 @@ var providerThinkingEnums = map[string]map[string]bool{
+@@ -701,6 +701,16 @@ func ValidateThinkingLevelWith(loadCatalog func() (Catalog, error), providerType
+ 	return check.Valid, err
+ }
+ 
++// DeferThinkingLevelCheck reports whether the backend will validate effort
++// against the session before prompting instead of using the launch catalog.
++// Backends without this optional capability keep the normal catalog check.
++func DeferThinkingLevelCheck(backend Backend, resume bool, model string) bool {
++	policy, ok := backend.(interface {
++		deferThinkingLevelCheck(resume bool, model string) bool
++	})
++	return ok && policy.deferThinkingLevelCheck(resume, model)
++}
++
+ // ThinkingLevelCheck distinguishes a confirmed rejection from a capability
+ // lookup that failed. Reason describes only confirmed rejections; lookup errors
+ // leave the saved level for the CLI to resolve.
+@@ -992,6 +1002,8 @@ var providerThinkingEnums = map[string]map[string]bool{
  // server accepts any well-formed token for them and lets the daemon's
  // per-model check decide before execution.
  var thinkingDynamicCatalogProviders = map[string]bool{

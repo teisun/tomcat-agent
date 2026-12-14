@@ -7,7 +7,7 @@
     "version": "0.13.0",
     "base_tag": "v0.13.0",
     "base_revision": "35b54a3742bb51bdf5ffa688655367ec98044862",
-    "integration_revision": "f276578b5286a096eeeb4358948a497097a53f41",
+    "integration_revision": "30412b029a687edd2145772a13317e1cb269f5b8",
     "integration_base_revision": "afa432a5f0659184f76dbbaba8fd2383f46f01bf",
     "pull_request": "https://github.com/multica-ai/multica/pull/10660",
     "migration": {
@@ -17,7 +17,7 @@
     },
     "source_notes": [
       "Port the PR delta to v0.13.0, not the full PR branch. Keep native cleanup and reuse the v0.13.0 runtime config test tables.",
-      "Renumber both 819 migrations and all three references in the migration test to 756.",
+      "Renumber both 820 migrations and all three references in the migration test to 756.",
       "Keep only the six docs locales in this release. Adapt README and landing counts to the release wording. The docs patch is separate from runtime and tests."
     ],
     "supplemental_sources": [
@@ -522,7 +522,7 @@
         "group": "runtime",
         "sha256_before_integration": "a9f0015bba7ef39c71663ea68419faf541af96e527111f5e7afe537601998d04",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "fb3a5f9673d030fba095fdfb31c2827424ad4f33d31ffe585026c82ee1b58c37"
+        "sha256_after_integration": "207a023e843ddd74222310677fa3e5294861a73f74e3f67741f2353f82f5e308"
       },
       {
         "path": "server/internal/daemon/execenv/context.go",
@@ -577,7 +577,7 @@
         "group": "tests",
         "sha256_before_integration": "3aff589c1b4615fff4de352e43f297f837bc8b96f6a522c2675dd929e3df80a9",
         "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "810c565ab216130a0ba04e27b1927a6f4b7347016245668ca1e80a647a71ba5f"
+        "sha256_after_integration": "c4d4d5c537fd312b159f9b956925a6f3879b02ac03db509a959cb2e13fcbbdd8"
       },
       {
         "path": "server/internal/daemon/tomcat_models_test.go",
@@ -667,14 +667,14 @@
         "group": "runtime",
         "sha256_before_integration": "2ca77e188ee4c1172747b3f1999369323c14e4c77d4c6fec1cee416e7028d678",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "6bfc26c541acf77ba3b7a0b58b8a6abe9ebcb9399ac04a025099a6fb3b3c9631"
+        "sha256_after_integration": "14bb8f0aae8fe94858f1c2e3d20c1d63680fe135baed2fe028fbaa4ce20cd6c5"
       },
       {
         "path": "server/pkg/agent/tomcat.go",
         "status": "A",
         "group": "runtime",
         "delivery": "new-files/server/pkg/agent/tomcat.go",
-        "sha256_after_integration": "fd13d0e075bf1240db3be14a1aea8bb962c28d110b62551bfb3e5cdd8a4686ab"
+        "sha256_after_integration": "a090e54687b8146eba170ca915541e44fbff3c7df2378152dff485f6bb95325f"
       },
       {
         "path": "server/pkg/agent/tomcat_fixture_test.go",
@@ -709,7 +709,7 @@
         "status": "A",
         "group": "tests",
         "delivery": "tests/new-files/server/pkg/agent/tomcat_test.go",
-        "sha256_after_integration": "abffb3b4f1e78c0855b34426abd39cdfaaefe0fa9b701bf4a54607a873fccae0"
+        "sha256_after_integration": "83c63befc3a370026f617bae21dc0beaca9d219fc45e2674a0e66dd53b225a22"
       },
       {
         "path": "server/pkg/agent/version.go",
@@ -731,7 +731,7 @@
     "patches": [
       {
         "path": "existing-files.patch",
-        "sha256": "40646e37bc0fef253bc2c5c6385c2103907d8a2d2496ad37f9a4104b1aad7e0e",
+        "sha256": "884381af4d127b906f4ad8c6bc48a60d0fa5ca7e95ee3389ebefd5df458a318d",
         "target_paths": [
           "packages/core/agents/mcp-support.ts",
           "packages/core/types/agent.ts",
@@ -750,7 +750,7 @@
       },
       {
         "path": "tests/existing-files.patch",
-        "sha256": "5358b577074939e735885f2fd8966835032c282530802437b9681bc396ab022a",
+        "sha256": "081f49fda89ac7a4bdac3730f0a12cbe88c5e45783663a0d6aad818f50621e09",
         "target_paths": [
           "packages/core/agents/mcp-support.test.ts",
           "packages/views/runtimes/components/runtime-profile-catalog.test.ts",

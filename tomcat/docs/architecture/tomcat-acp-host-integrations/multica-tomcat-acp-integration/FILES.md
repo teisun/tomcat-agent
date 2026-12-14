@@ -3,7 +3,7 @@
 共 **89 个目标**。A 表示新增，M 表示对现有文件打补丁；目标路径相对 Multica 根目录。覆盖前先比对公司定制。
 
 - 基线 `v0.13.0`：`35b54a3742bb51bdf5ffa688655367ec98044862`。
-- [PR #10660](https://github.com/multica-ai/multica/pull/10660)：取 `afa432a5f0659184f76dbbaba8fd2383f46f01bf` → `f276578b5286a096eeeb4358948a497097a53f41` 的差异，不合并新版宿主。
+- [PR #10660](https://github.com/multica-ai/multica/pull/10660)：取 `afa432a5f0659184f76dbbaba8fd2383f46f01bf` → `30412b029a687edd2145772a13317e1cb269f5b8` 的差异，不合并新版宿主。
 - 迁移按 755 之后的 756 编号；同时改迁移测试。沿用该版的执行环境测试表和六种文档语言，不导入其它版本的页面。
 - 另保留 `ed429c7c73b1f66110c0a9a3e0a0c729a329c703` 的 `e2e/tomcat-model-discovery.spec.ts`，仅作显式启用的浏览器场景。
 - 每项交付哈希、原始文件哈希（M）、补丁及许可校验值见 [manifest.json](manifest.json)。
