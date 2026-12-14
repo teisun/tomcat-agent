@@ -1,6 +1,6 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-13 12:01 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-14 19:35 +0800 | ACTIVE | develop | - |
 
 ### 发布候选：CLI 0.2.24 / EXT 0.2.43
 
@@ -109,7 +109,13 @@ R + 两个 tag → CLI 四包校验 → EXT 四平台原生验收 → GitHub 五
 - **市场逐渠道**：[VSCode Marketplace](https://marketplace.visualstudio.com/items?itemName=tomcat-agent.tomcat-vscode-ext) 的 darwin-arm64 / darwin-x64 / linux-x64 / win32-x64 0.2.15 于 21:38 +0800 公开 API 均为 `validated`；四份 CDN 包实际下载，SHA256 全部与 GitHub 对应包一致。初次未传播/未验证的快照保留，未重复上传。**OpenVSX 未发布**：仓库 secrets 未配 `OVSX_PAT`，发布 step `skipped`，版本 API `/api/tomcat-agent/tomcat-vscode-ext/0.2.15` 返回 404；四平台与纯包共五目标均未验收成功。保持该渠道在范围内，由 Mika 协调维护者另行授权凭据配置，不重跑整个发布 job 或覆盖已成功包。
 - **原生与验证边界**：四平台 exact-package job 全过，7 份现有 VSIX/CLI 回执（四平台与三平台旧版升级）与正式包哈希一致；14 张最终宽/窄 PNG、对应 ARIA 及全部 98 份 console 已读回。各平台 workbench 均记录一次测试 harness 市场更新查询 404，不是正式扩展下载；未捕获 JS exception/console.error，不宣称全系统零告警。升级 ARIA 还保留旧的 `Question waiting` live 文本，而回答、计划完成及实际执行断言通过；其持续性未定位，不扩成此次代码修复。本地版本工具 19/19 与版本/tag guards 的仍有效结果复用；仅补制品、渠道、文档与提交边界检查，不重跑无关全仓套件。下方历史失败、收费模型和 Multica 全链路待验仍保留。未强推、改旧 tag/资产、改凭据、安装或重启在用服务；原 `AGENTS.md` 不提交。Cov% 未测量，保持 `-`。
 
-### DONE：Multica 会话推理强度与原版本适配包（2026-11-15）
+### Multica 会话推理强度与 ACP 适配包
+
+- **DONE**：将 [Tomcat ACP 适配包](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/README.md) 对齐到 Multica v0.13.0（`35b54a374`），从 `f276578b5` 提取接入改动。运行时、测试和文档补丁分开交付，便于二开项目保留定制内容。
+- **INTERFACE**：最低 Tomcat CLI 版本为 `0.1.97`，复用宿主的 ACP 模型读取和任务清理逻辑。原版基线的首次接入迁移示例改为 `756`；已执行旧版 `584` 的环境须先核对迁移记录和现有约束，不能直接改号重放。
+- **BLOCKED**：无提交阻塞。本次未运行测试，未测覆盖率。既有[验证记录](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/VALIDATION.md)仅适用于原版基线，不替代二开环境验收。
+
+**旧版接入记录（2026-11-15）**
 
 ```text
 Multica 保存模型/强度 → 下次新建或续接 → ACP 先模型、后强度 → 确认后发任务

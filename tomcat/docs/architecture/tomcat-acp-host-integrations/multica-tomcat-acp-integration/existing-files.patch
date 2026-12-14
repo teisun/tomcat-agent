@@ -1,8 +1,20 @@
+diff --git a/packages/core/agents/mcp-support.ts b/packages/core/agents/mcp-support.ts
+index d6f23ce51269c77656543b9e1a975aeb80226aa8..c0960dc1c559a186efe49038cdac3d0bc7c0fbae 100644
+--- a/packages/core/agents/mcp-support.ts
++++ b/packages/core/agents/mcp-support.ts
+@@ -27,6 +27,7 @@ const MCP_SUPPORTED_PROVIDERS = new Set([
+   "mcode",
+   "devin",
+   "traecli",
++  "tomcat",
+   "dim",
+   "omp",
+   "zcode",
 diff --git a/packages/core/types/agent.ts b/packages/core/types/agent.ts
-index 38d67a6cf659f29590de9702f0165873f0818137..8db282ebb3fa0fa38d91c82c53e81e8ea1fb67b8 100644
+index f91b6795c2f10fa350dcba096226f6cda2ac5975..263c38667e0f28b67316c995d54cd63be6ad4057 100644
 --- a/packages/core/types/agent.ts
 +++ b/packages/core/types/agent.ts
-@@ -124,6 +124,7 @@ export const RUNTIME_PROFILE_PROTOCOL_FAMILIES = [
+@@ -132,6 +132,7 @@ export const RUNTIME_PROFILE_PROTOCOL_FAMILIES = [
    "qoder",
    "qoderclicn",
    "traecli",
@@ -11,10 +23,10 @@ index 38d67a6cf659f29590de9702f0165873f0818137..8db282ebb3fa0fa38d91c82c53e81e8e
    "qwen",
    "qwenpaw",
 diff --git a/server/internal/daemon/agents_probe.go b/server/internal/daemon/agents_probe.go
-index 6e596d96bb9020e697cf934b87ddc4b8282f29e6..fe78d7b96d662a072092f49a1c81e7240b8d028a 100644
+index cd9a5cd0012653317430b9ced9f6a629b164a587..4a55e8637b5550234acd9b9bfc54bf6ef402c7d0 100644
 --- a/server/internal/daemon/agents_probe.go
 +++ b/server/internal/daemon/agents_probe.go
-@@ -218,6 +218,9 @@ var probeAgentCLIs = func() map[string]AgentEntry {
+@@ -221,6 +221,9 @@ var probeAgentCLIs = func() map[string]AgentEntry {
  	if e, ok := probe("MULTICA_HERMES_PATH", "hermes", "MULTICA_HERMES_MODEL"); ok {
  		agents["hermes"] = e
  	}
@@ -25,292 +37,112 @@ index 6e596d96bb9020e697cf934b87ddc4b8282f29e6..fe78d7b96d662a072092f49a1c81e724
  		agents["pi"] = e
  	}
 diff --git a/server/internal/daemon/config.go b/server/internal/daemon/config.go
-index d90b46c1e4b42ba72ba26d51c0cd09cbeecc02c8..8e8dca479314b102b8e1448c321f03c988ca1880 100644
+index e4d64de5465e6c07d61b0540fc62f607af2e404d..9a800b0533c4db17a9eaace29e5dd074a833a76e 100644
 --- a/server/internal/daemon/config.go
 +++ b/server/internal/daemon/config.go
-@@ -973,6 +973,7 @@ func isExecutableFile(path string) bool {
- // descriptor registry (agent.BuiltinRuntimeCommands) so adding a new fork
+@@ -110,7 +110,7 @@ type Config struct {
+ 	CLICommit                      string                // full build revision embedded in the running CLI; empty/unknown if unavailable
+ 	LaunchedBy                     string                // "desktop" when spawned by the Electron app, empty for standalone
+ 	Profile                        string                // profile name (empty = default)
+-	Agents                         map[string]AgentEntry // keyed by provider: claude, codebuddy, codex, copilot, opencode, codearts, deveco, openclaw, hermes, pi, cursor, kimi, reasonix, dsh, kiro, antigravity, qoder, qoderclicn, traecli, grok, qwen, qwenpaw, droid, amp, mcode, muse, devin, dim, zeroclaw, museapp (plus built-in runtime identities from agent.BuiltinRuntimes, e.g. omp)
++	Agents                         map[string]AgentEntry // keyed by provider: claude, codebuddy, codex, copilot, opencode, codearts, deveco, openclaw, hermes, pi, cursor, kimi, reasonix, dsh, kiro, antigravity, qoder, qoderclicn, traecli, tomcat, grok, qwen, qwenpaw, droid, amp, mcode, muse, devin, dim, zeroclaw, museapp (plus built-in runtime identities from agent.BuiltinRuntimes, e.g. omp)
+ 	WorkspacesRoot                 string                // base path for execution envs (default: ~/multica_workspaces)
+ 	HealthPort                     int                   // local HTTP port for health checks (default: 19514)
+ 	MaxConcurrentTasks             int                   // max tasks running in parallel (default: 20)
+@@ -268,7 +268,7 @@ func LoadConfig(overrides Overrides) (Config, error) {
+ 	// can re-run the same discovery on a live daemon (MUL-5439).
+ 	agents := probeAgentCLIs()
+ 	if len(agents) == 0 && !overrides.AllowNoAgents {
+-		return Config{}, fmt.Errorf("no agent CLI found: install claude, codebuddy, codearts, codex, copilot, opencode, deveco, openclaw, hermes, pi, omp, cursor-agent, kimi, reasonix, dsh, kiro-cli, agy, qodercli, qoderclicn, traecli, grok, qwen, qwenpaw, droid, amp, mcode, muse, devin, dim, zeroclaw, or zcode and ensure it is on PATH")
++		return Config{}, fmt.Errorf("no agent CLI found: install claude, codebuddy, codearts, codex, copilot, opencode, deveco, openclaw, hermes, pi, omp, cursor-agent, kimi, reasonix, dsh, kiro-cli, agy, qodercli, qoderclicn, traecli, tomcat, grok, qwen, qwenpaw, droid, amp, mcode, muse, devin, dim, zeroclaw, or zcode and ensure it is on PATH")
+ 	}
+ 
+ 	claudeArgs, err := shellArgsFromEnv("MULTICA_CLAUDE_ARGS")
+@@ -972,7 +972,7 @@ func isExecutableFile(path string) bool {
  // doesn't require editing this list by hand.
  var defaultAgentCommandNames = append([]string{
-+	"tomcat",
  	"claude", "codex", "opencode", "codearts", "deveco", "openclaw", "hermes",
- 	"pi", "cursor-agent", "copilot", "kimi", "reasonix", "dsh", "kiro-cli", "codebuddy", "agy", "qodercli", "qoderclicn", "traecli", "grok", "qwen", "qwenpaw", "mcode", "muse", "dim", "zeroclaw",
+-	"pi", "cursor-agent", "copilot", "kimi", "reasonix", "dsh", "kiro-cli", "codebuddy", "agy", "qodercli", "qoderclicn", "traecli", "grok", "qwen", "qwenpaw", "droid", "amp", "mcode", "muse", "devin", "dim", "zeroclaw", "zcode",
++	"pi", "cursor-agent", "copilot", "kimi", "reasonix", "dsh", "kiro-cli", "codebuddy", "agy", "qodercli", "qoderclicn", "traecli", "tomcat", "grok", "qwen", "qwenpaw", "droid", "amp", "mcode", "muse", "devin", "dim", "zeroclaw", "zcode",
  }, agent.BuiltinRuntimeCommands()...)
+ 
+ // zcodeDesktopAppBundlePaths discovers the CLI in default Desktop installs.
 diff --git a/server/internal/daemon/daemon.go b/server/internal/daemon/daemon.go
-index 3fcb1220c2f3d6c245be99cf70b6475a830940e0..ee5a74e3c31cd57fe361ab1545ec82733a0c86d3 100644
+index c0fb8bf9a7da0c5d0e40c367291e578b19522b36..a871387b6a88baa6c92587d16e9b8ed5b9b006a5 100644
 --- a/server/internal/daemon/daemon.go
 +++ b/server/internal/daemon/daemon.go
-@@ -684,6 +684,9 @@ type Daemon struct {
- 	activeEnvRootsCond *sync.Cond      // signalled when an in-flight env-root GC mutation finishes
- 	activeEnvRoots     map[string]int  // env root path -> reference count (handles reuse paths marked twice)
- 	deletingEnvRoots   map[string]bool // env roots reserved by GC; new tasks wait until the mutation finishes
-+	// Protected by activeEnvRootsMu; keep unconfirmed executions locked until
-+	// this daemon exits, rather than allowing a GC sweep to remove their TMPDIR.
-+	unconfirmedTaskTempLocks []*os.File
- 
- 	activeStoresMu   sync.Mutex
- 	activeStoresCond *sync.Cond      // signalled when an in-flight store deletion finishes, so a blocked markActive can proceed
-@@ -5803,6 +5806,13 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
- 		taskLog.Info("discarding rejected start claim", "error", err)
- 		return
+@@ -8112,6 +8112,7 @@ func skillRefFromBundle(bundle SkillData) SkillRefData {
+ // taskModelSelection is what a task actually launches with: the model
+ // selector plus the capability overrides that survived validation.
+ type taskModelSelection struct {
++	Resume               bool
+ 	Model                string
+ 	ThinkingLevel        string
+ 	ServiceTier          string
+@@ -8205,7 +8206,10 @@ func resolveTaskModelSelection(
+ 	// drop a level: on a lookup error or a fallback/empty catalog we keep the
+ 	// persisted level and let the CLI object, unless the binary itself has no
+ 	// such effort flag (MUL-7691).
+-	if sel.ThinkingLevel != "" {
++	// A resumed Tomcat session owns its model. Without an explicit override,
++	// the global default is not evidence about that model's supported effort.
++	// Let the adapter validate against session/load before sending a prompt.
++	if sel.ThinkingLevel != "" && !(provider == "tomcat" && sel.Resume && sel.Model == "") {
+ 		check, err := agent.CheckThinkingLevelWith(loadCatalog, provider, sel.Model, sel.ThinkingLevel)
+ 		if err != nil {
+ 			taskLog.Warn("thinking_level: catalog cannot validate; passing through",
+@@ -9457,7 +9461,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
+ 		serviceTier = task.Agent.ServiceTier
  	}
-+	if result.FailureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() && err != nil {
-+		result.Comment += "; " + err.Error()
-+		err = nil // Cleanup uncertainty outranks worktree-finalization errors.
-+	}
-+	// Keep cleanup diagnostics deliverable after the parent is cancelled.
-+	finalCtx, finalCancel := context.WithTimeout(context.WithoutCancel(ctx), terminalTaskReportTimeout)
-+	defer finalCancel()
+ 	selection := resolveTaskModelSelection(ctx, provider, agent.NewCommand(entry.Path, profileFixedArgs),
+-		taskModelSelection{Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog)
++		taskModelSelection{Resume: task.PriorSessionID != "", Model: model, ThinkingLevel: thinkingLevel, ServiceTier: serviceTier}, taskLog)
+ 	model, thinkingLevel, serviceTier = selection.Model, selection.ThinkingLevel, selection.ServiceTier
  
- 	// Report usage before any early return — the agent accumulates tokens
- 	// whether the task completes, errors, or is cancelled mid-run by the poll
-@@ -5810,7 +5820,7 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
- 	// runCtx is cancelled, so dropping this on the cancelled path silently
- 	// under-reports billing.
- 	if len(result.Usage) > 0 {
--		if usageErr := d.client.ReportTaskUsage(ctx, task.ID, result.Usage); usageErr != nil {
-+		if usageErr := d.client.ReportTaskUsage(finalCtx, task.ID, result.Usage); usageErr != nil {
- 			taskLog.Warn("report task usage failed", "error", usageErr)
- 		}
- 	}
-@@ -5830,13 +5840,8 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
- 		// run errors stay discarded: on a cancelled run they are expected
- 		// noise (context canceled, killed process), and persisting them would
- 		// stamp a bogus reason on every ordinary mid-run cancel.
--		ack := TaskCancelAck{BranchName: result.BranchName, DurableWorkDir: result.DurableWorkDir}
--		var preserved *worktreePreservedError
--		if errors.As(err, &preserved) {
--			ack.ErrorMessage = preserved.Error()
--			ack.FailureReason = "local_directory_error"
--		}
--		if ackErr := d.client.AckTaskCancelled(ctx, task.ID, ack); ackErr != nil {
-+		ack := taskCancelAcknowledgement(result, err)
-+		if ackErr := d.client.AckTaskCancelled(finalCtx, task.ID, ack); ackErr != nil {
- 			taskLog.Warn("cancel ack failed; server sweeper will finalize", "error", ackErr)
- 		}
- 		return
-@@ -5866,14 +5871,14 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
- 		return
- 	}
- 
--	_ = d.client.ReportProgress(ctx, task.ID, "Finishing task", 2, 2)
-+	_ = d.client.ReportProgress(finalCtx, task.ID, "Finishing task", 2, 2)
- 
- 	// Final pre-completion check: if the server already moved the task to a
- 	// terminal state (completed/failed/cancelled) or deleted the row
- 	// outright, skip reporting — the complete/fail callbacks would fail
- 	// anyway. Reuse shouldInterruptAgent so this guard honors the same
- 	// signals as the in-flight watcher.
--	if status, err := d.client.GetTaskStatus(ctx, task.ID); shouldInterruptAgent(status, err) {
-+	if status, err := d.client.GetTaskStatus(finalCtx, task.ID); shouldInterruptAgent(status, err) {
- 		taskLog.Info("task cancelled during execution, discarding result",
- 			"status", status, "error", err, "branch_name", result.BranchName)
- 		// Same contract as the poll-cancelled path above: the transcript is
-@@ -5885,7 +5890,7 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
- 		// completed/failed rows the complete/fail callback is the
- 		// authoritative channel and a stale run's late ack must not touch
- 		// them.
--		if ackErr := d.client.AckTaskCancelled(ctx, task.ID, TaskCancelAck{BranchName: result.BranchName, DurableWorkDir: result.DurableWorkDir}); ackErr != nil {
-+		if ackErr := d.client.AckTaskCancelled(finalCtx, task.ID, taskCancelAcknowledgement(result, nil)); ackErr != nil {
- 			taskLog.Warn("cancel ack failed; server sweeper will finalize", "error", ackErr)
- 		}
- 		return
-@@ -5923,6 +5928,23 @@ func (d *Daemon) handleTask(ctx context.Context, task Task, slot int) {
- 	}
- }
- 
-+func taskCancelAcknowledgement(result TaskResult, runErr error) TaskCancelAck {
-+	ack := TaskCancelAck{BranchName: result.BranchName, DurableWorkDir: result.DurableWorkDir}
-+	var preserved *worktreePreservedError
-+	if errors.As(runErr, &preserved) {
-+		ack.ErrorMessage = preserved.Error()
-+		ack.FailureReason = "local_directory_error"
-+	}
-+	if result.FailureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() {
-+		ack.ErrorMessage = result.Comment
-+		if preserved != nil {
-+			ack.ErrorMessage += "; " + preserved.Error()
-+		}
-+		ack.FailureReason = result.FailureReason
-+	}
-+	return ack
-+}
-+
- // worktreePreservedError marks a task error that must survive the cancel path:
- // its message names the preserved worktree holding the agent's uncommitted
- // work. Every other error on a cancelled run is expected noise (context
-@@ -8320,6 +8342,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
- 	// in place, leave them behind in the user's tree.
- 	if env.LocalDirectory || env.LocalWorktree != nil {
- 		defer func() {
-+			if taskResult.FailureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() {
-+				return // Preserve files an unconfirmed process may still use.
-+			}
- 			var cleanupErr error
- 			if cerr := execenv.CleanupRuntimeConfig(env.WorkDir, provider); cerr != nil {
- 				cleanupErr = cerr
-@@ -8359,6 +8384,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
- 		return TaskResult{}, fmt.Errorf("prepare task temp dir: %w", err)
- 	}
- 	defer func() {
-+		if taskResult.FailureReason == taskfailure.ReasonProcessCleanupUnconfirmed.String() {
-+			d.activeEnvRootsMu.Lock()
-+			d.unconfirmedTaskTempLocks = append(d.unconfirmedTaskTempLocks, taskTempLock)
-+			d.activeEnvRootsMu.Unlock()
-+			taskResult.Comment += "; task temporary directory preserved at " + taskTempDir + " until daemon exit; check background processes before removal"
-+			return
-+		}
- 		// Drop the execution lock before removing the directory: while it is
- 		// held the GC sweep correctly refuses to touch this directory, so a
- 		// removal that fails here (a file inside still open — the Windows case
-@@ -8972,6 +9004,16 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
- 			FailureReason: failureReason,
- 			Usage:         usageEntries,
- 		}, nil
-+	case "cleanup_unconfirmed":
-+		if env.LocalWorktree != nil {
-+			env.LocalWorktree.AbortWithReason(errors.New(result.Error))
-+		}
-+		return TaskResult{
-+			Status: "blocked", Comment: result.Error,
-+			FailureReason: taskfailure.ReasonProcessCleanupUnconfirmed.String(),
-+			SessionID:     result.SessionID, WorkDir: env.WorkDir, EnvRoot: env.RootDir,
-+			Usage: usageEntries,
-+		}, nil
- 	case "idle_watchdog":
- 		// The idle watchdog force-stopped the run because the backend
- 		// went silent (e.g. claude blocked on a tool call against a
-@@ -9230,6 +9272,8 @@ func shouldRetryWithFreshSession(result agent.Result, priorSessionID string, too
- //   - retry completed without a session id (e.g. all work via tools): take it,
- //     but keep the id EMPTY. Never resurrect the poisoned id as a resumable
- //     success.
-+//   - retry cleanup is unconfirmed: take that result even without a new id.
-+//     Never permit an older ordinary failure to authorize destructive cleanup.
- //   - retry failed AND established no new session: keep `first`. Adopting the
- //     second result here is exactly the bug — a second error lacking the
- //     oversized-image markers would be classified resume-safe and the poisoned
-@@ -9245,7 +9289,7 @@ func reconcileFreshRetryResult(first agent.Result, firstUsage map[string]agent.T
- 	case retry.SessionID != "":
- 		retry.Usage = mergeUsage(firstUsage, retry.Usage)
- 		return retry, retryTools
--	case retry.Status == "completed":
-+	case retry.Status == "completed" || retry.Status == "cleanup_unconfirmed":
- 		retry.Usage = mergeUsage(firstUsage, retry.Usage)
- 		return retry, retryTools
- 	default:
-@@ -9754,14 +9798,24 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
- 		}
- 	}
- 
-+	cleanupUnconfirmed := func() (agent.Result, int32, error) {
-+		return agent.Result{
-+			Status: "cleanup_unconfirmed",
-+			Error:  "Runtime did not confirm process cleanup; background processes may still be running. Check them before manually rerunning this task.",
-+		}, toolCount.Load(), nil
-+	}
-+
- 	select {
--	case result := <-session.Result:
-+	case result, ok := <-session.Result:
- 		stopWatchdog()
- 		waitForDrain()
-+		if !ok && session.CleanupRequired {
-+			return cleanupUnconfirmed()
-+		}
- 		// terminalObserved outranks a watchdog that fired anyway: if the backend
- 		// had already read its authoritative result, this is the real outcome and
- 		// re-tagging it would report a completed run as a hang.
--		if idleWatchdogFired.Load() && !terminalObserved() {
-+		if idleWatchdogFired.Load() && !terminalObserved() && result.Status != "cleanup_unconfirmed" {
- 			// The backend's wait goroutine (e.g. claude.go) translates the
- 			// SIGKILL we delivered via agentCancel into Status="aborted".
- 			// Re-tag it as "idle_watchdog" so runTask routes the
-@@ -9801,6 +9855,9 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
- 				// this is the real outcome, not a hang.
- 				return result, toolCount.Load(), nil
- 			} else if delivered {
-+				if result.Status == "cleanup_unconfirmed" {
-+					return result, toolCount.Load(), nil
-+				}
- 				// The backend's wait goroutine (e.g. claude.go) translates the
- 				// SIGKILL we delivered via agentCancel into Status="aborted".
- 				// Re-tag it so runTask routes the disposition through the
-@@ -9811,6 +9868,9 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
- 				}
- 				return result, toolCount.Load(), nil
- 			}
-+			if session.CleanupRequired {
-+				return cleanupUnconfirmed()
-+			}
- 			return agent.Result{
- 				Status: "idle_watchdog",
- 				Error:  idleWatchdogReason(time.Duration(idleWatchdogThreshold.Load())),
-@@ -9822,14 +9882,23 @@ func (d *Daemon) executeAndDrain(ctx context.Context, backend agent.Backend, pro
- 		// upstream runCtx fired runCancel(); context.DeadlineExceeded is the
- 		// drain deadline expiring on its own.
- 		if errors.Is(drainCtx.Err(), context.Canceled) {
--			if result, _, authoritative := awaitTerminalResult("upstream_context"); authoritative {
-+			if result, delivered, authoritative := awaitTerminalResult("upstream_context"); authoritative || (delivered && result.Status == "cleanup_unconfirmed") {
- 				return result, toolCount.Load(), nil
-+			} else if session.CleanupRequired && !delivered {
-+				return cleanupUnconfirmed()
- 			}
- 			return agent.Result{
- 				Status: "cancelled",
- 				Error:  "task cancelled by upstream context (server cancel or daemon shutdown)",
- 			}, toolCount.Load(), nil
- 		}
-+		if session.CleanupRequired {
-+			agentCancel()
-+			if result, delivered, _ := awaitTerminalResult("drain_timeout"); delivered {
-+				return result, toolCount.Load(), nil
-+			}
-+			return cleanupUnconfirmed()
-+		}
- 		return agent.Result{
- 			Status: "timeout",
- 			Error:  "agent did not produce result within drain timeout",
+ 	var idleWatchdogTimeout time.Duration
 diff --git a/server/internal/daemon/execenv/context.go b/server/internal/daemon/execenv/context.go
-index ac748c9a316747aef6a89e634b140bc5510ec0e4..c0caf1f29403c4a3953b1e510bbeb5c916bb961b 100644
+index 20e2943783417fc8c758a2520cdc20689429b41e..06e5afe6b26900d97c2434882511ae8df6db14de 100644
 --- a/server/internal/daemon/execenv/context.go
 +++ b/server/internal/daemon/execenv/context.go
-@@ -413,6 +413,8 @@ func skillsDirPath(workDir, provider string) string {
+@@ -428,6 +428,8 @@ func skillsDirPath(workDir, provider string) string {
  	case "mcode":
  		// MiniMax Code discovers project-level skills from .minimax/skills/.
  		return filepath.Join(workDir, ".minimax", "skills")
 +	case "tomcat":
 +		return filepath.Join(workDir, ".agents", "skills")
- 	case "muse":
- 		// Muse's native project root: https://meta-models.github.io/muse-code-sdk/next/guides/extend/skills/
- 		return filepath.Join(workDir, ".agents", "skills")
+ 	case "devin":
+ 		return filepath.Join(workDir, ".devin", "skills")
+ 	case "zcode":
 diff --git a/server/internal/daemon/execenv/runtime_config.go b/server/internal/daemon/execenv/runtime_config.go
-index 76e6e338b7716bc1040a7a6906411c3c806b14e1..d2149cfb2320a52a589a81fe13a044a0ecd9d5af 100644
+index 35bd22dae6987b825226e7511db3be642e2c061a..36c82ed1e41e2e2c14c2a516ff81e56379729fa8 100644
 --- a/server/internal/daemon/execenv/runtime_config.go
 +++ b/server/internal/daemon/execenv/runtime_config.go
-@@ -215,7 +215,7 @@ func runtimeConfigPath(workDir, provider string) string {
+@@ -218,7 +218,7 @@ func runtimeConfigPath(workDir, provider string) string {
  		return filepath.Join(workDir, "CODEBUDDY.md")
  	case "qwen":
  		return filepath.Join(workDir, "QWEN.md")
--	case "codex", "copilot", "opencode", "codearts", "deveco", "openclaw", "hermes", "pi", "cursor", "kimi", "reasonix", "dsh", "kiro", "antigravity", "qoder", "qoderclicn", "traecli", "grok", "qwenpaw", "mcode", "muse", "dim", "zeroclaw":
-+	case "codex", "copilot", "opencode", "codearts", "deveco", "openclaw", "hermes", "tomcat", "pi", "cursor", "kimi", "reasonix", "dsh", "kiro", "antigravity", "qoder", "qoderclicn", "traecli", "grok", "qwenpaw", "mcode", "muse", "dim", "zeroclaw":
+-	case "codex", "copilot", "opencode", "codearts", "deveco", "openclaw", "hermes", "pi", "cursor", "kimi", "reasonix", "dsh", "kiro", "antigravity", "qoder", "qoderclicn", "traecli", "grok", "qwenpaw", "droid", "amp", "mcode", "muse", "dim", "zeroclaw", "devin", "museapp", "zcode":
++	case "codex", "copilot", "opencode", "codearts", "deveco", "openclaw", "hermes", "tomcat", "pi", "cursor", "kimi", "reasonix", "dsh", "kiro", "antigravity", "qoder", "qoderclicn", "traecli", "grok", "qwenpaw", "droid", "amp", "mcode", "muse", "dim", "zeroclaw", "devin", "museapp", "zcode":
  		return filepath.Join(workDir, "AGENTS.md")
  	default:
  		return ""
+diff --git a/server/internal/metrics/labels.go b/server/internal/metrics/labels.go
+index fe20515d01eecd98021d38def834f7bc5117066d..4f670a2790f405938be5b48ef33824fc51fa32e3 100644
+--- a/server/internal/metrics/labels.go
++++ b/server/internal/metrics/labels.go
+@@ -180,6 +180,7 @@ var (
+ 		"droid":         "droid",
+ 		"amp":           "amp",
+ 		"traecli":       "traecli",
++		"tomcat":        "tomcat",
+ 		"other":         "other",
+ 	}
+ 	knownTerminalStatuses = map[string]string{
 diff --git a/server/pkg/agent/agent.go b/server/pkg/agent/agent.go
-index cb1fb1236bd1a5854861c9a5a634cf1d06f34df4..2972ef4841f838654553bbe13b42db8059cfd5ae 100644
+index 79b5f49d856a108c4fa94ee82be8e2cc5fedfbe1..5d3beea7808ae95dfc1499484662703fae64a558 100644
 --- a/server/pkg/agent/agent.go
 +++ b/server/pkg/agent/agent.go
-@@ -187,6 +187,9 @@ type Session struct {
- 	// force-stop. The daemon's AgentToolWatchdog documentation states the
- 	// operator-facing consequence.
- 	InterruptBackgroundTools func() bool
-+	// CleanupRequired means Result also acknowledges bounded process cleanup.
-+	// Missing acknowledgement must not authorize automatic continuation.
-+	CleanupRequired bool
- 	// TerminalObserved reports whether the backend has already read its
- 	// authoritative terminal result. Once true the run's outcome is decided and
- 	// no liveness policy may reclassify it, however long the backend then takes
-@@ -391,6 +394,7 @@ var SupportedTypes = []string{
+@@ -460,6 +460,7 @@ var SupportedTypes = []string{
  	"qoder",
  	"qoderclicn",
  	"traecli",
@@ -318,7 +150,7 @@ index cb1fb1236bd1a5854861c9a5a634cf1d06f34df4..2972ef4841f838654553bbe13b42db80
  	"grok",
  	"qwen",
  	"qwenpaw",
-@@ -493,6 +497,8 @@ func New(agentType string, cfg Config) (Backend, error) {
+@@ -569,6 +570,8 @@ func New(agentType string, cfg Config) (Backend, error) {
  		return &qoderBackend{cfg: cfg, defaultExecutable: qoderDefaultBinary(agentType)}, nil
  	case "traecli":
  		return &traecliBackend{cfg: cfg}, nil
@@ -327,7 +159,7 @@ index cb1fb1236bd1a5854861c9a5a634cf1d06f34df4..2972ef4841f838654553bbe13b42db80
  	case "grok":
  		return &grokBackend{cfg: cfg}, nil
  	case "qwen":
-@@ -546,6 +552,7 @@ var launchHeaders = map[string]string{
+@@ -632,6 +635,7 @@ var launchHeaders = map[string]string{
  	"qoder":       "qodercli --acp",
  	"qoderclicn":  "qoderclicn --acp",
  	"traecli":     "traecli acp serve",
@@ -336,37 +168,37 @@ index cb1fb1236bd1a5854861c9a5a634cf1d06f34df4..2972ef4841f838654553bbe13b42db80
  	"qwen":        "qwen -p (stream-json)",
  	"qwenpaw":     "qwenpaw acp",
 diff --git a/server/pkg/agent/launch.go b/server/pkg/agent/launch.go
-index 22a26feeb6f63338ae44989770511c6ce07453b3..eaa5ff89c481c469214ed2aa9bd6c3779a50171d 100644
+index 78cf6920e20461ad500c00b3e8969b5bd1b27828..888606599e8d94033c0aec2ddbb9011212bb9e23 100644
 --- a/server/pkg/agent/launch.go
 +++ b/server/pkg/agent/launch.go
-@@ -464,6 +464,7 @@ var launchPrefixBlockedArgs = map[string]map[string]blockedArgMode{
- 	"qwenpaw":     qwenpawBlockedArgs,
+@@ -526,6 +526,7 @@ var launchPrefixBlockedArgs = map[string]map[string]blockedArgMode{
+ 	"amp":         ampBlockedArgs,
  	"reasonix":    reasonixBlockedArgs,
  	"traecli":     traecliBlockedArgs,
 +	"tomcat":      tomcatBlockedArgs,
  	"dim":         dimBlockedArgs,
+ 	"devin":       devinBlockedArgs,
  	"zeroclaw":    zeroclawBlockedArgs,
- }
 diff --git a/server/pkg/agent/models.go b/server/pkg/agent/models.go
-index d058d5ffcc4fbe594e56ce2723ebe3b60adccb2b..8e258676fc0729658cf8ae6bec9e51f07f546dae 100644
+index 30499231020556db896d018516d6e1bbd1c467b1..e7e3e53778679c8de99cdcc9601361216e8be5ff 100644
 --- a/server/pkg/agent/models.go
 +++ b/server/pkg/agent/models.go
-@@ -290,6 +290,10 @@ func ListModels(ctx context.Context, providerType string, runtimeCmd Command) (C
- 		return cachedDiscovery(discoveryCacheKey(providerType, runtimeCmd), func() (Catalog, error) {
- 			return discoverCodebuddyModels(ctx, runtimeCmd)
+@@ -312,6 +312,10 @@ func ListModels(ctx context.Context, providerType string, runtimeCmd Command) (C
+ 		return cachedDiscoveryWithContext(ctx, discoveryCacheKey(providerType, runtimeCmd), func(callCtx context.Context) (Catalog, error) {
+ 			return discoverCodebuddyModels(callCtx, runtimeCmd)
  		})
 +	case "tomcat":
 +		// No adapter memo: an explicit refresh must read newly saved credentials
 +		// and models immediately, without changing the shared discovery cache.
 +		return discoverTomcatModels(ctx, runtimeCmd)
- 	case "qwen":
- 		// Qwen Code has no account-independent headless model catalog. An
- 		// empty list keeps the runtime default and manual model entry available
+ 	case "amp":
+ 		// Amp selects its own models; manual IDs select native modes.
+ 		return Catalog{Models: []Model{}}, nil
 diff --git a/server/pkg/agent/thinking.go b/server/pkg/agent/thinking.go
-index 253cade919191602de09da9398b00c50e4dbec0d..8fae1cd2309a4b9b5ecf47d865c839011cda217f 100644
+index f0f67065fa2675c599c84bdc8435598e4d81b5a9..422705d5cc478562520ec3388b13b2c2e7850dc6 100644
 --- a/server/pkg/agent/thinking.go
 +++ b/server/pkg/agent/thinking.go
-@@ -950,6 +950,8 @@ var providerThinkingEnums = map[string]map[string]bool{
+@@ -992,6 +992,8 @@ var providerThinkingEnums = map[string]map[string]bool{
  // server accepts any well-formed token for them and lets the daemon's
  // per-model check decide before execution.
  var thinkingDynamicCatalogProviders = map[string]bool{
@@ -376,36 +208,14 @@ index 253cade919191602de09da9398b00c50e4dbec0d..8fae1cd2309a4b9b5ecf47d865c83901
  	"dsh":   true,
  	// Grok advertises each model's effort catalog through session/new, so the
 diff --git a/server/pkg/agent/version.go b/server/pkg/agent/version.go
-index 89affd99dffe0023d148e3d241754c4607132a6b..4c73882d4a566683632591a29916f55ad6ab5a4f 100644
+index 23fbdb28fc485e76eed906cf8d1b67ceebc49ddc..df397456065978ac21c0f7429ec7106dfce60602 100644
 --- a/server/pkg/agent/version.go
 +++ b/server/pkg/agent/version.go
-@@ -25,6 +25,7 @@ var MinVersions = map[string]string{
- 	"dim":         "0.3.10",  // cross-run session/load: per-process lock releases on graceful exit
- 	"mcode":       "0.1.2",   // ACP v1 session/new, prompt, MCP capability forwarding
- 	"muse":        "1.4.10",  // MSP stable surface: session/start, turn/start, item stream
-+	"tomcat":      "0.1.80",  // Requires the ACP-enabled build; semver alone is not a capability probe.
- 	"zeroclaw":    "0.8.0",   // persistent ACP sessions and session/resume were added in 0.8.0
+@@ -28,6 +28,7 @@ var MinVersions = map[string]string{
+ 	"muse":        "1.4.10",    // MSP stable surface: session/start, turn/start, item stream
+ 	"devin":       "3000.3.22", // devin acp --model was introduced in 3000.3.22
+ 	"zeroclaw":    "0.8.0",     // persistent ACP sessions and session/resume were added in 0.8.0
++	"tomcat":      "0.1.97",    // ACP effort configuration; restart the shared service after upgrading the CLI.
+ 	"zcode":       "0.16.0",    // native NDJSON app-server protocol
  	// opencode: honors TMPDIR/TMP/TEMP from 1.1.54. Earlier builds ignore all
  	// three when their embedded Bun runtime extracts a native module, writing
-diff --git a/server/pkg/taskfailure/failure.go b/server/pkg/taskfailure/failure.go
-index 4e50a0937ddbc53527c6218c35ed2e546014e0d0..c80f9e0705ed92f8e5163697a1ad47f92b340c57 100644
---- a/server/pkg/taskfailure/failure.go
-+++ b/server/pkg/taskfailure/failure.go
-@@ -89,6 +89,9 @@ const (
- 	// agent timeout path.
- 	ReasonTimeout Reason = "timeout"
- 
-+	// Process cleanup uncertainty is distinct from provider failure or cancellation.
-+	ReasonProcessCleanupUnconfirmed Reason = "cleanup_unconfirmed"
-+
- 	// ReasonIterationLimit: the agent reached its per-run iteration
- 	// cap and emitted a fallback "I reached the iteration limit"
- 	// message. Treated as platform-side because it is a Multica-imposed
-@@ -283,6 +286,7 @@ var allReasons = []Reason{
- 	ReasonRuntimeReconnectTimeout,
- 	ReasonRuntimeRecovery,
- 	ReasonTimeout,
-+	ReasonProcessCleanupUnconfirmed,
- 	ReasonIterationLimit,
- 	ReasonAgentBlocked,
- 	ReasonAPIInvalidRequest,

@@ -1,3 +1,20 @@
+diff --git a/packages/core/agents/mcp-support.test.ts b/packages/core/agents/mcp-support.test.ts
+index e32ef5a7f4b42e43ecf4d98f56bf94fd8a6bc059..c560dedd6d01d465177d27fb9899be560371c09f 100644
+--- a/packages/core/agents/mcp-support.test.ts
++++ b/packages/core/agents/mcp-support.test.ts
+@@ -1,3 +1,4 @@
++// @vitest-environment node
+ import { describe, expect, it } from "vitest";
+ 
+ import { providerSupportsMcpConfig } from "./mcp-support";
+@@ -7,6 +8,7 @@ describe("providerSupportsMcpConfig", () => {
+     expect(providerSupportsMcpConfig("claude")).toBe(true);
+     expect(providerSupportsMcpConfig("devin")).toBe(true);
+     expect(providerSupportsMcpConfig("zcode")).toBe(true);
++    expect(providerSupportsMcpConfig("tomcat")).toBe(true);
+   });
+   it("rejects providers whose runtime ignores mcp_config", () => {
+     expect(providerSupportsMcpConfig("antigravity")).toBe(false);
 diff --git a/packages/views/runtimes/components/runtime-profile-catalog.test.ts b/packages/views/runtimes/components/runtime-profile-catalog.test.ts
 index ab0fb81804e50d8040179acfe37682c7c6d5d1f5..eabea465e937765d6ff6f91fa4026c8c6ee68129 100644
 --- a/packages/views/runtimes/components/runtime-profile-catalog.test.ts
@@ -16,10 +33,10 @@ index ab0fb81804e50d8040179acfe37682c7c6d5d1f5..eabea465e937765d6ff6f91fa4026c8c
      const catalog = buildRuntimeCatalog([
        profile("prof-1", "Team Codex", "2026-01-02T00:00:00Z"),
 diff --git a/packages/views/runtimes/components/runtime-profiles-dialog.test.tsx b/packages/views/runtimes/components/runtime-profiles-dialog.test.tsx
-index 6a4cfe45f914f91e4ee722a3f51ed57ec969661a..47e7f2643c06376cfb9705ca6e9ec1734b948876 100644
+index 8ca269206ad04edaa75b4a474f767d7cd896bb3d..58bcbb2d41fb095cb868a279f7c3e79c858adf22 100644
 --- a/packages/views/runtimes/components/runtime-profiles-dialog.test.tsx
 +++ b/packages/views/runtimes/components/runtime-profiles-dialog.test.tsx
-@@ -185,6 +185,21 @@ describe("RuntimeProfilesDialog", () => {
+@@ -246,6 +246,27 @@ describe("RuntimeProfilesDialog", () => {
      ).not.toBeInTheDocument();
    });
  
@@ -33,30 +50,37 @@ index 6a4cfe45f914f91e4ee722a3f51ed57ec969661a..47e7f2643c06376cfb9705ca6e9ec173
 +      target: { value: "tomcat" },
 +    });
 +    fireEvent.click(screen.getByRole("button", { name: "Create runtime" }));
-+    await waitFor(() => expect(mutationState.createProfile).toHaveBeenCalledWith({
-+      display_name: "Team Tomcat", runtime_type: "tomcat", command_name: "tomcat", fixed_args: [],
-+    }));
++    await waitFor(() =>
++      expect(mutationState.createProfile).toHaveBeenCalledWith({
++        daemon_id: "daemon-target",
++        display_name: "Team Tomcat",
++        runtime_type: "tomcat",
++        command_name: "tomcat",
++        fixed_args: [],
++      }),
++    );
 +  });
 +
    it("creates an Oh-My-Pi compatibility target without a client protocol mapping", async () => {
      renderDialog({ intent: "create" });
      fireEvent.click(screen.getByRole("button", { name: "Oh-My-Pi" }));
 diff --git a/scripts/agent-cli-command-names.txt b/scripts/agent-cli-command-names.txt
-index c8893f36fd91468a281178dd5a4dc1008c06b227..4dacae17524fd4104a3f5190a356bb607a0c7742 100644
+index 37057140ab7da9e492a7fb9de601db07fda2b32f..85256e8a7db677970c49cd2e0ec0236d381303c4 100644
 --- a/scripts/agent-cli-command-names.txt
 +++ b/scripts/agent-cli-command-names.txt
-@@ -23,5 +23,6 @@ qoderclicn
- qwen
+@@ -26,6 +26,7 @@ qwen
  qwenpaw
+ droid
  reasonix
 +tomcat
  traecli
  zeroclaw
+ zcode
 diff --git a/server/internal/daemon/config_test.go b/server/internal/daemon/config_test.go
-index 76a3d648ae1fc6af48768b589113d395bac6c4e9..2f337364653ae861f5c407a1923e4936af233712 100644
+index 511c7e8b494c3ef40ae774d87c377da1620744ad..fcc84e397a45b16a8d227ef18f5cd92395469c40 100644
 --- a/server/internal/daemon/config_test.go
 +++ b/server/internal/daemon/config_test.go
-@@ -1614,6 +1614,7 @@ func pinNonCodexAgentsToMissingPaths(t *testing.T) {
+@@ -1601,6 +1601,7 @@ func pinNonCodexAgentsToMissingPaths(t *testing.T) {
  		"MULTICA_OPENCODE_PATH",
  		"MULTICA_OPENCLAW_PATH",
  		"MULTICA_HERMES_PATH",
@@ -65,27 +89,27 @@ index 76a3d648ae1fc6af48768b589113d395bac6c4e9..2f337364653ae861f5c407a1923e4936
  		"MULTICA_CURSOR_PATH",
  		"MULTICA_COPILOT_PATH",
 diff --git a/server/internal/daemon/execenv/runtime_config_test.go b/server/internal/daemon/execenv/runtime_config_test.go
-index 8fe7c94a2c412bdab9d5a400cdd71c761e8fcdea..161a3b87a53f4dbf19eff296befb78473afcffa7 100644
+index a08f2bf52e09821c5c25892dc9bc8e60dc9b550e..060dd6e916e6d45153b4c71a37916fc6ed5f6a85 100644
 --- a/server/internal/daemon/execenv/runtime_config_test.go
 +++ b/server/internal/daemon/execenv/runtime_config_test.go
-@@ -1087,6 +1087,7 @@ func TestInjectRuntimeConfigPreservesUserContent(t *testing.T) {
- 		{"kiro", "AGENTS.md"},
+@@ -1138,6 +1138,7 @@ func TestInjectRuntimeConfigPreservesUserContent(t *testing.T) {
  		{"antigravity", "AGENTS.md"},
+ 		{"museapp", "AGENTS.md"},
  		{"muse", "AGENTS.md"},
 +		{"tomcat", "AGENTS.md"},
  		{"qwen", "QWEN.md"},
  	}
  	for _, tc := range cases {
-@@ -1468,6 +1469,7 @@ func TestCleanupRuntimeConfigByProvider(t *testing.T) {
- 		{"kiro", "AGENTS.md"},
+@@ -1532,6 +1533,7 @@ func TestCleanupRuntimeConfigByProvider(t *testing.T) {
  		{"antigravity", "AGENTS.md"},
+ 		{"museapp", "AGENTS.md"},
  		{"muse", "AGENTS.md"},
 +		{"tomcat", "AGENTS.md"},
  		{"qwen", "QWEN.md"},
  	}
  	for _, tc := range cases {
 diff --git a/server/internal/daemon/execenv/sidecar_manifest_test.go b/server/internal/daemon/execenv/sidecar_manifest_test.go
-index 72eff2d1ab0fe702f3f5f359564b178591f5d540..f2049ffa572588c6f2fed163b16d2bc52baf238c 100644
+index 5d5b7d11e8cea1c9a17ecd9bcdd7b101e76365ee..effe9bccaf4da7b84b87300810f65202bec7a088 100644
 --- a/server/internal/daemon/execenv/sidecar_manifest_test.go
 +++ b/server/internal/daemon/execenv/sidecar_manifest_test.go
 @@ -151,6 +151,7 @@ var allFileBasedProviders = []string{
@@ -96,8 +120,8 @@ index 72eff2d1ab0fe702f3f5f359564b178591f5d540..f2049ffa572588c6f2fed163b16d2bc5
  	"pi",
  	"omp",
  	"cursor",
-@@ -645,6 +646,7 @@ var sameSlugSkillProviderCases = []struct {
- 	{"kiro", filepath.Join(".kiro", "skills", "issue-review")},
+@@ -651,6 +652,7 @@ var sameSlugSkillProviderCases = []struct {
+ 	{"devin", filepath.Join(".devin", "skills", "issue-review")},
  	{"antigravity", filepath.Join(".agents", "skills", "issue-review")},
  	{"muse", filepath.Join(".agents", "skills", "issue-review")},
 +	{"tomcat", filepath.Join(".agents", "skills", "issue-review")},
@@ -149,3 +173,66 @@ index 420986f87bf3de82ab0f640ec8e48e27094573ef..619e45d0b4005babce5404bf1b8303d5
  // TestHandleModelList_CustomProfileEnumeratesProfileBinary pins the core of
  // MUL-5789: a profile-backed runtime must have its models discovered from the
  // binary the profile pinned, not from the built-in CLI of the same protocol
+diff --git a/server/internal/daemon/thinking_level_warning_test.go b/server/internal/daemon/thinking_level_warning_test.go
+index c8038d4e8e7a3567e1d360644d1cd688eb81cdaa..96f54a14a2dbf0fa25f85a3d693c40008aaffc1e 100644
+--- a/server/internal/daemon/thinking_level_warning_test.go
++++ b/server/internal/daemon/thinking_level_warning_test.go
+@@ -25,23 +25,31 @@ func TestResolveTaskModelSelectionThinkingLevelWarning(t *testing.T) {
+ 	for _, tc := range []struct {
+ 		name     string
+ 		provider string
++		resume   bool
+ 		model    string
+ 		level    string
+ 		want     string
+ 	}{
++		{name: "Tomcat resume default model", provider: "tomcat", resume: true, level: "high"},
++		{name: "Tomcat new default model lacks High", provider: "tomcat", level: "high", want: `Thinking level "high" was not applied: model "claude-sonnet-5" does not support this thinking level. The runtime will use its default thinking level.`},
++		{name: "Tomcat resume explicit model", provider: "tomcat", resume: true, model: "claude-haiku-4-5-20251001", level: "medium", want: `Thinking level "medium" was not applied: model "claude-haiku-4-5-20251001" does not advertise thinking-level control. The runtime will use its default thinking level.`},
++		{name: "Tomcat supported", provider: "tomcat", model: "claude-sonnet-5", level: "medium"},
++		{name: "Tomcat default model", provider: "tomcat", level: "medium"},
++		{name: "Tomcat stale level", provider: "tomcat", model: "claude-sonnet-5", level: "max", want: `Thinking level "max" was not applied: model "claude-sonnet-5" does not support this thinking level. The runtime will use its default thinking level.`},
++		{name: "Tomcat no effort", provider: "tomcat", model: "claude-haiku-4-5-20251001", level: "medium", want: `Thinking level "medium" was not applied: model "claude-haiku-4-5-20251001" does not advertise thinking-level control. The runtime will use its default thinking level.`},
+ 		{name: "supported", provider: "claude", model: "claude-sonnet-5", level: "medium"},
+ 		{name: "unlisted medium", provider: "claude", model: "claude-sonnet-4-6", level: "medium"},
+ 		{name: "unlisted max", provider: "claude", model: "claude-sonnet-4-6", level: "max"},
+ 		{name: "no effort", provider: "claude", model: "claude-haiku-4-5-20251001", level: "medium", want: `Thinking level "medium" was not applied: model "claude-haiku-4-5-20251001" does not advertise thinking-level control. The runtime will use its default thinking level.`},
+ 		{name: "unsupported level", provider: "claude", model: "claude-sonnet-5", level: "max", want: `Thinking level "max" was not applied: model "claude-sonnet-5" does not support this thinking level. The runtime will use its default thinking level.`},
+ 		{name: "unavailable", provider: "claude", model: "disabled", level: "max", want: `Thinking level "max" was not applied: model "disabled" is unavailable in the installed CLI. The runtime will use its default thinking level.`},
+-		{name: "Codex requires model", provider: "codex", level: "medium", want: `Thinking level "medium" was not applied: codex requires an explicit model. The runtime will use its default thinking level.`},
++		{name: "Codex requires model", provider: "codex", resume: true, level: "medium", want: `Thinking level "medium" was not applied: codex requires an explicit model. The runtime will use its default thinking level.`},
+ 		{name: "OMP requires model", provider: "omp", level: "max", want: `Thinking level "max" was not applied: omp requires an explicit model. The runtime will use its default thinking level.`},
+ 	} {
+ 		t.Run(tc.name, func(t *testing.T) {
+ 			stubModelDiscovery(t, map[string]agent.Catalog{tc.provider: catalog})
+ 			sel := resolveTaskModelSelection(context.Background(), tc.provider, agent.Command{}, taskModelSelection{
+-				Model: tc.model, ThinkingLevel: tc.level,
++				Resume: tc.resume, Model: tc.model, ThinkingLevel: tc.level,
+ 			}, quietTaskLog())
+ 			if sel.Model != tc.model || sel.ThinkingLevelWarning != tc.want {
+ 				t.Fatalf("selection = %+v, want model %q and warning %q", sel, tc.model, tc.want)
+diff --git a/server/internal/metrics/labels_test.go b/server/internal/metrics/labels_test.go
+index 63fadc5eeb8676349234a84ab12828c1dd4be2bc..af0654ef5b716535bccfde8b12d64a94b2ca5c2d 100644
+--- a/server/internal/metrics/labels_test.go
++++ b/server/internal/metrics/labels_test.go
+@@ -11,6 +11,7 @@ func TestNormalizeRuntimeProviderRecognizesKnownProviders(t *testing.T) {
+ 		{input: "Qoder", want: "qoder"},
+ 		{input: "QODERCLICN", want: "qoderclicn"},
+ 		{input: "TraeCLI", want: "traecli"},
++		{input: "Tomcat", want: "tomcat"},
+ 		{input: "Reasonix", want: "reasonix"},
+ 		{input: "DSH", want: "dsh"},
+ 		{input: "Dim", want: "dim"},
+diff --git a/server/pkg/agent/version_test.go b/server/pkg/agent/version_test.go
+index 5761c77599c9e51bc5a7d9e44856de78f410a2cc..7c2d5b72c1c526c44d986fcbc55d2530d9dd789e 100644
+--- a/server/pkg/agent/version_test.go
++++ b/server/pkg/agent/version_test.go
+@@ -246,6 +246,8 @@ func TestCheckMinVersion(t *testing.T) {
+ 		{"opencode", "1.1.53", true},
+ 		{"opencode", "1.1.49", true},
+ 		{"opencode", "0.15.0", true},
++		{"tomcat", "tomcat 0.1.97", false},
++		{"tomcat", "tomcat 0.1.96", true},
+ 		{"unknown", "1.0.0", false},
+ 	}
+ 	for _, tt := range tests {

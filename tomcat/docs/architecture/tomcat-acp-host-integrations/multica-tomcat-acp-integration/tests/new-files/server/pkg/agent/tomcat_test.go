@@ -17,6 +17,13 @@ import (
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
+func TestTomcatSessionConfigFailureDoesNotRejectResume(t *testing.T) {
+	err := &acpRPCError{Method: "session/load", Code: -32603, Message: "session_config_failed"}
+	if isACPResumeRejected(err) {
+		t.Fatal("a startup configuration failure must not discard the existing session")
+	}
+}
+
 // The current test executable is the fake ACP peer; never discover a user's CLI.
 func TestTomcatHelperProcess(t *testing.T) {
 	mode := os.Getenv("MULTICA_TOMCAT_TEST_HELPER")
@@ -244,7 +251,11 @@ func TestTomcatExecutionAndResume(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := string(data)
-			for _, want := range []string{"host-only", root, "session/set_config_option", "custom-model", "http://example.test/mcp", "only user prompt"} {
+			encodedRoot, err := json.Marshal(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"host-only", string(encodedRoot), "session/set_config_option", "custom-model", "http://example.test/mcp", "only user prompt"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("trace missing %q: %s", want, text)
 				}
@@ -511,13 +522,6 @@ func TestTomcatLocalTimeoutDoesNotClaimAnAuthoritativeTerminal(t *testing.T) {
 	}
 }
 
-func TestTomcatSessionConfigFailureDoesNotRejectResume(t *testing.T) {
-	err := &acpRPCError{Method: "session/load", Code: -32603, Message: "session_config_failed"}
-	if isACPResumeRejected(err) {
-		t.Fatal("a startup configuration failure must not discard the existing session")
-	}
-}
-
 func TestTomcatRegistrationAndInputValidation(t *testing.T) {
 	backend, err := New("tomcat", Config{ExecutablePath: filepath.Join(t.TempDir(), "missing")})
 	if err != nil {
@@ -538,7 +542,7 @@ func TestTomcatRegistrationAndInputValidation(t *testing.T) {
 	for _, tc := range []struct {
 		version string
 		valid   bool
-	}{{"0.1.79", false}, {"0.1.80", true}, {"0.2.0", true}, {"not-a-version", false}} {
+	}{{"0.1.80", false}, {"0.1.96", false}, {"0.1.97", true}, {"0.2.0", true}, {"not-a-version", false}} {
 		if err := CheckMinVersion("tomcat", tc.version); (err == nil) != tc.valid {
 			t.Errorf("version %s: %v", tc.version, err)
 		}

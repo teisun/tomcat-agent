@@ -1,0 +1,973 @@
+diff --git a/CLI_AND_DAEMON.md b/CLI_AND_DAEMON.md
+index 6926a15f85f4e5cc77d5f00a4dde89d46329f229..97bec9b47bac063a38d3666f3f273e6415a9af50 100644
+--- a/CLI_AND_DAEMON.md
++++ b/CLI_AND_DAEMON.md
+@@ -295,6 +295,7 @@ The daemon auto-detects these AI CLIs on your PATH:
+ | [Qoder CLI](https://docs.qoder.com/) | `qodercli` | Qoder ACP coding agent |
+ | [Qoder CN CLI](https://help.aliyun.com/en/lingma/qodercli-cn/product-overview/what-is-qoder-cli-cn) | `qoderclicn` | Qoder CN ACP coding agent |
+ | [Trae](https://docs.trae.cn/cli) | `traecli` | ByteDance TRAE CLI (ACP via `traecli acp serve`) |
++| [Tomcat](https://github.com/teisun/tomcat-agent) | `tomcat` | CLI 0.1.97 baseline; ACP sessions, model discovery, thinking levels, and MCP; configure credentials in Tomcat and restart its shared service after upgrades. |
+ | [Grok Build CLI](https://docs.x.ai/) | `grok` | xAI Grok Build CLI (ACP via `grok agent stdio`) |
+ | [Qwen Code](https://github.com/QwenLM/qwen-code) | `qwen` | Alibaba Qwen Code (`qwen -p` with stream-json) |
+ | [Amp](https://ampcode.com/docs/cli) | `amp` | Local `amp --execute --stream-json`; requires an access token in `AMP_API_KEY` for unattended execution. Model configuration selects an Amp mode. Managed MCP and live supplements are unsupported. |
+@@ -461,6 +462,8 @@ Agent-specific overrides:
+ | `MULTICA_OPENCLAW_CLI_TIMEOUT` | Deadline for each `openclaw config ...` call during task preparation (default 30s; accepts `45s` or `45`). Raise it when the local CLI is slow to start; the daemon also reads it from `backends.openclaw.cli_timeout` in the CLI config |
+ | `MULTICA_HERMES_PATH` | Custom path to the `hermes` binary |
+ | `MULTICA_HERMES_MODEL` | Override the Hermes model used |
++| `MULTICA_TOMCAT_PATH` | Custom path to the `tomcat` executable |
++| `MULTICA_TOMCAT_MODEL` | Default Tomcat model ID; an agent's explicit model takes precedence |
+ | `MULTICA_PI_PATH` | Custom path to the `pi` binary |
+ | `MULTICA_PI_MODEL` | Override the Pi model used |
+ | `MULTICA_CURSOR_PATH` | Custom path to the `cursor-agent` binary |
+diff --git a/README.ja.md b/README.ja.md
+index 33cd0ccc0f08c0e82f7c568f4c3a3f1522598b23..5de794facdaf531cf648d5b3766b224081a53409 100644
+--- a/README.ja.md
++++ b/README.ja.md
+@@ -207,7 +207,7 @@ CLI を検出します。Web から接続する場合や別のマシンを追加
+ ## 対応するエージェント CLI
+ 
+ Multica はモデルを同梱していません。インストールと認証を済ませたエージェント CLI をそのまま動かします。
+-31 種類に対応しており、プロバイダーの切り替えは移行作業ではなく、ドロップダウンで選び直すだけです。
++32 種類に対応しており、プロバイダーの切り替えは移行作業ではなく、ドロップダウンで選び直すだけです。
+ デーモンはマシン上の対応 CLI をすべて検出し、同じワークスペース内でもエージェントごとに別の CLI を使えます。
+ 
+ | プロバイダー | CLI | プロバイダー | CLI |
+@@ -227,7 +227,7 @@ Multica はモデルを同梱していません。インストールと認証を
+ | Huawei Cloud CodeArts | `codearts` | ZeroClaw | `zeroclaw` |
+ | Muse Code | `muse` | Devin CLI | `devin` |
+ | Amp | `amp` | Factory Droid | `droid` |
+-| ZCode | `zcode` / ZCode Desktop | | |
++| ZCode | `zcode` / ZCode Desktop | Tomcat | `tomcat` |
+ 
+ Gemini CLI には対応していません。組み込みツールから削除されました。
+ 
+diff --git a/README.md b/README.md
+index 06d6dd13d8a5281295ab1dd0c6bc7d48fc8151ae..19ac17b3b7c8d8c8da2003d55ca2324111a47dab 100644
+--- a/README.md
++++ b/README.md
+@@ -95,7 +95,7 @@ How it compares: [Linear and Jira](https://multica.ai/docs/compare/linear-jira)
+   <img src="docs/assets/readme/team.webp" alt="An agent's page in Multica: Builder is online and working on an issue, next to its recent runs, runtime, and success rate" width="100%">
+ </p>
+ 
+-- **[The agent CLIs you already use](#supported-agent-clis-31) →** Claude Code, Codex, Cursor, Copilot, Kimi, OpenCode, and more.
++- **[The agent CLIs you already use](#supported-agent-clis-32) →** Claude Code, Codex, Cursor, Copilot, Kimi, OpenCode, and more.
+ - **[Agents as teammates](https://multica.ai/docs/agents) →** Give each one a name, a provider, and a runtime — they show up on the board like anyone else.
+ - **[Squads](https://multica.ai/docs/squads) →** Put agents and people on one team; the leader routes the work.
+ - **[Skills](https://multica.ai/docs/skills) →** Turn a solved problem into a playbook every agent reuses.
+@@ -162,7 +162,7 @@ How it compares: [Linear and Jira](https://multica.ai/docs/compare/linear-jira)
+ Self-hosting for use inside your organization is free under the [license](#license).
+ 
+ The one prerequisite: the machine that will run agents needs at least one
+-[supported agent CLI](#supported-agent-clis-31) installed and signed in — Claude Code, Codex, Cursor, and
++[supported agent CLI](#supported-agent-clis-32) installed and signed in — Claude Code, Codex, Cursor, and
+ friends. Multica drives them; it doesn't ship them.
+ 
+ <details>
+@@ -207,10 +207,10 @@ Full walkthrough: [Quickstart](https://multica.ai/docs/cloud-quickstart) · [Tut
+ 
+ ---
+ 
+-## Supported agent CLIs (31)
++## Supported agent CLIs (32)
+ 
+ Multica does not ship a model. It drives the agent CLIs you already have installed and
+-authenticated — 31 of them — so switching providers is a dropdown, not a migration. The daemon
++authenticated — 32 of them — so switching providers is a dropdown, not a migration. The daemon
+ detects every supported CLI on a machine, and different agents in one workspace can use different CLIs.
+ 
+ | Provider | CLI | Provider | CLI |
+@@ -230,7 +230,7 @@ detects every supported CLI on a machine, and different agents in one workspace
+ | Huawei Cloud CodeArts | `codearts` | ZeroClaw | `zeroclaw` |
+ | Muse Code | `muse` | Devin CLI | `devin` |
+ | Amp | `amp` | Factory Droid | `droid` |
+-| ZCode | `zcode` / ZCode Desktop | | |
++| ZCode | `zcode` / ZCode Desktop | Tomcat | `tomcat` |
+ 
+ Gemini CLI is not supported; it was removed from the built-in tools.
+ 
+@@ -294,7 +294,7 @@ The docs are also available in [简体中文](https://multica.ai/docs/zh), [繁
+ | Mobile | Expo / React Native (iPhone and iPad) |
+ | Backend | Go (Chi router, sqlc, gorilla/websocket) |
+ | Database | PostgreSQL 17 (`pgcrypto` + `pg_trgm`) |
+-| Agent runtime | Local daemon executing any [supported agent CLI](#supported-agent-clis-31) |
++| Agent runtime | Local daemon executing any [supported agent CLI](#supported-agent-clis-32) |
+ 
+ ---
+ 
+diff --git a/README.zh.md b/README.zh.md
+index 83e58b42453d30c3830c19306a7eefc2f6785583..dcf5137c483f9ec7a1db615bff521c0713042865 100644
+--- a/README.zh.md
++++ b/README.zh.md
+@@ -196,7 +196,7 @@ Windows 上先设 `$env:MULTICA_MODE="with-server"`，再跑 PowerShell 安装
+ 
+ ## 支持的智能体 CLI
+ 
+-Multica 不自带模型。它驱动的是你本来就装好、登录好的那些智能体 CLI——一共支持 31 种——所以换提供方
++Multica 不自带模型。它驱动的是你本来就装好、登录好的那些智能体 CLI——一共支持 32 种——所以换提供方
+ 就是切个下拉框，谈不上迁移。守护进程会检测一台机器上所有受支持的 CLI，同一个工作区里不同的智能体可以用不同的 CLI。
+ 
+ | Provider | CLI | Provider | CLI |
+@@ -216,7 +216,7 @@ Multica 不自带模型。它驱动的是你本来就装好、登录好的那些
+ | 华为云 CodeArts | `codearts` | ZeroClaw | `zeroclaw` |
+ | Muse Code | `muse` | Devin CLI | `devin` |
+ | Amp | `amp` | Factory Droid | `droid` |
+-| ZCode | `zcode` / ZCode Desktop | | |
++| ZCode | `zcode` / ZCode Desktop | Tomcat | `tomcat` |
+ 
+ 不支持 Gemini CLI，它已从内置工具中移除。
+ 
+diff --git a/SELF_HOSTING.md b/SELF_HOSTING.md
+index 5d7d01e05ec2ea07b042bd9037ff27bbff18a1d1..ce2483eab12fb80e53f4511c558a7351d9ef77f2 100644
+--- a/SELF_HOSTING.md
++++ b/SELF_HOSTING.md
+@@ -141,6 +141,7 @@ You also need at least one AI agent CLI installed:
+ - Qoder CLI (`qodercli` on PATH)
+ - Qoder CN CLI (`qoderclicn` on PATH)
+ - Trae CLI (`traecli` on PATH)
++- [Tomcat](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) (`tomcat` 0.1.97 on PATH; configure models and credentials in Tomcat; restart its shared service after upgrading)
+ - [Grok Build CLI](https://docs.x.ai/) (`grok` on PATH)
+ - Qwen Code (`qwen` on PATH)
+ - [Amp](https://ampcode.com/docs/cli) (`amp` on PATH on macOS, Linux or Windows through WSL; set an Amp access token in `AMP_API_KEY` on the daemon machine)
+diff --git a/apps/docs/components/demos/provider-picker-tools.ts b/apps/docs/components/demos/provider-picker-tools.ts
+index 1be05c2f51058dc914840f2ee0a7175fb958b68c..1d44a6489b6ecf6eff04f9d6624c4ea1365b1d23 100644
+--- a/apps/docs/components/demos/provider-picker-tools.ts
++++ b/apps/docs/components/demos/provider-picker-tools.ts
+@@ -32,6 +32,7 @@ export const TOOLS: { name: string; resume: boolean; mcp: boolean; model: boolea
+   { name: "QwenPaw", resume: true, mcp: true, model: false },
+   { name: "Amp", resume: true, mcp: false, model: true },
+   { name: "Factory Droid", resume: true, mcp: false, model: true },
++  { name: "Tomcat", resume: true, mcp: true, model: true },
+   { name: "Reasonix", resume: true, mcp: true, model: true },
+   { name: "Trae CLI", resume: true, mcp: true, model: true },
+   { name: "Dim", resume: true, mcp: true, model: true },
+diff --git a/apps/docs/content/docs/compare/linear-jira.fr.mdx b/apps/docs/content/docs/compare/linear-jira.fr.mdx
+index 8e624a4de0b0a2f0b9a7aec7a2f714d5493996bd..1c151bdfebb9f2ab8b936db521eab33aab2c8f64 100644
+--- a/apps/docs/content/docs/compare/linear-jira.fr.mdx
++++ b/apps/docs/content/docs/compare/linear-jira.fr.mdx
+@@ -18,7 +18,7 @@ Les informations sur Linear et Jira de cette page proviennent de leur documentat
+ | | Multica | Linear | Jira |
+ |---|---|---|---|
+ | Ce que c'est | Un espace de travail où personnes et agents prennent des tâches, les agents tournant sur vos runtimes | Un outil de suivi et de planification doté d'une plateforme d'agents | Un outil de suivi de tâches et de projets avec les agents Rovo et des agents tiers |
+-| Qui fait le travail d'agent | Des agents que vous configurez sur [31 outils de codage IA](/providers), exécutés par le daemon Multica sur les ordinateurs que vous connectez | Linear Agent, plus des agents tiers installés depuis l'annuaire d'intégrations de Linear | Les agents Rovo, plus des agents tiers connectés comme GitHub Copilot et Cursor |
++| Qui fait le travail d'agent | Des agents que vous configurez sur [32 outils de codage IA](/providers), exécutés par le daemon Multica sur les ordinateurs que vous connectez | Linear Agent, plus des agents tiers installés depuis l'annuaire d'intégrations de Linear | Les agents Rovo, plus des agents tiers connectés comme GitHub Copilot et Cursor |
+ | Où s'exécute le code des agents | Vos portables, serveurs ou VM, avec vos propres connexions aux outils | Selon chaque intégration d'agent, le plus souvent le cloud du fournisseur | Selon chaque agent, le plus souvent le cloud du fournisseur |
+ | Assigner une tâche ou @mentionner un agent | Oui ; l'agent devient l'assigné | Oui ; l'agent est le délégué, et une personne peut rester l'assignée | Oui |
+ | Choisir l'outil et le modèle par agent | Oui, n'importe quel outil pris en charge, et des agents différents peuvent utiliser des outils différents | Dépend de l'agent installé | Dépend de l'agent |
+diff --git a/apps/docs/content/docs/compare/linear-jira.ja.mdx b/apps/docs/content/docs/compare/linear-jira.ja.mdx
+index d33130dc966f63e247317ce1780f2bbbdd6ae93c..65ef8d9084cec5960220c8a13386891bae65a2fb 100644
+--- a/apps/docs/content/docs/compare/linear-jira.ja.mdx
++++ b/apps/docs/content/docs/compare/linear-jira.ja.mdx
+@@ -18,7 +18,7 @@ Linear と Jira はどちらもタスクを AI エージェントに割り当て
+ | | Multica | Linear | Jira |
+ |---|---|---|---|
+ | 何か | 人とエージェントがタスクを受け持つワークスペース。エージェントはあなたのランタイムで動く | エージェントプラットフォームを備えたタスク管理・計画ツール | Rovo エージェントとサードパーティのエージェントを備えたタスク・プロジェクト管理ツール |
+-| エージェントの作業を担うもの | [31 種類の AI コーディングツール](/providers)で設定したエージェント。あなたが接続したコンピューター上で Multica のデーモンが実行する | Linear Agent と、Linear の連携ディレクトリから追加したサードパーティのエージェント | Rovo エージェントと、GitHub Copilot や Cursor などの接続済みサードパーティのエージェント |
++| エージェントの作業を担うもの | [32 種類の AI コーディングツール](/providers)で設定したエージェント。あなたが接続したコンピューター上で Multica のデーモンが実行する | Linear Agent と、Linear の連携ディレクトリから追加したサードパーティのエージェント | Rovo エージェントと、GitHub Copilot や Cursor などの接続済みサードパーティのエージェント |
+ | エージェントのコードが動く場所 | あなたのノートパソコン、サーバー、VM。ツールのログインも自分のもの | 各エージェント連携による。多くはベンダーのクラウド | 各エージェントによる。多くはベンダーのクラウド |
+ | タスクの割り当てやエージェントへの @メンション | 可能。エージェントが担当者になる | 可能。エージェントは委任先（delegate）で、担当者は人のままにできる | 可能 |
+ | エージェントごとのツールとモデルの選択 | 可能。対応ツールならどれでもよく、エージェントごとに別のツールを使える | 追加したエージェントによる | エージェントによる |
+diff --git a/apps/docs/content/docs/compare/linear-jira.ko.mdx b/apps/docs/content/docs/compare/linear-jira.ko.mdx
+index 631caff96b1c90de1089f32f18c6e187e1da5440..c7fccfd512afef513ba3316720ebf37fac7ea588 100644
+--- a/apps/docs/content/docs/compare/linear-jira.ko.mdx
++++ b/apps/docs/content/docs/compare/linear-jira.ko.mdx
+@@ -18,7 +18,7 @@ Linear와 Jira 모두 태스크를 AI 에이전트에게 할당할 수 있습니
+ | | Multica | Linear | Jira |
+ |---|---|---|---|
+ | 무엇인가 | 사람과 에이전트가 태스크를 맡는 워크스페이스. 에이전트는 여러분의 런타임에서 실행 | 에이전트 플랫폼을 갖춘 태스크 관리·계획 도구 | Rovo 에이전트와 서드파티 에이전트를 갖춘 태스크·프로젝트 관리 도구 |
+-| 에이전트 작업을 하는 주체 | [31가지 AI 코딩 도구](/providers)로 설정한 에이전트. 여러분이 연결한 컴퓨터에서 Multica 데몬이 실행 | Linear Agent와 Linear 연동 디렉터리에서 설치한 서드파티 에이전트 | Rovo 에이전트와 GitHub Copilot, Cursor 같은 연결된 서드파티 에이전트 |
++| 에이전트 작업을 하는 주체 | [32가지 AI 코딩 도구](/providers)로 설정한 에이전트. 여러분이 연결한 컴퓨터에서 Multica 데몬이 실행 | Linear Agent와 Linear 연동 디렉터리에서 설치한 서드파티 에이전트 | Rovo 에이전트와 GitHub Copilot, Cursor 같은 연결된 서드파티 에이전트 |
+ | 에이전트 코드가 실행되는 곳 | 여러분의 노트북, 서버, VM. 도구 로그인도 여러분의 것 | 각 에이전트 연동에 따라 다르며, 보통 벤더 클라우드 | 각 에이전트에 따라 다르며, 보통 벤더 클라우드 |
+ | 태스크 할당과 에이전트 @멘션 | 가능. 에이전트가 담당자가 됨 | 가능. 에이전트는 위임 대상(delegate)이고 담당자는 사람으로 둘 수 있음 | 가능 |
+ | 에이전트별 도구와 모델 선택 | 가능. 지원하는 어떤 도구든 쓸 수 있고, 에이전트마다 다른 도구 사용 가능 | 설치한 에이전트에 따라 다름 | 에이전트에 따라 다름 |
+diff --git a/apps/docs/content/docs/compare/linear-jira.mdx b/apps/docs/content/docs/compare/linear-jira.mdx
+index 76c79488f7c406f4a4c59ca7a9ac3f06f43236cd..fec28f88de47fcfaed365be6d6b0886bac9ccfef 100644
+--- a/apps/docs/content/docs/compare/linear-jira.mdx
++++ b/apps/docs/content/docs/compare/linear-jira.mdx
+@@ -18,7 +18,7 @@ Statements about Linear and Jira on this page come from their public documentati
+ | | Multica | Linear | Jira |
+ |---|---|---|---|
+ | What it is | A workspace where people and agents take issues, with agents running on your runtimes | An issue tracker and planning tool with an agent platform | An issue and project tracker with Rovo agents and third-party agents |
+-| Who does the agent work | Agents you configure on [31 AI coding tools](/providers), executed by the Multica daemon on computers you connect | Linear Agent, plus third-party agents installed from Linear's integrations directory | Rovo agents, plus connected third-party agents such as GitHub Copilot and Cursor |
++| Who does the agent work | Agents you configure on [32 AI coding tools](/providers), executed by the Multica daemon on computers you connect | Linear Agent, plus third-party agents installed from Linear's integrations directory | Rovo agents, plus connected third-party agents such as GitHub Copilot and Cursor |
+ | Where agent code runs | Your laptops, servers, or VMs, with your own tool logins | Decided by each agent integration, usually the vendor's cloud | Decided by each agent, usually the vendor's cloud |
+ | Assign an issue or @-mention an agent | Yes; the agent becomes the assignee | Yes; the agent is the delegate, and a person can stay the assignee | Yes |
+ | Choose the tool and model per agent | Yes, any supported tool, and different agents can use different tools | Depends on the installed agent | Depends on the agent |
+diff --git a/apps/docs/content/docs/compare/linear-jira.zh-Hant.mdx b/apps/docs/content/docs/compare/linear-jira.zh-Hant.mdx
+index c2d9c46b7959a1238edf70ed1dd9dd4a46995de5..95b1a7fc32fcb470c976ce2a9577164c55e65e20 100644
+--- a/apps/docs/content/docs/compare/linear-jira.zh-Hant.mdx
++++ b/apps/docs/content/docs/compare/linear-jira.zh-Hant.mdx
+@@ -18,7 +18,7 @@ Linear 和 Jira 都可以把任務分配給 AI 代理，所以已經在用其中
+ | | Multica | Linear | Jira |
+ |---|---|---|---|
+ | 是什麼 | 人和 AI 代理一起處理任務的工作區，AI 代理執行在你的執行時上 | 帶 AI 代理平台的任務追蹤與規劃工具 | 帶 Rovo AI 代理和第三方 AI 代理的任務與專案追蹤工具 |
+-| 誰來做 AI 代理的工作 | 你在 [31 種 AI 程式設計工具](/providers)上設定的 AI 代理，由 Multica 守護程序在你連線的電腦上執行 | Linear Agent，以及從 Linear 整合目錄安裝的第三方 AI 代理 | Rovo AI 代理，以及接入的第三方 AI 代理，例如 GitHub Copilot 和 Cursor |
++| 誰來做 AI 代理的工作 | 你在 [32 種 AI 程式設計工具](/providers)上設定的 AI 代理，由 Multica 守護程序在你連線的電腦上執行 | Linear Agent，以及從 Linear 整合目錄安裝的第三方 AI 代理 | Rovo AI 代理，以及接入的第三方 AI 代理，例如 GitHub Copilot 和 Cursor |
+ | AI 代理的程式碼在哪裡執行 | 你的筆電、伺服器或虛擬機，使用你自己的工具帳號 | 由各個 AI 代理整合決定，通常在供應商的雲端 | 由各個 AI 代理決定，通常在供應商的雲端 |
+ | 分配任務或 @AI 代理 | 可以；AI 代理成為負責人 | 可以；AI 代理是受託方（delegate），負責人可以仍是一個人 | 可以 |
+ | 按 AI 代理選擇工具和模型 | 可以，任何支援的工具都行，不同 AI 代理可以用不同工具 | 取決於安裝的 AI 代理 | 取決於 AI 代理 |
+diff --git a/apps/docs/content/docs/compare/linear-jira.zh.mdx b/apps/docs/content/docs/compare/linear-jira.zh.mdx
+index 8cef47562e49dabaf94107fc376ba041ddaa7bc6..24dfb37538ae4c0194018313d04735a910294904 100644
+--- a/apps/docs/content/docs/compare/linear-jira.zh.mdx
++++ b/apps/docs/content/docs/compare/linear-jira.zh.mdx
+@@ -18,7 +18,7 @@ Linear 和 Jira 都可以把任务分配给 AI 智能体，所以已经在用其
+ | | Multica | Linear | Jira |
+ |---|---|---|---|
+ | 是什么 | 人和智能体一起处理任务的工作区，智能体运行在你的运行时上 | 带智能体平台的任务跟踪与规划工具 | 带 Rovo 智能体和第三方智能体的任务与项目跟踪工具 |
+-| 谁来做智能体的工作 | 你在 [31 种 AI 编程工具](/providers)上配置的智能体，由 Multica 守护进程在你连接的电脑上执行 | Linear Agent，以及从 Linear 集成目录安装的第三方智能体 | Rovo 智能体，以及接入的第三方智能体，例如 GitHub Copilot 和 Cursor |
++| 谁来做智能体的工作 | 你在 [32 种 AI 编程工具](/providers)上配置的智能体，由 Multica 守护进程在你连接的电脑上执行 | Linear Agent，以及从 Linear 集成目录安装的第三方智能体 | Rovo 智能体，以及接入的第三方智能体，例如 GitHub Copilot 和 Cursor |
+ | 智能体的代码在哪里运行 | 你的笔记本、服务器或虚拟机，使用你自己的工具账号 | 由各个智能体集成决定，通常在供应商的云上 | 由各个智能体决定，通常在供应商的云上 |
+ | 分配任务或 @智能体 | 可以；智能体成为负责人 | 可以；智能体是受托方（delegate），负责人可以仍是一个人 | 可以 |
+ | 按智能体选择工具和模型 | 可以，任何支持的工具都行，不同智能体可以用不同工具 | 取决于安装的智能体 | 取决于智能体 |
+diff --git a/apps/docs/content/docs/compare/openhands-devin-factory.fr.mdx b/apps/docs/content/docs/compare/openhands-devin-factory.fr.mdx
+index e6794b76ea92792878871513b987c97ac45a251b..6340a73ee9207349953073335a8c33f0ab48062c 100644
+--- a/apps/docs/content/docs/compare/openhands-devin-factory.fr.mdx
++++ b/apps/docs/content/docs/compare/openhands-devin-factory.fr.mdx
+@@ -3,7 +3,7 @@ title: Multica face à OpenHands, Devin et Factory
+ description: OpenHands, Devin et Factory construisent des agents de codage. Multica est l'espace de travail où une équipe assigne, exécute et relit le travail de nombreux agents, dont Devin CLI et Factory Droid.
+ ---
+ 
+-OpenHands, Devin et Factory construisent chacun un agent de codage et une plateforme autour. Multica ne construit pas d'agent. Il donne à une équipe un espace de travail où les tâches sont assignées à des agents basés sur [31 outils de codage IA](/providers), exécutés sur les ordinateurs que l'équipe connecte, chaque exécution étant enregistrée sur la tâche. Devin CLI et Factory Droid font partie de ces outils : le choix n'est donc pas toujours exclusif.
++OpenHands, Devin et Factory construisent chacun un agent de codage et une plateforme autour. Multica ne construit pas d'agent. Il donne à une équipe un espace de travail où les tâches sont assignées à des agents basés sur [32 outils de codage IA](/providers), exécutés sur les ordinateurs que l'équipe connecte, chaque exécution étant enregistrée sur la tâche. Devin CLI et Factory Droid font partie de ces outils : le choix n'est donc pas toujours exclusif.
+ 
+ Les informations sur OpenHands, Devin et Factory de cette page proviennent de leur documentation publique et de leurs pages de tarifs en novembre 2026 : [OpenHands](https://docs.openhands.dev/enterprise), [Devin](https://docs.devin.ai/admin/billing/self-serve) et [Factory](https://docs.factory.com/remote-control). Consultez-les pour les détails à jour.
+ 
+@@ -19,7 +19,7 @@ Les informations sur OpenHands, Devin et Factory de cette page proviennent de le
+ |---|---|---|---|---|
+ | Ce que c'est | Un espace de travail qui assigne, exécute et suit le travail d'agents de codage | Un agent de codage open source et un SDK, avec des éditions Cloud et Enterprise | L'ingénieur logiciel IA de Cognition, avec sessions cloud, CLI et application de bureau | Une plateforme pour ses agents Droid, en CLI, sur bureau et sur le web |
+ | Possède son propre agent de codage | Non ; les agents tournent sur les outils que vous choisissez | Oui | Oui | Oui |
+-| Outils dans un même espace | 31, dont Devin CLI et Factory Droid ; des agents différents peuvent utiliser des outils différents | Son propre agent ; sa page de tarifs mentionne aussi l'exécution d'autres agents comme Codex et Claude | Devin | Droid |
++| Outils dans un même espace | 32, dont Devin CLI et Factory Droid ; des agents différents peuvent utiliser des outils différents | Son propre agent ; sa page de tarifs mentionne aussi l'exécution d'autres agents comme Codex et Claude | Devin | Droid |
+ | Où tourne l'agent | Les ordinateurs que vous connectez : portables, serveurs, VM | En local, dans Docker ou Kubernetes, dans OpenHands Cloud ou en Enterprise auto-hébergé | Les VM cloud de Devin, ou votre machine via Devin CLI | Vos machines via Remote Control, ou des Droid Computers gérés par Factory |
+ | D'où vient le travail | Ses propres tâches, commentaires, chat, automatisations et intégrations de messagerie comme Slack et Feishu | Intégrations avec les hébergeurs Git, Jira et Slack | Intégrations comme Slack et Linear ; Jira en Enterprise | L'application Factory, la CLI et les intégrations |
+ | Contrôle d'accès d'équipe | Accès par agent, rôles de l'espace de travail, invités, projets privés | RBAC multi-utilisateur dans Teams et Enterprise | Offres d'équipe avec SSO et contrôle des coûts | Contrôles d'administration en Business et Enterprise |
+diff --git a/apps/docs/content/docs/compare/openhands-devin-factory.ja.mdx b/apps/docs/content/docs/compare/openhands-devin-factory.ja.mdx
+index 2f835e155d2fc76496c55d1ae2679b109aec3d23..995fa10e9f9298012c4d58fe58cf0b8afdb6adf0 100644
+--- a/apps/docs/content/docs/compare/openhands-devin-factory.ja.mdx
++++ b/apps/docs/content/docs/compare/openhands-devin-factory.ja.mdx
+@@ -3,7 +3,7 @@ title: Multica と OpenHands、Devin、Factory の比較
+ description: OpenHands、Devin、Factory はコーディングエージェントを作っています。Multica は、Devin CLI や Factory Droid を含む多くのエージェントに、チームが作業を割り当て、実行し、レビューするワークスペースです。
+ ---
+ 
+-OpenHands、Devin、Factory は、それぞれコーディングエージェントとそれを取り巻くプラットフォームを作っています。Multica はエージェントを作りません。チームに 1 つのワークスペースを提供し、[31 種類の AI コーディングツール](/providers)をベースにしたエージェントにタスクを割り当て、チームが接続したコンピューターでそれらを動かし、すべての実行をタスクに記録します。Devin CLI と Factory Droid もその 31 種類に含まれるため、必ずしもどちらか一方を選ぶ話ではありません。
++OpenHands、Devin、Factory は、それぞれコーディングエージェントとそれを取り巻くプラットフォームを作っています。Multica はエージェントを作りません。チームに 1 つのワークスペースを提供し、[32 種類の AI コーディングツール](/providers)をベースにしたエージェントにタスクを割り当て、チームが接続したコンピューターでそれらを動かし、すべての実行をタスクに記録します。Devin CLI と Factory Droid もその 32 種類に含まれるため、必ずしもどちらか一方を選ぶ話ではありません。
+ 
+ このページの OpenHands、Devin、Factory に関する記述は、2026 年 11 月時点の公開ドキュメントと料金ページに基づいています：[OpenHands](https://docs.openhands.dev/enterprise)、[Devin](https://docs.devin.ai/admin/billing/self-serve)、[Factory](https://docs.factory.com/remote-control)。最新の情報はそれぞれを確認してください。
+ 
+@@ -19,7 +19,7 @@ OpenHands、Devin、Factory は、それぞれコーディングエージェン
+ |---|---|---|---|---|
+ | 何か | コーディングエージェントに作業を割り当て、実行し、追跡するワークスペース | オープンソースのコーディングエージェントと SDK。Cloud 版と Enterprise 版もある | Cognition の AI ソフトウェアエンジニア。クラウドセッション、CLI、デスクトップアプリがある | Droid エージェントのためのプラットフォーム。CLI、デスクトップ、Web がある |
+ | 独自のコーディングエージェント | なし。エージェントは選んだツールで動く | あり | あり | あり |
+-| 1 つのワークスペースで使えるツール | 31 種類。Devin CLI と Factory Droid を含み、エージェントごとに別のツールを使える | 自社のエージェント。料金ページには Codex や Claude など他のエージェントの実行も記載 | Devin | Droid |
++| 1 つのワークスペースで使えるツール | 32 種類。Devin CLI と Factory Droid を含み、エージェントごとに別のツールを使える | 自社のエージェント。料金ページには Codex や Claude など他のエージェントの実行も記載 | Devin | Droid |
+ | エージェントが動く場所 | あなたが接続したコンピューター：ノートパソコン、サーバー、VM | ローカル、Docker や Kubernetes、OpenHands Cloud、セルフホストの Enterprise | Devin のクラウド VM、または Devin CLI 経由であなたのマシン | Remote Control 経由であなたのマシン、または Factory が管理する Droid Computers |
+ | 作業の入り口 | 自身のタスク、コメント、チャット、オートパイロット、Slack や Feishu などのチャット連携 | Git ホスティング、Jira、Slack との連携 | Slack や Linear などとの連携。Enterprise では Jira | Factory のアプリ、CLI、連携 |
+ | チームのアクセス制御 | エージェントごとの Access、ワークスペースのロール、ゲスト、プライベートプロジェクト | Teams と Enterprise でマルチユーザーの RBAC | Team プランで SSO とコスト管理 | Business と Enterprise で管理機能 |
+diff --git a/apps/docs/content/docs/compare/openhands-devin-factory.ko.mdx b/apps/docs/content/docs/compare/openhands-devin-factory.ko.mdx
+index c82f5fb477ed2a9b9d8c2e305819f179fc542fd6..569107a21b4f3ca378dc26e8994504f6afdb7aa7 100644
+--- a/apps/docs/content/docs/compare/openhands-devin-factory.ko.mdx
++++ b/apps/docs/content/docs/compare/openhands-devin-factory.ko.mdx
+@@ -3,7 +3,7 @@ title: Multica와 OpenHands, Devin, Factory 비교
+ description: OpenHands, Devin, Factory는 코딩 에이전트를 만듭니다. Multica는 Devin CLI와 Factory Droid를 포함한 여러 에이전트에게 팀이 작업을 할당하고, 실행하고, 리뷰하는 워크스페이스입니다.
+ ---
+ 
+-OpenHands, Devin, Factory는 각각 코딩 에이전트와 그 주변 플랫폼을 만듭니다. Multica는 에이전트를 만들지 않습니다. 팀에 하나의 워크스페이스를 제공해 [31가지 AI 코딩 도구](/providers) 기반 에이전트에게 태스크를 할당하고, 팀이 연결한 컴퓨터에서 그 에이전트를 실행하며, 모든 실행을 태스크에 기록합니다. Devin CLI와 Factory Droid도 그 도구에 포함되므로, 반드시 둘 중 하나를 골라야 하는 것은 아닙니다.
++OpenHands, Devin, Factory는 각각 코딩 에이전트와 그 주변 플랫폼을 만듭니다. Multica는 에이전트를 만들지 않습니다. 팀에 하나의 워크스페이스를 제공해 [32가지 AI 코딩 도구](/providers) 기반 에이전트에게 태스크를 할당하고, 팀이 연결한 컴퓨터에서 그 에이전트를 실행하며, 모든 실행을 태스크에 기록합니다. Devin CLI와 Factory Droid도 그 도구에 포함되므로, 반드시 둘 중 하나를 골라야 하는 것은 아닙니다.
+ 
+ 이 페이지의 OpenHands, Devin, Factory에 관한 내용은 2026년 11월 기준 공개 문서와 가격 페이지를 바탕으로 합니다: [OpenHands](https://docs.openhands.dev/enterprise), [Devin](https://docs.devin.ai/admin/billing/self-serve), [Factory](https://docs.factory.com/remote-control). 최신 내용은 각 문서를 확인하세요.
+ 
+@@ -19,7 +19,7 @@ OpenHands, Devin, Factory는 각각 코딩 에이전트와 그 주변 플랫폼
+ |---|---|---|---|---|
+ | 무엇인가 | 코딩 에이전트에게 작업을 할당하고 실행하고 추적하는 워크스페이스 | 오픈 소스 코딩 에이전트와 SDK. Cloud와 Enterprise 에디션도 있음 | Cognition의 AI 소프트웨어 엔지니어. 클라우드 세션, CLI, 데스크톱 앱 제공 | Droid 에이전트를 위한 플랫폼. CLI, 데스크톱, 웹 제공 |
+ | 자체 코딩 에이전트 | 없음. 에이전트는 여러분이 고른 도구로 실행 | 있음 | 있음 | 있음 |
+-| 한 워크스페이스에서 쓰는 도구 | 31가지. Devin CLI와 Factory Droid 포함, 에이전트마다 다른 도구 사용 가능 | 자체 에이전트. 가격 페이지에는 Codex, Claude 등 다른 에이전트 실행도 명시 | Devin | Droid |
++| 한 워크스페이스에서 쓰는 도구 | 32가지. Devin CLI와 Factory Droid 포함, 에이전트마다 다른 도구 사용 가능 | 자체 에이전트. 가격 페이지에는 Codex, Claude 등 다른 에이전트 실행도 명시 | Devin | Droid |
+ | 에이전트가 실행되는 곳 | 여러분이 연결한 컴퓨터: 노트북, 서버, VM | 로컬, Docker 또는 Kubernetes, OpenHands Cloud, 자체 호스팅 Enterprise | Devin의 클라우드 VM, 또는 Devin CLI를 통한 여러분의 컴퓨터 | Remote Control을 통한 여러분의 머신, 또는 Factory가 관리하는 Droid Computers |
+ | 작업이 들어오는 경로 | 자체 태스크, 댓글, 채팅, 오토파일럿, Slack·Feishu 같은 채팅 연동 | Git 호스팅, Jira, Slack 연동 | Slack, Linear 등 연동. Enterprise에서 Jira | Factory 앱, CLI, 연동 |
+ | 팀 접근 제어 | 에이전트별 Access, 워크스페이스 역할, 게스트, 비공개 프로젝트 | Teams와 Enterprise에서 다중 사용자 RBAC | Team 플랜에서 SSO와 비용 관리 | Business와 Enterprise에서 관리 기능 |
+diff --git a/apps/docs/content/docs/compare/openhands-devin-factory.mdx b/apps/docs/content/docs/compare/openhands-devin-factory.mdx
+index dbd3eef0e906a787266ffc59b3b22fb9eb82ecb9..e988bd36bcbdb71cc2f569f26ff9ff029ef25308 100644
+--- a/apps/docs/content/docs/compare/openhands-devin-factory.mdx
++++ b/apps/docs/content/docs/compare/openhands-devin-factory.mdx
+@@ -3,7 +3,7 @@ title: Multica vs OpenHands, Devin, and Factory
+ description: OpenHands, Devin, and Factory build coding agents. Multica is the workspace where a team assigns, runs, and reviews work for many agents, including Devin CLI and Factory Droid.
+ ---
+ 
+-OpenHands, Devin, and Factory each build a coding agent and a platform around it. Multica does not build an agent. It gives a team one workspace where issues are assigned to agents built on [31 AI coding tools](/providers), runs those agents on computers the team connects, and keeps every run on the issue. Devin CLI and Factory Droid are two of those tools, so the choice is not always either-or.
++OpenHands, Devin, and Factory each build a coding agent and a platform around it. Multica does not build an agent. It gives a team one workspace where issues are assigned to agents built on [32 AI coding tools](/providers), runs those agents on computers the team connects, and keeps every run on the issue. Devin CLI and Factory Droid are two of those tools, so the choice is not always either-or.
+ 
+ Statements about OpenHands, Devin, and Factory on this page come from their public documentation and pricing pages as of November 2026: [OpenHands](https://docs.openhands.dev/enterprise), [Devin](https://docs.devin.ai/admin/billing/self-serve), and [Factory](https://docs.factory.com/remote-control). Check them for current details.
+ 
+@@ -19,7 +19,7 @@ Statements about OpenHands, Devin, and Factory on this page come from their publ
+ |---|---|---|---|---|
+ | What it is | A workspace that assigns, runs, and tracks work for coding agents | An open-source coding agent and SDK, with Cloud and Enterprise editions | Cognition's AI software engineer, with cloud sessions, a CLI, and a desktop app | A platform for its Droid agents, with CLI, desktop, and web |
+ | Has its own coding agent | No; agents run on the tools you choose | Yes | Yes | Yes |
+-| Tools in one workspace | 31, including Devin CLI and Factory Droid; different agents can use different tools | Its own agent; its pricing page also lists running other agents such as Codex and Claude | Devin | Droid |
++| Tools in one workspace | 32, including Devin CLI and Factory Droid; different agents can use different tools | Its own agent; its pricing page also lists running other agents such as Codex and Claude | Devin | Droid |
+ | Where the agent runs | Computers you connect: laptops, servers, VMs | Locally, in Docker or Kubernetes, in OpenHands Cloud, or self-hosted Enterprise | Devin's cloud VMs, or your machine through Devin CLI | Your machines through Remote Control, or Factory-managed Droid Computers |
+ | Where work comes from | Its own issues, comments, chat, autopilots, and chat channels such as Slack and Feishu | Integrations with Git hosts, Jira, and Slack | Integrations such as Slack and Linear; Jira on Enterprise | The Factory app, CLI, and integrations |
+ | Team access control | Per-agent Access, workspace roles, guests, private projects | Multi-user RBAC in Teams and Enterprise | Team plans with SSO and cost controls | Admin controls on Business and Enterprise |
+diff --git a/apps/docs/content/docs/compare/openhands-devin-factory.zh-Hant.mdx b/apps/docs/content/docs/compare/openhands-devin-factory.zh-Hant.mdx
+index c0d29e31ef913b992f813a82d644c481fd8eab81..29f1b30499ea1fdc1e6551a37221a6a820387532 100644
+--- a/apps/docs/content/docs/compare/openhands-devin-factory.zh-Hant.mdx
++++ b/apps/docs/content/docs/compare/openhands-devin-factory.zh-Hant.mdx
+@@ -3,7 +3,7 @@ title: Multica 與 OpenHands、Devin、Factory 比較
+ description: OpenHands、Devin 和 Factory 打造的是程式設計 AI 代理；Multica 是團隊為多個 AI 代理分配、執行和審查工作的工作區，其中也包括 Devin CLI 和 Factory Droid。
+ ---
+ 
+-OpenHands、Devin 和 Factory 各自打造一個程式設計 AI 代理，以及圍繞它的平台。Multica 不打造 AI 代理。它為團隊提供一個工作區：任務分配給基於 [31 種 AI 程式設計工具](/providers)的 AI 代理，這些 AI 代理執行在團隊連線的電腦上，每次執行都記錄在任務上。Devin CLI 和 Factory Droid 就是其中兩種工具，所以這不一定是二選一。
++OpenHands、Devin 和 Factory 各自打造一個程式設計 AI 代理，以及圍繞它的平台。Multica 不打造 AI 代理。它為團隊提供一個工作區：任務分配給基於 [32 種 AI 程式設計工具](/providers)的 AI 代理，這些 AI 代理執行在團隊連線的電腦上，每次執行都記錄在任務上。Devin CLI 和 Factory Droid 就是其中兩種工具，所以這不一定是二選一。
+ 
+ 本頁關於 OpenHands、Devin 和 Factory 的描述來自它們截至 2026 年 11 月的公開文件和定價頁：[OpenHands](https://docs.openhands.dev/enterprise)、[Devin](https://docs.devin.ai/admin/billing/self-serve) 和 [Factory](https://docs.factory.com/remote-control)。最新情況請以它們為準。
+ 
+@@ -19,7 +19,7 @@ OpenHands、Devin 和 Factory 各自打造一個程式設計 AI 代理，以及
+ |---|---|---|---|---|
+ | 是什麼 | 為程式設計 AI 代理分配、執行和追蹤工作的工作區 | 開源的程式設計 AI 代理和 SDK，另有 Cloud 和 Enterprise 版本 | Cognition 的 AI 軟體工程師，提供雲端工作階段、CLI 和桌面應用 | 執行其 Droid AI 代理的平台，提供 CLI、桌面端和網頁端 |
+ | 自帶程式設計 AI 代理 | 沒有；AI 代理基於你選擇的工具執行 | 有 | 有 | 有 |
+-| 同一工作區裡的工具 | 31 種，包括 Devin CLI 和 Factory Droid；不同 AI 代理可以用不同工具 | 自己的 AI 代理；定價頁還寫明可以執行 Codex、Claude 等其他 AI 代理 | Devin | Droid |
++| 同一工作區裡的工具 | 32 種，包括 Devin CLI 和 Factory Droid；不同 AI 代理可以用不同工具 | 自己的 AI 代理；定價頁還寫明可以執行 Codex、Claude 等其他 AI 代理 | Devin | Droid |
+ | AI 代理在哪裡執行 | 你連線的電腦：筆電、伺服器、虛擬機 | 本機、Docker 或 Kubernetes、OpenHands Cloud，或自託管的 Enterprise | Devin 的雲端虛擬機，或透過 Devin CLI 在你的電腦上 | 透過 Remote Control 在你的機器上，或在 Factory 託管的 Droid Computers 上 |
+ | 工作從哪裡來 | 自己的任務、評論、對話、自動化，以及 Slack、飛書等聊天整合 | Git 託管平台、Jira 和 Slack 整合 | Slack、Linear 等整合；Enterprise 支援 Jira | Factory 應用、CLI 和整合 |
+ | 團隊存取控制 | 按 AI 代理設定 Access、工作區角色、訪客、私有專案 | Teams 和 Enterprise 提供多使用者 RBAC | Team 方案提供 SSO 和成本控制 | Business 和 Enterprise 提供管理控制 |
+diff --git a/apps/docs/content/docs/compare/openhands-devin-factory.zh.mdx b/apps/docs/content/docs/compare/openhands-devin-factory.zh.mdx
+index fda6e10bc105f6659a0c1016001a4823c7a71068..1b17564cbcf92047749cea1a2682bfedbb6e780a 100644
+--- a/apps/docs/content/docs/compare/openhands-devin-factory.zh.mdx
++++ b/apps/docs/content/docs/compare/openhands-devin-factory.zh.mdx
+@@ -3,7 +3,7 @@ title: Multica 与 OpenHands、Devin、Factory 对比
+ description: OpenHands、Devin 和 Factory 构建的是编程智能体；Multica 是团队给多个智能体分配、运行和审查工作的工作区，其中也包括 Devin CLI 和 Factory Droid。
+ ---
+ 
+-OpenHands、Devin 和 Factory 各自构建一个编程智能体，以及围绕它的平台。Multica 不构建智能体。它给团队提供一个工作区：任务分配给基于 [31 种 AI 编程工具](/providers)的智能体，这些智能体运行在团队连接的电脑上，每次运行都记录在任务上。Devin CLI 和 Factory Droid 就是其中两种工具，所以这不一定是二选一。
++OpenHands、Devin 和 Factory 各自构建一个编程智能体，以及围绕它的平台。Multica 不构建智能体。它给团队提供一个工作区：任务分配给基于 [32 种 AI 编程工具](/providers)的智能体，这些智能体运行在团队连接的电脑上，每次运行都记录在任务上。Devin CLI 和 Factory Droid 就是其中两种工具，所以这不一定是二选一。
+ 
+ 本页关于 OpenHands、Devin 和 Factory 的描述来自它们截至 2026 年 11 月的公开文档和定价页：[OpenHands](https://docs.openhands.dev/enterprise)、[Devin](https://docs.devin.ai/admin/billing/self-serve) 和 [Factory](https://docs.factory.com/remote-control)。最新情况请以它们为准。
+ 
+@@ -19,7 +19,7 @@ OpenHands、Devin 和 Factory 各自构建一个编程智能体，以及围绕
+ |---|---|---|---|---|
+ | 是什么 | 为编程智能体分配、运行和跟踪工作的工作区 | 开源的编程智能体和 SDK，另有 Cloud 和 Enterprise 版本 | Cognition 的 AI 软件工程师，提供云端会话、CLI 和桌面应用 | 运行其 Droid 智能体的平台，提供 CLI、桌面端和网页端 |
+ | 自带编程智能体 | 没有；智能体基于你选择的工具运行 | 有 | 有 | 有 |
+-| 同一工作区里的工具 | 31 种，包括 Devin CLI 和 Factory Droid；不同智能体可以用不同工具 | 自己的智能体；定价页还写明可以运行 Codex、Claude 等其他智能体 | Devin | Droid |
++| 同一工作区里的工具 | 32 种，包括 Devin CLI 和 Factory Droid；不同智能体可以用不同工具 | 自己的智能体；定价页还写明可以运行 Codex、Claude 等其他智能体 | Devin | Droid |
+ | 智能体在哪里运行 | 你连接的电脑：笔记本、服务器、虚拟机 | 本地、Docker 或 Kubernetes、OpenHands Cloud，或自托管的 Enterprise | Devin 的云端虚拟机，或通过 Devin CLI 在你的电脑上 | 通过 Remote Control 在你的机器上，或在 Factory 托管的 Droid Computers 上 |
+ | 工作从哪里来 | 自己的任务、评论、对话、自动化，以及 Slack、飞书等聊天渠道 | Git 托管平台、Jira 和 Slack 集成 | Slack、Linear 等集成；Enterprise 支持 Jira | Factory 应用、CLI 和集成 |
+ | 团队访问控制 | 按智能体设置 Access、工作区角色、访客、私有项目 | Teams 和 Enterprise 提供多用户 RBAC | Team 套餐提供 SSO 和成本控制 | Business 和 Enterprise 提供管理控制 |
+diff --git a/apps/docs/content/docs/compare/worktree-managers.fr.mdx b/apps/docs/content/docs/compare/worktree-managers.fr.mdx
+index d10ae9e3e39536c60c35ba4f19126e668e121ced..614b740891b2b84b0caaaf3f35ce610605d28b46 100644
+--- a/apps/docs/content/docs/compare/worktree-managers.fr.mdx
++++ b/apps/docs/content/docs/compare/worktree-managers.fr.mdx
+@@ -24,7 +24,7 @@ Ces outils ne s'excluent pas. Un développeur peut garder un gestionnaire de wor
+ | Unité de travail | Une tâche sur un tableau partagé | Un espace de travail (worktree et branche) | Une session (tmux et worktree) | Un worktree | Un bead (tâche) avec ses dépendances |
+ | Travail parallèle sans conflit | Chaque exécution a son propre répertoire avec une copie du dépôt ; les agents peuvent aussi utiliser des worktrees isolés d'un répertoire local | Un git worktree par espace de travail | Un git worktree par session | Un git worktree par tâche | Ne lance rien ; les tâches sont réservées de façon atomique |
+ | Où tournent les agents | Tout ordinateur que vous connectez ; les collègues peuvent partager des runtimes | Votre Mac ; aussi des espaces de travail cloud | Votre terminal | Votre machine, des hôtes SSH, un serveur Orca distant ou des VM cloud | Là où tourne votre agent |
+-| Outils | [31 outils de codage IA](/providers) | Claude Code, Codex, Cursor Agent, OpenCode | Claude Code, Codex, OpenCode, Amp et d'autres agents de terminal | Vos propres Claude Code, Codex, Grok, Antigravity et autres CLI | Tout agent capable d'appeler sa CLI |
++| Outils | [32 outils de codage IA](/providers) | Claude Code, Codex, Cursor Agent, OpenCode | Claude Code, Codex, OpenCode, Amp et d'autres agents de terminal | Vos propres Claude Code, Codex, Grok, Antigravity et autres CLI | Tout agent capable d'appeler sa CLI |
+ | Partagé par une équipe | Oui : tâches, agents, runtimes, skills, rôles et accès par agent partagés | — | — | Des bots reçoivent des demandes depuis Slack, Linear ou GitHub et tournent sur les agents de leur propriétaire | Synchronisé via des remotes Dolt |
+ | Revue de diff dans l'application | Non ; la revue se fait sur la pull request, avec le journal de l'exécution sur la tâche | Oui | Oui | Oui | — |
+ | Travail récurrent et déclenché | [Automatisations](/autopilots) sur planning ou webhook | — | — | Plannings et déclencheurs de bots (pull requests, checks en échec, webhooks) et automatisations planifiées | — |
+diff --git a/apps/docs/content/docs/compare/worktree-managers.ja.mdx b/apps/docs/content/docs/compare/worktree-managers.ja.mdx
+index 02ab2e279a19e4f4ce5e2664e60987198a31a190..a9aa47ceac4f35db7c32806377fe38d145f12fbb 100644
+--- a/apps/docs/content/docs/compare/worktree-managers.ja.mdx
++++ b/apps/docs/content/docs/compare/worktree-managers.ja.mdx
+@@ -24,7 +24,7 @@ Conductor、Claude Squad、Orca は、1 人の開発者が複数のコーディ
+ | 作業の単位 | 共有ボード上のタスク | ワークスペース（worktree とブランチ） | セッション（tmux と worktree） | worktree | 依存関係を持つ bead（タスク） |
+ | 並行作業の衝突回避 | 実行ごとにリポジトリのチェックアウトを含む専用ディレクトリを持つ。ローカルディレクトリの分離された worktree も使える | ワークスペースごとに git worktree | セッションごとに git worktree | タスクごとに git worktree | 実行は担わない。タスクはアトミックに確保される |
+ | エージェントが動く場所 | 接続した任意のコンピューター。チームメイトとランタイムを共有できる | あなたの Mac。クラウドワークスペースもある | あなたのターミナル | あなたのマシン、SSH ホスト、リモートの Orca サーバー、クラウド VM | エージェントが動く場所ならどこでも |
+-| ツール | [31 種類の AI コーディングツール](/providers) | Claude Code、Codex、Cursor Agent、OpenCode | Claude Code、Codex、OpenCode、Amp などのターミナルエージェント | 自分の Claude Code、Codex、Grok、Antigravity などの CLI | その CLI を呼び出せる任意のエージェント |
++| ツール | [32 種類の AI コーディングツール](/providers) | Claude Code、Codex、Cursor Agent、OpenCode | Claude Code、Codex、OpenCode、Amp などのターミナルエージェント | 自分の Claude Code、Codex、Grok、Antigravity などの CLI | その CLI を呼び出せる任意のエージェント |
+ | チームでの共有 | 可能：タスク、エージェント、ランタイム、スキル、ロール、エージェントごとの Access を共有 | — | — | ボットが Slack、Linear、GitHub からの依頼を受け、所有者のエージェントで実行 | Dolt のリモートで同期 |
+ | アプリ内での差分レビュー | なし。レビューは pull request で行い、実行ログはタスクに残る | あり | あり | あり | — |
+ | 定期的な作業とトリガー | [オートパイロット](/autopilots)がスケジュールや webhook で実行 | — | — | ボットのスケジュールとトリガー（pull request、チェックの失敗、webhook）、スケジュール実行のオートメーション | — |
+diff --git a/apps/docs/content/docs/compare/worktree-managers.ko.mdx b/apps/docs/content/docs/compare/worktree-managers.ko.mdx
+index dfb3e2740d5e3533caffa950fd61bba6ebf0e983..6704bf69431ec305b3d8bdbf8db0c5a561656a32 100644
+--- a/apps/docs/content/docs/compare/worktree-managers.ko.mdx
++++ b/apps/docs/content/docs/compare/worktree-managers.ko.mdx
+@@ -24,7 +24,7 @@ Conductor, Claude Squad, Orca는 개발자 한 명이 여러 코딩 에이전트
+ | 작업 단위 | 공유 보드의 태스크 | 워크스페이스(worktree와 브랜치) | 세션(tmux와 worktree) | worktree | 의존성을 가진 bead(태스크) |
+ | 병렬 작업 충돌 방지 | 실행마다 저장소 체크아웃이 담긴 전용 디렉터리. 로컬 디렉터리의 격리된 worktree도 사용 가능 | 워크스페이스마다 git worktree | 세션마다 git worktree | 태스크마다 git worktree | 실행은 하지 않음. 태스크를 원자적으로 확보 |
+ | 에이전트가 실행되는 곳 | 연결한 어떤 컴퓨터든. 동료와 런타임 공유 가능 | 여러분의 Mac. 클라우드 워크스페이스도 있음 | 여러분의 터미널 | 여러분의 머신, SSH 호스트, 원격 Orca 서버, 클라우드 VM | 에이전트가 실행되는 곳 어디든 |
+-| 도구 | [31가지 AI 코딩 도구](/providers) | Claude Code, Codex, Cursor Agent, OpenCode | Claude Code, Codex, OpenCode, Amp 등 터미널 에이전트 | 자신의 Claude Code, Codex, Grok, Antigravity 등 CLI | 그 CLI를 호출할 수 있는 모든 에이전트 |
++| 도구 | [32가지 AI 코딩 도구](/providers) | Claude Code, Codex, Cursor Agent, OpenCode | Claude Code, Codex, OpenCode, Amp 등 터미널 에이전트 | 자신의 Claude Code, Codex, Grok, Antigravity 등 CLI | 그 CLI를 호출할 수 있는 모든 에이전트 |
+ | 팀 공유 | 가능: 태스크, 에이전트, 런타임, 스킬, 역할, 에이전트별 Access 공유 | — | — | 봇이 Slack, Linear, GitHub의 요청을 받아 소유자의 에이전트로 실행 | Dolt 원격 저장소로 동기화 |
+ | 앱 안에서 diff 리뷰 | 없음. 리뷰는 pull request에서 하고, 실행 로그는 태스크에 남음 | 있음 | 있음 | 있음 | — |
+ | 반복 작업과 트리거 | [오토파일럿](/autopilots)이 일정이나 webhook으로 실행 | — | — | 봇 일정과 트리거(pull request, 체크 실패, webhook), 예약 자동화 | — |
+diff --git a/apps/docs/content/docs/compare/worktree-managers.mdx b/apps/docs/content/docs/compare/worktree-managers.mdx
+index 22ed084dd89a7865daca7a58c18554521d2b48e9..6b89e6178efc719c855d1d97aa365f414fe609a0 100644
+--- a/apps/docs/content/docs/compare/worktree-managers.mdx
++++ b/apps/docs/content/docs/compare/worktree-managers.mdx
+@@ -24,7 +24,7 @@ These are not exclusive. A developer can keep a worktree manager for hands-on wo
+ | Unit of work | An issue on a shared board | A workspace (worktree and branch) | A session (tmux and worktree) | A worktree | A bead (task) with dependencies |
+ | Parallel work without conflicts | Each run gets its own directory with a checkout of the repository; agents can also use isolated worktrees of a local directory | A git worktree per workspace | A git worktree per session | A git worktree per task | Not a runner; tasks are claimed atomically |
+ | Where agents run | Any computer you connect; teammates can share runtimes | Your Mac; also cloud workspaces | Your terminal | Your machine, SSH hosts, a remote Orca server, or cloud VMs | Wherever your agent runs |
+-| Tools | [31 AI coding tools](/providers) | Claude Code, Codex, Cursor Agent, OpenCode | Claude Code, Codex, OpenCode, Amp, and other terminal agents | Your own Claude Code, Codex, Grok, Antigravity, and other CLIs | Any agent that can call its CLI |
++| Tools | [32 AI coding tools](/providers) | Claude Code, Codex, Cursor Agent, OpenCode | Claude Code, Codex, OpenCode, Amp, and other terminal agents | Your own Claude Code, Codex, Grok, Antigravity, and other CLIs | Any agent that can call its CLI |
+ | Shared by a team | Yes: shared issues, agents, runtimes, skills, roles, and per-agent Access | — | — | Bots take requests from Slack, Linear, or GitHub and run on the owner's agents | Synced through Dolt remotes |
+ | Diff review in the app | No; review happens on the pull request, with the run's log on the issue | Yes | Yes | Yes | — |
+ | Recurring and triggered work | [Autopilots](/autopilots) on a schedule or webhook | — | — | Bot schedules and triggers (pull requests, failed checks, webhooks) and scheduled automations | — |
+diff --git a/apps/docs/content/docs/compare/worktree-managers.zh-Hant.mdx b/apps/docs/content/docs/compare/worktree-managers.zh-Hant.mdx
+index 698eb95dd81b1ab28f96d9d994d5e680bf1df5d8..9efa7ee471c5bb380395a442fc4a2e2e133761fc 100644
+--- a/apps/docs/content/docs/compare/worktree-managers.zh-Hant.mdx
++++ b/apps/docs/content/docs/compare/worktree-managers.zh-Hant.mdx
+@@ -24,7 +24,7 @@ Conductor、Claude Squad 和 Orca 幫助一名開發者並行執行多個程式
+ | 工作單位 | 共享看板上的任務 | 一個工作區（worktree 和分支） | 一個工作階段（tmux 和 worktree） | 一個 worktree | 一個帶相依關係的 bead（任務） |
+ | 並行工作如何避免衝突 | 每次執行有自己的目錄和倉庫檢出；AI 代理也可以使用本機目錄的隔離 worktree | 每個工作區一個 git worktree | 每個工作階段一個 git worktree | 每個任務一個 git worktree | 不負責執行；任務以原子方式認領 |
+ | AI 代理在哪裡執行 | 你連線的任何電腦；同事可以共用執行時 | 你的 Mac；也有雲端工作區 | 你的終端機 | 你的電腦、SSH 主機、遠端 Orca Server 或雲端虛擬機 | 你的 AI 代理在哪裡就在哪裡 |
+-| 工具 | [31 種 AI 程式設計工具](/providers) | Claude Code、Codex、Cursor Agent、OpenCode | Claude Code、Codex、OpenCode、Amp 等終端機 AI 代理 | 你自己的 Claude Code、Codex、Grok、Antigravity 等 CLI | 任何能呼叫它 CLI 的 AI 代理 |
++| 工具 | [32 種 AI 程式設計工具](/providers) | Claude Code、Codex、Cursor Agent、OpenCode | Claude Code、Codex、OpenCode、Amp 等終端機 AI 代理 | 你自己的 Claude Code、Codex、Grok、Antigravity 等 CLI | 任何能呼叫它 CLI 的 AI 代理 |
+ | 團隊共用 | 支援：共享任務、AI 代理、執行時、Skills、角色，以及按 AI 代理的 Access | — | — | bot 接收來自 Slack、Linear 或 GitHub 的請求，用所有者的 AI 代理執行 | 透過 Dolt remote 同步 |
+ | 應用內審查 diff | 不支援；審查在 pull request 上進行，執行日誌留在任務上 | 支援 | 支援 | 支援 | — |
+ | 重複性和觸發式工作 | [自動化](/autopilots)按排程或 webhook 執行 | — | — | bot 的排程和觸發器（pull request、檢查失敗、webhook），以及定時自動化 | — |
+diff --git a/apps/docs/content/docs/compare/worktree-managers.zh.mdx b/apps/docs/content/docs/compare/worktree-managers.zh.mdx
+index e7e8e7d9c0f4a026d0309c1eb4a838b14d09dfa1..0db5c7883960606cab3c2e086f45d86de3997cbc 100644
+--- a/apps/docs/content/docs/compare/worktree-managers.zh.mdx
++++ b/apps/docs/content/docs/compare/worktree-managers.zh.mdx
+@@ -24,7 +24,7 @@ Conductor、Claude Squad 和 Orca 帮助一名开发者并行运行多个编程
+ | 工作单位 | 共享看板上的任务 | 一个工作区（worktree 和分支） | 一个会话（tmux 和 worktree） | 一个 worktree | 一个带依赖关系的 bead（任务） |
+ | 并行工作如何避免冲突 | 每次运行有自己的目录和仓库检出；智能体也可以使用本地目录的隔离 worktree | 每个工作区一个 git worktree | 每个会话一个 git worktree | 每个任务一个 git worktree | 不负责运行；任务以原子方式认领 |
+ | 智能体在哪里运行 | 你连接的任何电脑；同事可以共用运行时 | 你的 Mac；也有云端工作区 | 你的终端 | 你的电脑、SSH 主机、远程 Orca Server 或云端虚拟机 | 你的智能体在哪里就在哪里 |
+-| 工具 | [31 种 AI 编程工具](/providers) | Claude Code、Codex、Cursor Agent、OpenCode | Claude Code、Codex、OpenCode、Amp 等终端智能体 | 你自己的 Claude Code、Codex、Grok、Antigravity 等 CLI | 任何能调用它 CLI 的智能体 |
++| 工具 | [32 种 AI 编程工具](/providers) | Claude Code、Codex、Cursor Agent、OpenCode | Claude Code、Codex、OpenCode、Amp 等终端智能体 | 你自己的 Claude Code、Codex、Grok、Antigravity 等 CLI | 任何能调用它 CLI 的智能体 |
+ | 团队共用 | 支持：共享任务、智能体、运行时、Skills、角色，以及按智能体的 Access | — | — | bot 接收来自 Slack、Linear 或 GitHub 的请求，用所有者的智能体运行 | 通过 Dolt remote 同步 |
+ | 应用内审查 diff | 不支持；审查在 pull request 上进行，运行日志留在任务上 | 支持 | 支持 | 支持 | — |
+ | 重复性和触发式工作 | [自动化](/autopilots)按计划或 webhook 运行 | — | — | bot 的计划和触发器（pull request、检查失败、webhook），以及定时自动化 | — |
+diff --git a/apps/docs/content/docs/environment-variables.fr.mdx b/apps/docs/content/docs/environment-variables.fr.mdx
+index 3d595f5e8f773eb92e23f44f448bba862db19d2f..c4768b8501f7bb0f3cc7b277ad5faefffd22b99b 100644
+--- a/apps/docs/content/docs/environment-variables.fr.mdx
++++ b/apps/docs/content/docs/environment-variables.fr.mdx
+@@ -332,6 +332,7 @@ Chaque outil intégré a une variable de chemin, `MULTICA_<PREFIX>_PATH`. Quand
+ | Qwen Code | `MULTICA_QWEN` | ✓ |
+ | QwenPaw | `MULTICA_QWENPAW` | — |
+ | Reasonix | `MULTICA_REASONIX` | ✓ |
++| Tomcat | `MULTICA_TOMCAT` | ✓ |
+ | Trae CLI | `MULTICA_TRAECLI` | ✓ |
+ | ZCode | `MULTICA_ZCODE` | ✓ |
+ | ZeroClaw | `MULTICA_ZEROCLAW` | — (le modèle est géré par le profil d'agent ZeroClaw) |
+diff --git a/apps/docs/content/docs/environment-variables.ja.mdx b/apps/docs/content/docs/environment-variables.ja.mdx
+index 51c9cd28a82459def4291f0c5fa4decba3115609..8e7adb2c8de264c30489f55ba38a08b4e82f130a 100644
+--- a/apps/docs/content/docs/environment-variables.ja.mdx
++++ b/apps/docs/content/docs/environment-variables.ja.mdx
+@@ -335,6 +335,7 @@ API key と base URL の両方が空の場合、このレイヤーは無効に
+ | Qwen Code | `MULTICA_QWEN` | ✓ |
+ | QwenPaw | `MULTICA_QWENPAW` | — |
+ | Reasonix | `MULTICA_REASONIX` | ✓ |
++| Tomcat | `MULTICA_TOMCAT` | ✓ |
+ | Trae CLI | `MULTICA_TRAECLI` | ✓ |
+ | ZCode | `MULTICA_ZCODE` | ✓ |
+ | ZeroClaw | `MULTICA_ZEROCLAW` | —（モデルは ZeroClaw のエージェント設定で管理） |
+diff --git a/apps/docs/content/docs/environment-variables.ko.mdx b/apps/docs/content/docs/environment-variables.ko.mdx
+index 49a601ea44160ddf2900662ba849d55f84188dcd..48c2060ad9a1e8bb3f2292f80df30c16ebe5a183 100644
+--- a/apps/docs/content/docs/environment-variables.ko.mdx
++++ b/apps/docs/content/docs/environment-variables.ko.mdx
+@@ -335,6 +335,7 @@ API key와 base URL이 모두 비어 있으면 이 레이어가 꺼지고 업스
+ | Qwen Code | `MULTICA_QWEN` | ✓ |
+ | QwenPaw | `MULTICA_QWENPAW` | — |
+ | Reasonix | `MULTICA_REASONIX` | ✓ |
++| Tomcat | `MULTICA_TOMCAT` | ✓ |
+ | Trae CLI | `MULTICA_TRAECLI` | ✓ |
+ | ZCode | `MULTICA_ZCODE` | ✓ |
+ | ZeroClaw | `MULTICA_ZEROCLAW` | —(모델은 ZeroClaw의 에이전트 설정에서 관리) |
+diff --git a/apps/docs/content/docs/environment-variables.mdx b/apps/docs/content/docs/environment-variables.mdx
+index 5025d107ad1ee23fb94672b0edf1e0ac66623efb..25a28a2b19ed366d5b49e3d0d19d3d90029722e0 100644
+--- a/apps/docs/content/docs/environment-variables.mdx
++++ b/apps/docs/content/docs/environment-variables.mdx
+@@ -341,6 +341,7 @@ Every built-in tool has a path variable, `MULTICA_<PREFIX>_PATH`. When it is set
+ | Qwen Code | `MULTICA_QWEN` | ✓ |
+ | QwenPaw | `MULTICA_QWENPAW` | — |
+ | Reasonix | `MULTICA_REASONIX` | ✓ |
++| Tomcat | `MULTICA_TOMCAT` | ✓ |
+ | Trae CLI | `MULTICA_TRAECLI` | ✓ |
+ | ZCode | `MULTICA_ZCODE` | ✓ |
+ | ZeroClaw | `MULTICA_ZEROCLAW` | — (its agent profile owns the model selection) |
+diff --git a/apps/docs/content/docs/environment-variables.zh-Hant.mdx b/apps/docs/content/docs/environment-variables.zh-Hant.mdx
+index 295139bc2f7e6033f2d906f5b9bca4940dfe0dcf..c78d51d2932d150f085344e61d0f7e847760d51e 100644
+--- a/apps/docs/content/docs/environment-variables.zh-Hant.mdx
++++ b/apps/docs/content/docs/environment-variables.zh-Hant.mdx
+@@ -331,6 +331,7 @@ API key 與 base URL 都為空時，這一層關閉，不會發出任何上游
+ | Qwen Code | `MULTICA_QWEN` | ✓ |
+ | QwenPaw | `MULTICA_QWENPAW` | — |
+ | Reasonix | `MULTICA_REASONIX` | ✓ |
++| Tomcat | `MULTICA_TOMCAT` | ✓ |
+ | Trae CLI | `MULTICA_TRAECLI` | ✓ |
+ | ZCode | `MULTICA_ZCODE` | ✓ |
+ | ZeroClaw | `MULTICA_ZEROCLAW` | —（模型由 ZeroClaw 的 AI 代理配置管理） |
+diff --git a/apps/docs/content/docs/environment-variables.zh.mdx b/apps/docs/content/docs/environment-variables.zh.mdx
+index e40cce7123ec60377b6434c1a44895e28831b4b7..109d365ce5202c2a736b1cbf75065fada8a51f75 100644
+--- a/apps/docs/content/docs/environment-variables.zh.mdx
++++ b/apps/docs/content/docs/environment-variables.zh.mdx
+@@ -335,6 +335,7 @@ API key 与 base URL 都为空时，这一层关闭，不会发出任何上游
+ | Qwen Code | `MULTICA_QWEN` | ✓ |
+ | QwenPaw | `MULTICA_QWENPAW` | — |
+ | Reasonix | `MULTICA_REASONIX` | ✓ |
++| Tomcat | `MULTICA_TOMCAT` | ✓ |
+ | Trae CLI | `MULTICA_TRAECLI` | ✓ |
+ | ZCode | `MULTICA_ZCODE` | ✓ |
+ | ZeroClaw | `MULTICA_ZEROCLAW` | —（模型由 ZeroClaw 的智能体配置管理） |
+diff --git a/apps/docs/content/docs/install-agent-runtime.fr.mdx b/apps/docs/content/docs/install-agent-runtime.fr.mdx
+index f826bb692810028052df2a1f8732b15e6713a039..fca268eb0dac2f89579e393d881d1bdb1b40efc4 100644
+--- a/apps/docs/content/docs/install-agent-runtime.fr.mdx
++++ b/apps/docs/content/docs/install-agent-runtime.fr.mdx
+@@ -48,6 +48,7 @@ Multica détecte actuellement ces commandes :
+ | QwenPaw | `qwenpaw` | [QwenPaw](https://github.com/agentscope-ai/QwenPaw) |
+ | Amp | `amp` | [Amp CLI](https://ampcode.com/docs/cli) |
+ | Factory Droid | `droid` | [Factory Droid](https://docs.factory.com/droid-exec/overview) |
++| Tomcat | `tomcat` | [Versions du CLI Tomcat](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) |
+ | Reasonix | `reasonix` | [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) |
+ | TRAE CLI | `traecli` | [Site officiel de TRAE](https://www.trae.cn/) |
+ | Dim | `dim` | [DimCode](https://dimagent.cn/en/docs/cli) |
+@@ -75,6 +76,7 @@ En dessous de la version minimale, le daemon n'enregistre pas le runtime corresp
+ | Grok | 0.2.89 |
+ | Qwen Code | 0.20.0 |
+ | Factory Droid | 1.8.0 |
++| Tomcat | 0.1.97 |
+ | MiniMax Code | 0.1.2 |
+ | Muse Code | 1.4.10 |
+ | OpenCode | 1.1.54 |
+@@ -83,6 +85,8 @@ En dessous de la version minimale, le daemon n'enregistre pas le runtime corresp
+ | ZeroClaw | 0.8.0 |
+ | ZCode | 0.16.0 |
+ 
++Sous Windows, Multica exclut les variables de lecteur masquées comme `=C:` au lancement de `tomcat acp`. Vous n'avez pas à modifier l'environnement système. Le CLI Tomcat 0.2.24 a exécuté une tâche en lecture seule sous Windows x64. Seul macOS x86_64 a fait l'objet de tests complets avec un modèle de test local. Le CLI réel n'a pas été testé sous Linux.
++
+ Quelques outils demandent une configuration en plus de la connexion :
+ 
+ <Accordions type="multiple">
+diff --git a/apps/docs/content/docs/install-agent-runtime.ja.mdx b/apps/docs/content/docs/install-agent-runtime.ja.mdx
+index 25077fca9083d637f9dd3b32ef471d03a064b6d6..33c79b0dba991001d95febd039308f2453247f1f 100644
+--- a/apps/docs/content/docs/install-agent-runtime.ja.mdx
++++ b/apps/docs/content/docs/install-agent-runtime.ja.mdx
+@@ -48,6 +48,7 @@ Multica は現在、次のコマンドを検出します。
+ | QwenPaw | `qwenpaw` | [QwenPaw](https://github.com/agentscope-ai/QwenPaw) |
+ | Amp | `amp` | [Amp CLI](https://ampcode.com/docs/cli) |
+ | Factory Droid | `droid` | [Factory Droid](https://docs.factory.com/droid-exec/overview) |
++| Tomcat | `tomcat` | [Tomcat CLI リリース](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) |
+ | Reasonix | `reasonix` | [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) |
+ | TRAE CLI | `traecli` | [TRAE 公式サイト](https://www.trae.cn/) |
+ | Dim | `dim` | [DimCode](https://dimagent.cn/en/docs/cli) |
+@@ -75,6 +76,7 @@ Multica は現在、次のコマンドを検出します。
+ | Grok | 0.2.89 |
+ | Qwen Code | 0.20.0 |
+ | Factory Droid | 1.8.0 |
++| Tomcat | 0.1.97 |
+ | MiniMax Code | 0.1.2 |
+ | Muse Code | 1.4.10 |
+ | OpenCode | 1.1.54 |
+@@ -83,6 +85,8 @@ Multica は現在、次のコマンドを検出します。
+ | ZeroClaw | 0.8.0 |
+ | ZCode | 0.16.0 |
+ 
++Windows では、Multica が `tomcat acp` を起動するときに `=C:` などの隠しドライブ変数を除外するため、システム環境の変更は不要です。Windows x64 では Tomcat CLI 0.2.24 で読み取り専用タスクの実行を確認しました。ローカルのテスト用モデルを使った一連の検証は macOS x86_64 のみで、Linux では実際の CLI を使った検証は行っていません。
++
+ 次のツールは、ログインのほかに追加の設定が必要です。
+ 
+ <Accordions type="multiple">
+diff --git a/apps/docs/content/docs/install-agent-runtime.ko.mdx b/apps/docs/content/docs/install-agent-runtime.ko.mdx
+index fa7cb9e34bbd4f15dca980b46b890060886b9765..fab89351e52de8334352402ebfee417e570c14cf 100644
+--- a/apps/docs/content/docs/install-agent-runtime.ko.mdx
++++ b/apps/docs/content/docs/install-agent-runtime.ko.mdx
+@@ -48,6 +48,7 @@ Multica는 현재 다음 명령을 감지합니다.
+ | QwenPaw | `qwenpaw` | [QwenPaw](https://github.com/agentscope-ai/QwenPaw) |
+ | Amp | `amp` | [Amp CLI](https://ampcode.com/docs/cli) |
+ | Factory Droid | `droid` | [Factory Droid](https://docs.factory.com/droid-exec/overview) |
++| Tomcat | `tomcat` | [Tomcat CLI 릴리스](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) |
+ | Reasonix | `reasonix` | [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) |
+ | TRAE CLI | `traecli` | [TRAE 공식 사이트](https://www.trae.cn/) |
+ | Dim | `dim` | [DimCode](https://dimagent.cn/en/docs/cli) |
+@@ -75,6 +76,7 @@ Multica는 현재 다음 명령을 감지합니다.
+ | Grok | 0.2.89 |
+ | Qwen Code | 0.20.0 |
+ | Factory Droid | 1.8.0 |
++| Tomcat | 0.1.97 |
+ | MiniMax Code | 0.1.2 |
+ | Muse Code | 1.4.10 |
+ | OpenCode | 1.1.54 |
+@@ -83,6 +85,8 @@ Multica는 현재 다음 명령을 감지합니다.
+ | ZeroClaw | 0.8.0 |
+ | ZCode | 0.16.0 |
+ 
++Windows에서 Multica는 `tomcat acp`를 시작할 때 `=C:` 같은 숨겨진 드라이브 변수를 제외합니다. 시스템 환경을 변경할 필요는 없습니다. Windows x64에서는 Tomcat CLI 0.2.24로 읽기 전용 작업 한 건을 확인했습니다. 로컬 테스트 모델을 사용한 전체 검증은 macOS x86_64에서만 진행했으며 Linux에서는 실제 CLI로 테스트하지 않았습니다.
++
+ 다음 도구는 로그인 외에 추가 설정이 필요합니다.
+ 
+ <Accordions type="multiple">
+diff --git a/apps/docs/content/docs/install-agent-runtime.mdx b/apps/docs/content/docs/install-agent-runtime.mdx
+index 0d35fd28267e6bbf63a13358de63b785f2b72136..9d58581f0273475e786a8dc44616cb87f74f4719 100644
+--- a/apps/docs/content/docs/install-agent-runtime.mdx
++++ b/apps/docs/content/docs/install-agent-runtime.mdx
+@@ -47,6 +47,7 @@ Multica currently detects these commands:
+ | QwenPaw | `qwenpaw` | [QwenPaw](https://github.com/agentscope-ai/QwenPaw) |
+ | Amp | `amp` | [Amp CLI](https://ampcode.com/docs/cli) |
+ | Factory Droid | `droid` | [Factory Droid](https://docs.factory.com/droid-exec/overview) |
++| Tomcat | `tomcat` | [Tomcat CLI releases](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) |
+ | Reasonix | `reasonix` | [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) |
+ | TRAE CLI | `traecli` | [TRAE official site](https://www.trae.cn/) |
+ | Dim | `dim` | [DimCode](https://dimagent.cn/en/docs/cli) |
+@@ -75,6 +76,7 @@ Below the minimum version, the daemon does not register the corresponding runtim
+ | Grok | 0.2.89 |
+ | Qwen Code | 0.20.0 |
+ | Factory Droid | 1.8.0 |
++| Tomcat | 0.1.97 |
+ | MiniMax Code | 0.1.2 |
+ | Muse Code | 1.4.10 |
+ | OpenCode | 1.1.54 |
+@@ -96,6 +98,17 @@ Multica runs `amp --execute --stream-json --executor local`, sends the prompt th
+ 
+ Missing installations and startup errors appear as failures. Missing `AMP_API_KEY` fails before startup. For authentication errors, replace the access token in the execution environment. Only a successful terminal `result` can publish a final answer; a clean exit or assistant `end_turn` alone cannot. Amp gets up to ten seconds to finish cleanup after its terminal result. If Multica then has to stop the process, it keeps the final answer and logs a warning; a native nonzero exit observed during the grace still fails. Amp-reported permission denials appear as transcript warnings. Check `amp.permissions` in the execution machine's Amp settings if approved commands are denied in unattended runs. Cancellation and timeout terminate the owned local process tree and retain the observed thread ID. [Amp background subagents](https://ampcode.com/docs/cli/streaming-json) may survive CLI exit on Amp's service; their remote cancellation is not available through this adapter. Avoid asynchronous subagents when strict cancellation is required, and inspect any remaining work in the saved Amp thread.
+ 
++</Accordion>
++<Accordion title="Tomcat" id="tomcat">
++
++Install Tomcat CLI **0.1.97**, the verified integration baseline, from the [official release](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97); check the archive against its `SHA256SUMS`. Follow the [Tomcat setup guide](https://github.com/teisun/tomcat-agent#readme) to initialize it and configure a model. Credentials stay in Tomcat (`tomcat model key set`), not in Multica prompts or custom arguments. The daemon rejects older CLI versions. After upgrading, restart Tomcat's shared service from your own terminal: the CLI version does not prove an already-running service supports the same protocol.
++
++Select the Tomcat runtime when creating an agent. `MULTICA_TOMCAT_PATH` overrides the executable; the agent's model takes precedence over `MULTICA_TOMCAT_MODEL`. With both model fields empty, new sessions use Tomcat's default and resumed sessions keep their saved model. Refreshing the model picker reads `tomcat serve models` without calling a model; configure credentials in Tomcat if the catalog is empty. Thinking levels come from that catalog, and Default clears the session override. A resumed session validates the requested level against its own model; if unsupported, choose Default or a compatible model and retry.
++
++Multica runs `tomcat acp`, injects instructions through `AGENTS.md` and skills through `.agents/skills/`, and forwards the agent's MCP configuration over ACP. Model and thinking changes must be confirmed before the prompt is sent. Cancellation closes the task's forwarder and waits for cleanup; it does not stop Tomcat's shared service. Unconfirmed cleanup is reported as a failure, not as permission to start another run. Live message supplements and `max_turns` are not implemented by this adapter.
++
++On Windows, Multica omits hidden drive entries such as `=C:` when starting `tomcat acp`. You don't need to change your system environment. Tomcat CLI 0.2.24 passed a read-only task on Windows x64. Full acceptance with a local model fixture covers macOS x86_64 only; Linux hasn't been tested with the real CLI.
++
+ </Accordion>
+ <Accordion title="Factory Droid" id="droid">
+ 
+diff --git a/apps/docs/content/docs/install-agent-runtime.zh-Hant.mdx b/apps/docs/content/docs/install-agent-runtime.zh-Hant.mdx
+index 72cd9f001e4d6c81156ed0439d9329c5d8f599cb..466e50abfec864c4810509c50f8dbc9c1670a793 100644
+--- a/apps/docs/content/docs/install-agent-runtime.zh-Hant.mdx
++++ b/apps/docs/content/docs/install-agent-runtime.zh-Hant.mdx
+@@ -47,6 +47,7 @@ Multica 當前會檢測以下命令：
+ | QwenPaw | `qwenpaw` | [QwenPaw](https://github.com/agentscope-ai/QwenPaw) |
+ | Amp | `amp` | [Amp CLI](https://ampcode.com/docs/cli) |
+ | Factory Droid | `droid` | [Factory Droid](https://docs.factory.com/droid-exec/overview) |
++| Tomcat | `tomcat` | [Tomcat CLI 發布頁](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) |
+ | Reasonix | `reasonix` | [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) |
+ | TRAE CLI | `traecli` | [TRAE 官方站](https://www.trae.cn/) |
+ | Dim | `dim` | [DimCode](https://dimagent.cn/docs/cli) |
+@@ -75,6 +76,7 @@ Multica 當前會檢測以下命令：
+ | Grok | 0.2.89 |
+ | Qwen Code | 0.20.0 |
+ | Factory Droid | 1.8.0 |
++| Tomcat | 0.1.97 |
+ | MiniMax Code | 0.1.2 |
+ | Muse Code | 1.4.10 |
+ | OpenCode | 1.1.54 |
+@@ -83,6 +85,8 @@ Multica 當前會檢測以下命令：
+ | ZeroClaw | 0.8.0 |
+ | ZCode | 0.16.0 |
+ 
++在 Windows 上，Multica 啟動 `tomcat acp` 時會過濾 `=C:` 等隱藏的磁碟機變數，無需修改系統環境。Tomcat CLI 0.2.24 已在 Windows x64 上通過一項唯讀任務驗證。使用本機模擬模型的完整驗收僅涵蓋 macOS x86_64，Linux 尚未用實際 CLI 驗證。
++
+ 以下工具除了登入，還要額外配置：
+ 
+ <Accordions type="multiple">
+diff --git a/apps/docs/content/docs/install-agent-runtime.zh.mdx b/apps/docs/content/docs/install-agent-runtime.zh.mdx
+index e46c90885bde6be54cb40a590aaac53d93e30703..a9a7f84fdf8f76995cb91b590d5abb49a4efe60c 100644
+--- a/apps/docs/content/docs/install-agent-runtime.zh.mdx
++++ b/apps/docs/content/docs/install-agent-runtime.zh.mdx
+@@ -47,6 +47,7 @@ Multica 当前会检测以下命令：
+ | QwenPaw | `qwenpaw` | [QwenPaw](https://github.com/agentscope-ai/QwenPaw) |
+ | Amp | `amp` | [Amp CLI](https://ampcode.com/docs/cli) |
+ | Factory Droid | `droid` | [Factory Droid](https://docs.factory.com/droid-exec/overview) |
++| Tomcat | `tomcat` | [Tomcat CLI 发布页](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97) |
+ | Reasonix | `reasonix` | [Reasonix](https://github.com/esengine/DeepSeek-Reasonix) |
+ | TRAE CLI | `traecli` | [TRAE 官方站](https://www.trae.cn/) |
+ | Dim | `dim` | [DimCode](https://dimagent.cn/docs/cli) |
+@@ -75,6 +76,7 @@ Multica 当前会检测以下命令：
+ | Grok | 0.2.89 |
+ | Qwen Code | 0.20.0 |
+ | Factory Droid | 1.8.0 |
++| Tomcat | 0.1.97 |
+ | MiniMax Code | 0.1.2 |
+ | Muse Code | 1.4.10 |
+ | OpenCode | 1.1.54 |
+@@ -96,6 +98,17 @@ Multica 使用 `amp --execute --stream-json --executor local`，通过标准输
+ 
+ 未安装、缺少 `AMP_API_KEY` 或启动异常会立即报错；认证失败时更新执行环境中的访问令牌。只有成功的终结 `result` 才会发布最终答复，正常退出或 assistant 的 `end_turn` 均不足以判定成功。收到终结结果后，Amp 有最多十秒完成清理；之后若由 Multica 终止进程，仍保留最终答复并记录警告，宽限期内观测到的原生非零退出仍判为失败。Amp 返回的权限拒绝信息会显示为执行记录中的警告；若无人值守任务中的已授权命令被拒绝，请检查执行机器上 Amp 设置中的 `amp.permissions`。取消和超时会终止所属本地进程树，并保留已观测的线程 ID。[Amp 后台子智能体](https://ampcode.com/docs/cli/streaming-json)可能在 CLI 退出后继续运行，本适配器无法远程取消它们。需要严格取消时避免异步子智能体，并通过保存的 Amp 线程检查剩余工作。
+ 
++</Accordion>
++<Accordion title="Tomcat" id="tomcat">
++
++从[官方发布页](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.1.97)安装本次适配的验收基线 **Tomcat CLI 0.1.97**，并用 `SHA256SUMS` 校验归档。按 [Tomcat 配置说明](https://github.com/teisun/tomcat-agent#readme)完成初始化和模型配置。凭据由 Tomcat 保存（`tomcat model key set`），不要写入 Multica 提示词或自定义参数。守护进程会拒绝旧版 CLI。升级后，在自己的终端重启 Tomcat 共享服务：CLI 的版本不代表已运行的服务具备同样的协议能力。
++
++创建智能体时选择 Tomcat 运行时。`MULTICA_TOMCAT_PATH` 覆盖可执行文件路径；智能体模型优先于 `MULTICA_TOMCAT_MODEL`。两者都留空时，新会话使用 Tomcat 默认模型，续接保留会话原模型。刷新模型列表只读取 `tomcat serve models`，不调用模型；列表为空时，先在 Tomcat 中配置凭据。思考档位来自模型目录，Default 会清除本会话覆盖。续接时按会话真实模型校验档位；若不支持，改回 Default 或选择兼容模型后重试。
++
++Multica 使用 `tomcat acp`，通过 `AGENTS.md` 注入任务说明，通过 `.agents/skills/` 注入 skill，并通过 ACP 传入智能体的 MCP 配置。模型和档位设置确认成功后才发送提示词。取消会关闭本任务的转发进程并等待清理，不会停止 Tomcat 共享服务。清理未确认时会报错，不会自动启动下一轮。本适配器不支持执行中追加消息或 `max_turns`。
++
++在 Windows 上，Multica 启动 `tomcat acp` 时会过滤 `=C:` 等隐藏的盘符变量，无需修改系统环境。Tomcat CLI 0.2.24 已在 Windows x64 上通过一项只读任务验证。使用本地模拟模型的完整验收仅覆盖 macOS x86_64，Linux 尚未用真实 CLI 验证。
++
+ </Accordion>
+ <Accordion title="Factory Droid" id="droid">
+ 
+diff --git a/apps/docs/content/docs/providers.fr.mdx b/apps/docs/content/docs/providers.fr.mdx
+index e806ccdb191f5f1df7b14b37a147cfddfe0f845e..e295424727a9281299319a4ade3def7365afa961 100644
+--- a/apps/docs/content/docs/providers.fr.mdx
++++ b/apps/docs/content/docs/providers.fr.mdx
+@@ -1,12 +1,12 @@
+ ---
+ title: "Comparatif des outils de codage IA"
+-description: "Les 31 outils de codage IA pris en charge par Multica, dont Claude Code, Codex, Cursor et Copilot, et leurs différences en matière de détection, de modèles, de MCP, de sessions, de réorientation et de skills."
++description: "Les 32 outils de codage IA pris en charge par Multica, dont Claude Code, Codex, Cursor et Copilot, et leurs différences en matière de détection, de modèles, de MCP, de sessions, de réorientation et de skills."
+ ---
+ 
+ import { Callout } from "fumadocs-ui/components/callout";
+ import { ProviderPickerDemo } from "@/components/demos/provider-picker-demo";
+ 
+-Multica prend en charge 31 outils de codage IA. Il ne remplace pas l'outil que vous utilisez : un runtime invoque l'outil déjà installé et connecté sur l'ordinateur, puis renvoie la progression et les résultats dans la tâche. Si vous utilisez déjà l'un de ces outils, vous pouvez généralement le garder. Si vous n'avez pas encore choisi, regardez quatre points :
++Multica prend en charge 32 outils de codage IA. Il ne remplace pas l'outil que vous utilisez : un runtime invoque l'outil déjà installé et connecté sur l'ordinateur, puis renvoie la progression et les résultats dans la tâche. Si vous utilisez déjà l'un de ces outils, vous pouvez généralement le garder. Si vous n'avez pas encore choisi, regardez quatre points :
+ 
+ - s'il est déjà installé sur l'ordinateur ;
+ - quels modèles votre compte peut utiliser ;
+@@ -47,6 +47,7 @@ Les étapes d'installation se trouvent dans [Installer les outils de codage IA](
+ | QwenPaw | `qwenpaw` | ✓ | ✓ | — | `skills/` de l'espace de travail propre à chaque exécution |
+ | Amp | `amp` | ✓ | — | Mode | `.agents/skills/` |
+ | Factory Droid | `droid` | ✓ | — | ✓ | `.factory/skills/` |
++| Tomcat | `tomcat` | ✓ | ✓ | ✓ | `.agents/skills/` |
+ | Reasonix | `reasonix` | ✓ | ✓ | ✓ | `.reasonix/skills/` |
+ | Trae CLI | `traecli` | ✓ | ✓ | ✓ | `.traecli/skills/` |
+ | Dim | `dim` | ✓ | ✓ | ✓ | — |
+diff --git a/apps/docs/content/docs/providers.ja.mdx b/apps/docs/content/docs/providers.ja.mdx
+index a0d040f9c4b132f1a5f88214844b203865be2d81..d889a9e2991011fc02c4b95198a46c93376c0e65 100644
+--- a/apps/docs/content/docs/providers.ja.mdx
++++ b/apps/docs/content/docs/providers.ja.mdx
+@@ -1,12 +1,12 @@
+ ---
+ title: AI コーディングツール比較
+-description: Multica が対応する 31 種類の AI コーディングツール（Claude Code、Codex、Cursor、Copilot など）と、検出、モデル、MCP、セッション、割り込み、スキルの違いを比較します。
++description: Multica が対応する 32 種類の AI コーディングツール（Claude Code、Codex、Cursor、Copilot など）と、検出、モデル、MCP、セッション、割り込み、スキルの違いを比較します。
+ ---
+ 
+ import { Callout } from "fumadocs-ui/components/callout";
+ import { ProviderPickerDemo } from "@/components/demos/provider-picker-demo";
+ 
+-Multica は 31 種類の AI コーディングツールに対応しています。普段使っているツールの代わりになるものではありません。ランタイムがコンピューターにインストール済みでログイン済みのツールを呼び出し、実行の進捗と結果をタスクに書き戻します。すでにいずれかのツールを使っているなら、通常はそのまま使い続けられます。まだ決めていない場合は、次の 4 点を確認してください。
++Multica は 32 種類の AI コーディングツールに対応しています。普段使っているツールの代わりになるものではありません。ランタイムがコンピューターにインストール済みでログイン済みのツールを呼び出し、実行の進捗と結果をタスクに書き戻します。すでにいずれかのツールを使っているなら、通常はそのまま使い続けられます。まだ決めていない場合は、次の 4 点を確認してください。
+ 
+ - コンピューターにすでにインストールされているか
+ - アカウントでどのモデルを利用できるか
+@@ -47,6 +47,7 @@ Multica は 31 種類の AI コーディングツールに対応しています
+ | QwenPaw | `qwenpaw` | ✓ | ✓ | — | 1 回の実行専用のワークスペース `skills/` |
+ | Amp | `amp` | ✓ | — | モード | `.agents/skills/` |
+ | Factory Droid | `droid` | ✓ | — | ✓ | `.factory/skills/` |
++| Tomcat | `tomcat` | ✓ | ✓ | ✓ | `.agents/skills/` |
+ | Reasonix | `reasonix` | ✓ | ✓ | ✓ | `.reasonix/skills/` |
+ | Trae CLI | `traecli` | ✓ | ✓ | ✓ | `.traecli/skills/` |
+ | Dim | `dim` | ✓ | ✓ | ✓ | — |
+diff --git a/apps/docs/content/docs/providers.ko.mdx b/apps/docs/content/docs/providers.ko.mdx
+index a3b5d5929ff265a88c355e80492c8be9ff2b3ac0..df072292547bef7ff999ff05eb812c9464939479 100644
+--- a/apps/docs/content/docs/providers.ko.mdx
++++ b/apps/docs/content/docs/providers.ko.mdx
+@@ -1,12 +1,12 @@
+ ---
+ title: AI 코딩 도구 비교
+-description: Multica가 지원하는 31가지 AI 코딩 도구(Claude Code, Codex, Cursor, Copilot 등)와 감지, 모델, MCP, 세션, 끼어들기, 스킬의 차이를 비교합니다.
++description: Multica가 지원하는 32가지 AI 코딩 도구(Claude Code, Codex, Cursor, Copilot 등)와 감지, 모델, MCP, 세션, 끼어들기, 스킬의 차이를 비교합니다.
+ ---
+ 
+ import { Callout } from "fumadocs-ui/components/callout";
+ import { ProviderPickerDemo } from "@/components/demos/provider-picker-demo";
+ 
+-Multica는 31개 AI 코딩 도구를 지원합니다. 사용 중인 도구를 대체하지는 않습니다. 런타임이 컴퓨터에 이미 설치되어 로그인된 도구를 호출하고 실행 진행 상황과 결과를 태스크에 기록합니다. 이미 사용 중인 도구가 있다면 보통 그대로 쓰면 됩니다. 아직 정하지 않았다면 다음 네 가지를 보세요.
++Multica는 32개 AI 코딩 도구를 지원합니다. 사용 중인 도구를 대체하지는 않습니다. 런타임이 컴퓨터에 이미 설치되어 로그인된 도구를 호출하고 실행 진행 상황과 결과를 태스크에 기록합니다. 이미 사용 중인 도구가 있다면 보통 그대로 쓰면 됩니다. 아직 정하지 않았다면 다음 네 가지를 보세요.
+ 
+ - 컴퓨터에 이미 설치되어 있는가
+ - 계정에서 어떤 모델을 사용할 수 있는가
+@@ -47,6 +47,7 @@ Multica는 31개 AI 코딩 도구를 지원합니다. 사용 중인 도구를 
+ | QwenPaw | `qwenpaw` | ✓ | ✓ | — | 실행별 워크스페이스 `skills/` |
+ | Amp | `amp` | ✓ | — | 모드 | `.agents/skills/` |
+ | Factory Droid | `droid` | ✓ | — | ✓ | `.factory/skills/` |
++| Tomcat | `tomcat` | ✓ | ✓ | ✓ | `.agents/skills/` |
+ | Reasonix | `reasonix` | ✓ | ✓ | ✓ | `.reasonix/skills/` |
+ | Trae CLI | `traecli` | ✓ | ✓ | ✓ | `.traecli/skills/` |
+ | Dim | `dim` | ✓ | ✓ | ✓ | — |
+diff --git a/apps/docs/content/docs/providers.mdx b/apps/docs/content/docs/providers.mdx
+index 7c65a5a2b84d5e8b92a241380a01970aab073ebb..08fd0aa2c4be713b10227d2298dfea1e7325b99e 100644
+--- a/apps/docs/content/docs/providers.mdx
++++ b/apps/docs/content/docs/providers.mdx
+@@ -1,12 +1,12 @@
+ ---
+ title: Supported AI coding tools
+-description: The 31 AI coding tools Multica works with, including Claude Code, Codex, Cursor, and Copilot, and how detection, models, MCP, sessions, steering, and skills differ.
++description: The 32 AI coding tools Multica works with, including Claude Code, Codex, Cursor, and Copilot, and how detection, models, MCP, sessions, steering, and skills differ.
+ ---
+ 
+ import { Callout } from "fumadocs-ui/components/callout";
+ import { ProviderPickerDemo } from "@/components/demos/provider-picker-demo";
+ 
+-Multica works with 31 AI coding tools. It does not replace the tool you use: a runtime invokes the tool already installed and signed in on the computer, then writes progress and results back to the issue. If you already use one of these tools, you can usually keep it, and different agents in one workspace can use different tools. If you have not picked one yet, weigh four things:
++Multica works with 32 AI coding tools. It does not replace the tool you use: a runtime invokes the tool already installed and signed in on the computer, then writes progress and results back to the issue. If you already use one of these tools, you can usually keep it, and different agents in one workspace can use different tools. If you have not picked one yet, weigh four things:
+ 
+ - whether it is already installed on the computer;
+ - which models your account can use;
+@@ -47,6 +47,7 @@ Install steps are in [Install AI coding tools](/install-agent-runtime).
+ | QwenPaw | `qwenpaw` | ✓ | ✓ | — | per-run workspace `skills/` |
+ | Amp | `amp` | ✓ | — | Mode | `.agents/skills/` |
+ | Factory Droid | `droid` | ✓ | — | ✓ | `.factory/skills/` |
++| Tomcat | `tomcat` | ✓ | ✓ | ✓ | `.agents/skills/` |
+ | Reasonix | `reasonix` | ✓ | ✓ | ✓ | `.reasonix/skills/` |
+ | Trae CLI | `traecli` | ✓ | ✓ | ✓ | `.traecli/skills/` |
+ | Dim | `dim` | ✓ | ✓ | ✓ | — |
+diff --git a/apps/docs/content/docs/providers.zh-Hant.mdx b/apps/docs/content/docs/providers.zh-Hant.mdx
+index 82cef5912222cdf5d25dab22306f7ca389a172f7..449a218de174d0b2f04f35a1bcd8dfad71d10436 100644
+--- a/apps/docs/content/docs/providers.zh-Hant.mdx
++++ b/apps/docs/content/docs/providers.zh-Hant.mdx
+@@ -1,12 +1,12 @@
+ ---
+ title: AI 程式設計工具對照
+-description: Multica 支援的 31 款 AI 程式設計工具，包括 Claude Code、Codex、Cursor 和 Copilot，以及偵測、模型、MCP、會話、插話和 Skill 的差異。
++description: Multica 支援的 32 款 AI 程式設計工具，包括 Claude Code、Codex、Cursor 和 Copilot，以及偵測、模型、MCP、會話、插話和 Skill 的差異。
+ ---
+ 
+ import { Callout } from "fumadocs-ui/components/callout";
+ import { ProviderPickerDemo } from "@/components/demos/provider-picker-demo";
+ 
+-Multica 支援 31 款 AI 程式設計工具。它不替代你在用的工具：執行時呼叫電腦上已經安裝並登入的工具，再把執行進度和結果寫回任務。已經在用其中一款的，通常直接沿用就行。還沒定的話，看四件事：
++Multica 支援 32 款 AI 程式設計工具。它不替代你在用的工具：執行時呼叫電腦上已經安裝並登入的工具，再把執行進度和結果寫回任務。已經在用其中一款的，通常直接沿用就行。還沒定的話，看四件事：
+ 
+ - 電腦上是否已經安裝；
+ - 帳號可以使用哪些模型；
+@@ -47,6 +47,7 @@ Multica 支援 31 款 AI 程式設計工具。它不替代你在用的工具：
+ | QwenPaw | `qwenpaw` | ✓ | ✓ | — | 單次執行的工作區 `skills/` |
+ | Amp | `amp` | ✓ | — | 模式 | `.agents/skills/` |
+ | Factory Droid | `droid` | ✓ | — | ✓ | `.factory/skills/` |
++| Tomcat | `tomcat` | ✓ | ✓ | ✓ | `.agents/skills/` |
+ | Reasonix | `reasonix` | ✓ | ✓ | ✓ | `.reasonix/skills/` |
+ | Trae CLI | `traecli` | ✓ | ✓ | ✓ | `.traecli/skills/` |
+ | Dim | `dim` | ✓ | ✓ | ✓ | — |
+diff --git a/apps/docs/content/docs/providers.zh.mdx b/apps/docs/content/docs/providers.zh.mdx
+index f1c3587dc2aeefd2f7241a01426c09ac9d403295..3286699c29259862f84e8e1601e55122a64ba196 100644
+--- a/apps/docs/content/docs/providers.zh.mdx
++++ b/apps/docs/content/docs/providers.zh.mdx
+@@ -1,12 +1,12 @@
+ ---
+ title: 支持的 AI 编程工具
+-description: Multica 支持的 31 款 AI 编程工具，包括 Claude Code、Codex、Cursor 和 Copilot，以及检测、模型、MCP、会话、插话和 Skill 的差异。
++description: Multica 支持的 32 款 AI 编程工具，包括 Claude Code、Codex、Cursor 和 Copilot，以及检测、模型、MCP、会话、插话和 Skill 的差异。
+ ---
+ 
+ import { Callout } from "fumadocs-ui/components/callout";
+ import { ProviderPickerDemo } from "@/components/demos/provider-picker-demo";
+ 
+-Multica 支持 31 款 AI 编程工具。它不替代你在用的工具：运行时调用电脑上已经安装并登录的工具，再把执行进度和结果写回任务。已经在用其中一款的，通常直接沿用就行。还没定的话，看四件事：
++Multica 支持 32 款 AI 编程工具。它不替代你在用的工具：运行时调用电脑上已经安装并登录的工具，再把执行进度和结果写回任务。已经在用其中一款的，通常直接沿用就行。还没定的话，看四件事：
+ 
+ - 电脑上是否已经安装；
+ - 账号可以使用哪些模型；
+@@ -47,6 +47,7 @@ Multica 支持 31 款 AI 编程工具。它不替代你在用的工具：运行
+ | QwenPaw | `qwenpaw` | ✓ | ✓ | — | 单次执行的工作区 `skills/` |
+ | Amp | `amp` | ✓ | — | 模式 | `.agents/skills/` |
+ | Factory Droid | `droid` | ✓ | — | ✓ | `.factory/skills/` |
++| Tomcat | `tomcat` | ✓ | ✓ | ✓ | `.agents/skills/` |
+ | Reasonix | `reasonix` | ✓ | ✓ | ✓ | `.reasonix/skills/` |
+ | Trae CLI | `traecli` | ✓ | ✓ | ✓ | `.traecli/skills/` |
+ | Dim | `dim` | ✓ | ✓ | ✓ | — |
+diff --git a/apps/web/features/landing/i18n/en.ts b/apps/web/features/landing/i18n/en.ts
+index a119e6f141c8383e68350061cd5bdc2f3e71c7cd..e976a016af25b78ce7840283d226bfb4b2643f48 100644
+--- a/apps/web/features/landing/i18n/en.ts
++++ b/apps/web/features/landing/i18n/en.ts
+@@ -13,7 +13,7 @@ export function createEnDict(): LandingDict {
+       {
+         question: "What coding agents does Multica support?",
+         answer:
+-          "Multica supports 31 coding tools out of the box: Amp, Antigravity, Claude Code, CodeBuddy, CodeArts, Codex, Copilot, Cursor, DeepSeek Harness, DevEco Code, Devin CLI, Dim, Factory Droid, Grok, Hermes, Kimi, Kiro CLI, MiniMax Code, Muse Code, Oh-My-Pi, OpenClaw, OpenCode, Pi, Qoder, Qoder CN, Qwen Code, QwenPaw, Reasonix, Trae CLI, ZeroClaw, and ZCode. The daemon auto-detects whichever CLIs you already have installed and registers a runtime for each one. Since the source code is public, you can also add your own backends. Self-hosted deployments can also configure Qoder Cloud Agents as a managed remote runtime for issue runs, using a Qoder PAT and an existing agent in Qoder Cloud Agents.",
++          "Multica supports 32 coding tools out of the box: Amp, Antigravity, Claude Code, CodeBuddy, CodeArts, Codex, Copilot, Cursor, DeepSeek Harness, DevEco Code, Devin CLI, Dim, Factory Droid, Grok, Hermes, Kimi, Kiro CLI, MiniMax Code, Muse Code, Oh-My-Pi, OpenClaw, OpenCode, Pi, Qoder, Qoder CN, Qwen Code, QwenPaw, Reasonix, Tomcat, Trae CLI, ZeroClaw, and ZCode. The daemon auto-detects whichever CLIs you already have installed and registers a runtime for each one. Since the source code is public, you can also add your own backends. Self-hosted deployments can also configure Qoder Cloud Agents as a managed remote runtime for issue runs, using a Qoder PAT and an existing agent in Qoder Cloud Agents.",
+       },
+       {
+         question: "Do I need to self-host, or is there a cloud version?",
+diff --git a/apps/web/features/landing/i18n/ja.ts b/apps/web/features/landing/i18n/ja.ts
+index aa24e950ad928855db590165355d16edb28233d2..ba18e2793776be79435b4f085414b98a0ecaa4f4 100644
+--- a/apps/web/features/landing/i18n/ja.ts
++++ b/apps/web/features/landing/i18n/ja.ts
+@@ -17,7 +17,7 @@ export function createJaDict(): LandingDict {
+         {
+           question: "Multica はどのコーディングエージェントに対応していますか?",
+           answer:
+-            "Multica は、Amp、Antigravity、Claude Code、CodeBuddy、CodeArts、Codex、Copilot、Cursor、DeepSeek Harness、DevEco Code、Devin CLI、Dim、Factory Droid、Grok、Hermes、Kimi、Kiro CLI、MiniMax Code、Muse Code、Oh-My-Pi、OpenClaw、OpenCode、Pi、Qoder、Qoder CN、Qwen Code、QwenPaw、Reasonix、Trae CLI、ZeroClaw、ZCode の 31 種類のコーディングツールに標準対応しています。デーモンが、すでにインストール済みの CLI を自動検出し、それぞれをランタイムとして登録します。ソースコードが公開されているので、独自のバックエンドを追加することもできます。 セルフホストでは、Qoder PAT と Qoder Cloud Agents の既存エージェントを使い、タスク実行用のマネージドリモートランタイムとして Qoder Cloud Agents を設定できます。",
++            "Multica は、Amp、Antigravity、Claude Code、CodeBuddy、CodeArts、Codex、Copilot、Cursor、DeepSeek Harness、DevEco Code、Devin CLI、Dim、Factory Droid、Grok、Hermes、Kimi、Kiro CLI、MiniMax Code、Muse Code、Oh-My-Pi、OpenClaw、OpenCode、Pi、Qoder、Qoder CN、Qwen Code、QwenPaw、Reasonix、Tomcat、Trae CLI、ZeroClaw、ZCode の 32 種類のコーディングツールに標準対応しています。デーモンが、すでにインストール済みの CLI を自動検出し、それぞれをランタイムとして登録します。ソースコードが公開されているので、独自のバックエンドを追加することもできます。 セルフホストでは、Qoder PAT と Qoder Cloud Agents の既存エージェントを使い、タスク実行用のマネージドリモートランタイムとして Qoder Cloud Agents を設定できます。",
+         },
+         {
+           question: "セルフホストが必須ですか、それともクラウド版もありますか?",
+diff --git a/apps/web/features/landing/i18n/ko.ts b/apps/web/features/landing/i18n/ko.ts
+index b9d3c4b2ab35196ccb8420e5de8a0735a6eccba0..0a0e07b10f508be98c1263d9d11c081c1f18cf55 100644
+--- a/apps/web/features/landing/i18n/ko.ts
++++ b/apps/web/features/landing/i18n/ko.ts
+@@ -17,7 +17,7 @@ export function createKoDict(): LandingDict {
+         {
+           question: "Multica는 어떤 코딩 에이전트를 지원하나요?",
+           answer:
+-            "Multica는 Amp, Antigravity, Claude Code, CodeBuddy, CodeArts, Codex, Copilot, Cursor, DeepSeek Harness, DevEco Code, Devin CLI, Dim, Factory Droid, Grok, Hermes, Kimi, Kiro CLI, MiniMax Code, Muse Code, Oh-My-Pi, OpenClaw, OpenCode, Pi, Qoder, Qoder CN, Qwen Code, QwenPaw, Reasonix, Trae CLI, ZeroClaw, ZCode 등 31개 코딩 도구를 기본 지원합니다. 데몬이 이미 설치된 CLI를 자동으로 찾아 각각 런타임으로 등록합니다. 소스 코드가 공개되어 있으므로 직접 백엔드를 추가할 수도 있습니다. 셀프 호스팅에서는 Qoder PAT와 Qoder Cloud Agents의 기존 에이전트를 사용하여 태스크 실행용 관리형 원격 런타임으로 Qoder Cloud Agents를 설정할 수 있습니다.",
++            "Multica는 Amp, Antigravity, Claude Code, CodeBuddy, CodeArts, Codex, Copilot, Cursor, DeepSeek Harness, DevEco Code, Devin CLI, Dim, Factory Droid, Grok, Hermes, Kimi, Kiro CLI, MiniMax Code, Muse Code, Oh-My-Pi, OpenClaw, OpenCode, Pi, Qoder, Qoder CN, Qwen Code, QwenPaw, Reasonix, Tomcat, Trae CLI, ZeroClaw, ZCode 등 32개 코딩 도구를 기본 지원합니다. 데몬이 이미 설치된 CLI를 자동으로 찾아 각각 런타임으로 등록합니다. 소스 코드가 공개되어 있으므로 직접 백엔드를 추가할 수도 있습니다. 셀프 호스팅에서는 Qoder PAT와 Qoder Cloud Agents의 기존 에이전트를 사용하여 태스크 실행용 관리형 원격 런타임으로 Qoder Cloud Agents를 설정할 수 있습니다.",
+         },
+         {
+           question: "셀프 호스팅만 가능한가요, 클라우드 버전도 있나요?",
+diff --git a/apps/web/features/landing/i18n/site-en.ts b/apps/web/features/landing/i18n/site-en.ts
+index e49ddd4583dc4d3c3bc0d2c1c8aa1527856e22b1..3203e8810f9b5807d4298a5219ae8c8031ba0dbf 100644
+--- a/apps/web/features/landing/i18n/site-en.ts
++++ b/apps/web/features/landing/i18n/site-en.ts
+@@ -164,7 +164,7 @@ export const enSiteCopy: Pick<LandingDict, "site" | "home" | "demo" | "meta"> =
+     agents: {
+       lead: "No new agent to learn.",
+       title: "Bring the ones you already use.",
+-      all: "All 31 agents",
++      all: "All 32 agents",
+     },
+     updates: {
+       eyebrow: "Changelog",
+diff --git a/apps/web/features/landing/i18n/site-ja.ts b/apps/web/features/landing/i18n/site-ja.ts
+index 47b3ed6537b23628ee2a16f69ae864f660994d10..1fadbef581fed1780437a13525672d9a62516ad2 100644
+--- a/apps/web/features/landing/i18n/site-ja.ts
++++ b/apps/web/features/landing/i18n/site-ja.ts
+@@ -162,7 +162,7 @@ export const jaSiteCopy: Pick<LandingDict, "site" | "home" | "demo" | "meta"> =
+     agents: {
+       lead: "新しいエージェントを覚える必要はありません。",
+       title: "いま使っているものを、そのまま。",
+-      all: "全 31 種のエージェント",
++      all: "全 32 種のエージェント",
+     },
+     updates: {
+       eyebrow: "変更履歴",
+diff --git a/apps/web/features/landing/i18n/site-ko.ts b/apps/web/features/landing/i18n/site-ko.ts
+index 6bd1ac821b6cfed4864a8e496835363c6a87f055..128031e2da294a2fafe548610dc5c2fc13da5533 100644
+--- a/apps/web/features/landing/i18n/site-ko.ts
++++ b/apps/web/features/landing/i18n/site-ko.ts
+@@ -161,7 +161,7 @@ export const koSiteCopy: Pick<LandingDict, "site" | "home" | "demo" | "meta"> =
+     agents: {
+       lead: "새로운 에이전트를 배울 필요는 없습니다.",
+       title: "이미 쓰고 있는 그대로.",
+-      all: "에이전트 31종 전체",
++      all: "에이전트 32종 전체",
+     },
+     updates: {
+       eyebrow: "변경 로그",
+diff --git a/apps/web/features/landing/i18n/site-zh.ts b/apps/web/features/landing/i18n/site-zh.ts
+index c075a58fb5b77a7281ecc955ca94f60cf91cdd47..4ca1667f5160533435486559509101daced7ec20 100644
+--- a/apps/web/features/landing/i18n/site-zh.ts
++++ b/apps/web/features/landing/i18n/site-zh.ts
+@@ -160,7 +160,7 @@ export const zhSiteCopy: Pick<LandingDict, "site" | "home" | "demo" | "meta"> =
+     agents: {
+       lead: "不用学新的智能体。",
+       title: "直接用你已经在用的。",
+-      all: "全部 31 款智能体",
++      all: "全部 32 款智能体",
+     },
+     updates: {
+       eyebrow: "更新日志",
+diff --git a/apps/web/features/landing/i18n/zh.ts b/apps/web/features/landing/i18n/zh.ts
+index ec36a802b4b8ff6c7ace2cb95f5fefc5575e47d1..ae7d9a315cf401dbeb8b3936dbecfc1a6344d495 100644
+--- a/apps/web/features/landing/i18n/zh.ts
++++ b/apps/web/features/landing/i18n/zh.ts
+@@ -13,7 +13,7 @@ export function createZhDict(): LandingDict {
+       {
+         question: "Multica 支持哪些编码智能体？",
+         answer:
+-          "Multica 开箱即用支持 31 款 AI 编程工具：Amp、Antigravity、Claude Code、CodeBuddy、CodeArts、Codex、Copilot、Cursor、DeepSeek Harness、DevEco Code、Devin CLI、Dim、Factory Droid、Grok、Hermes、Kimi、Kiro CLI、MiniMax Code、Muse Code、Oh-My-Pi、OpenClaw、OpenCode、Pi、Qoder、Qoder CN、Qwen Code、QwenPaw、Reasonix、Trae CLI、ZeroClaw、ZCode。守护进程会自动检测本机已安装的 CLI 并为每款注册一个运行时。因为源码公开，你也可以自己添加后端。自托管部署还可以使用 Qoder PAT 和 Qoder Cloud Agents 中已有的智能体，将 Qoder Cloud Agents 配置为执行任务的托管远程运行时。",
++          "Multica 开箱即用支持 32 款 AI 编程工具：Amp、Antigravity、Claude Code、CodeBuddy、CodeArts、Codex、Copilot、Cursor、DeepSeek Harness、DevEco Code、Devin CLI、Dim、Factory Droid、Grok、Hermes、Kimi、Kiro CLI、MiniMax Code、Muse Code、Oh-My-Pi、OpenClaw、OpenCode、Pi、Qoder、Qoder CN、Qwen Code、QwenPaw、Reasonix、Tomcat、Trae CLI、ZeroClaw、ZCode。守护进程会自动检测本机已安装的 CLI 并为每款注册一个运行时。因为源码公开，你也可以自己添加后端。自托管部署还可以使用 Qoder PAT 和 Qoder Cloud Agents 中已有的智能体，将 Qoder Cloud Agents 配置为执行任务的托管远程运行时。",
+       },
+       {
+         question: "需要自托管吗，还是有云版本？",
+diff --git a/apps/web/features/landing/site/cloud-page.tsx b/apps/web/features/landing/site/cloud-page.tsx
+index 527e6e85c8b49d9495b3da9b69e25beac7b57979..89bdb1ba4127fcc711e1a11c4a2b5b0ac31a108e 100644
+--- a/apps/web/features/landing/site/cloud-page.tsx
++++ b/apps/web/features/landing/site/cloud-page.tsx
+@@ -207,7 +207,7 @@ function Services() {
+               available={service.available}
+             />
+           ))}
+-          <ServiceRow icon={<Laptop className="size-5" aria-hidden />} name="Your own machines" detail="31 coding agents, through the daemon" available />
++          <ServiceRow icon={<Laptop className="size-5" aria-hidden />} name="Your own machines" detail="32 coding agents, through the daemon" available />
+         </ul>
+       </Container>
+     </Section>

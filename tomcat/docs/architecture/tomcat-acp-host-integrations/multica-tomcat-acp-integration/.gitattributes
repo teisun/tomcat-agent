@@ -1,0 +1,4 @@
+# Preserve the manifest's LF-based file hashes across checkouts.
+* text eol=lf
+# A unified diff prefixes context lines (including tabs and empty lines) with a space.
+*.patch whitespace=-space-before-tab,-blank-at-eol

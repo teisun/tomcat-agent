@@ -1,21 +1,478 @@
 {
-  "tomcat_code_revision": "bfea42a7625fee14c1a74e83e2ff471bd8209fb3",
+  "tomcat_code_revision": "faffc91ccee83f024407e37d2ec8c41c6e0dbd25",
+  "tomcat_source_state": "Reference protocol release cli-v0.1.97 (minimum CLI). No Tomcat binary included.",
   "host": {
     "name": "multica",
-    "base_revision": "06835b8f50606ca3f8bebbb5d07ac8901f831e69",
-    "integration_revision": "e12a45e59d8bfddf2aba192f163899a9eb290a3b",
+    "package": "multica-tomcat-acp-integration",
+    "version": "0.13.0",
+    "base_tag": "v0.13.0",
+    "base_revision": "35b54a3742bb51bdf5ffa688655367ec98044862",
+    "integration_revision": "f276578b5286a096eeeb4358948a497097a53f41",
+    "integration_base_revision": "afa432a5f0659184f76dbbaba8fd2383f46f01bf",
+    "pull_request": "https://github.com/multica-ai/multica/pull/10660",
+    "migration": {
+      "previous_family_migration": 656,
+      "latest_base_migration": 755,
+      "example_number": 756
+    },
+    "source_notes": [
+      "Port the PR delta to v0.13.0, not the full PR branch. Keep native cleanup and reuse the v0.13.0 runtime config test tables.",
+      "Renumber both 819 migrations and all three references in the migration test to 756.",
+      "Keep only the six docs locales in this release. Adapt README and landing counts to the release wording. The docs patch is separate from runtime and tests."
+    ],
+    "supplemental_sources": [
+      {
+        "path": "e2e/tomcat-model-discovery.spec.ts",
+        "revision": "ed429c7c73b1f66110c0a9a3e0a0c729a329c703",
+        "sha256": "cdc7ebfa61d9d717ae186e842068d4c214d2713a80907a887aa0f8b685693598",
+        "scope": "Retained opt-in browser scenario; requires an isolated fixture."
+      }
+    ],
     "files": [
+      {
+        "path": "CLI_AND_DAEMON.md",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "4a92550c91fa82af00ec6222910cad1ecd423c7f8f82f2ef0adc7d85ab24c8bc",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "187de17b5c687d7c1b57b279cddeed4a3b1e9cef0b3068d00dfed2fd185a85f5"
+      },
+      {
+        "path": "README.ja.md",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "8dc5496d1ab119d42ee02ec04c9eb92497744fde006ce067da8dbaeb204d36d4",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "0a764fc249271c041bc94b2faabfc37e4fc927f4aff38c8fa41e8b1ae6b77a54"
+      },
+      {
+        "path": "README.md",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "d1ced749f30191c4ae017fd591f7d757150c976c6680690cdea89c943bf9830a",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "49036b5aacc32c8c6483d65f56bfe00ccdb5b58a495a47ed2d0fa53bdefe3f83"
+      },
+      {
+        "path": "README.zh.md",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "640f0b09b49c03834ef86b68701b3224ae8837c483d8946fcdd91d6f11f6f397",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "e1107711199f6c2832f43c727b30f745c8962712f9fe9264e8e29342d61c06aa"
+      },
+      {
+        "path": "SELF_HOSTING.md",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "dc3e93619960a5a8d6382477b077be674d97ed31a9a7a2e1b9ae598c3f68d2ab",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "7548362e756fa4de16d411ef989c14d7366c642a5fffcd3d24f9030ce9e1ccfe"
+      },
+      {
+        "path": "apps/docs/components/demos/provider-picker-tools.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "d042ead84763216be131ae6defd3091bb310d4b5fd79f8e6ea5127673046fce5",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "41d236817287c5a0d92aee9528904adf5191c625edceebd8e124cc62a185ec9a"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/linear-jira.fr.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "f3b704114dad9b13e85046eb7f1faa4c4722137e7a0cc6371636422dbdeb9f5d",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "3e762a6100daf54bff98bff423f43e2cb14d9a8afd2bc0cdd9cfd041d952e8c8"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/linear-jira.ja.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "64645a2f45289e14b758d6ee9f50daa72cf5077619286f6c69909e02090d0071",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "a9a6d946445418edb6169d4c389f92adc7e1279de1ccfb0b940438d65e6bfa34"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/linear-jira.ko.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "2a1086a85ca8ac554d326da8467e680c6be67c97b4b2248016c7ef3781b09e65",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "482ea9143079dc246ebf64caf09359c89b9df44d85f7ce670cf340754c4218e8"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/linear-jira.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "81b0908cc53af24dd9e440590a5d58cb4725b04195944dbf15ec99ad27944ed5",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "2572987dfdcd7dbf65fe15cdb235df3122ecd93f99bd91ec53ad6eb766b8ad41"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/linear-jira.zh-Hant.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "24271eee9fd8995bf5797320df410c1240f8f8d1c6c1f8a0d4f9c60a3e1ea0ca",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "97dc948471f5fe424022287cb8c33cc68063b6f482b4367d23a26bef26108d2c"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/linear-jira.zh.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "2c37b84fc123a238420d585a927666884d30387c0db12f1efdb1736c784ee414",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "aa0edad4de3cbd7abb8b4ec6795727adee1890ea9ea421f24afe96b043b99013"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/openhands-devin-factory.fr.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "2a5797929c52828c2c414dfc5f4944a601bc6575b38d5676aafbc660eef91f3d",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "fb7f1da511bc08a6926851f64c2ed34d9aa60d118b44e91b61cd8ddd22fd94f4"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/openhands-devin-factory.ja.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "5da6cd3f00fdf2e4e2424642a567d8ba69e91c52e16363b4c5af3d78c49708e2",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "9162c2136f471bdd847d3592fedf2ad2425b3379382b14ec5e26dc7753609678"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/openhands-devin-factory.ko.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "b191ade44d0c33b6da8a2f8eda37579d9ce5d181bd9de4ea2db6bed32b974e44",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "078ce999485431ee0516d06079e26a7e3ae9c13e0963fe9caa1b9d33c8258052"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/openhands-devin-factory.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "8b2e1f47aded4e2e03982d9f48e293bf2864f3664b5aa6ee0fbc25c38fc210c3",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "8e305438282e3887c0ef9de4e799a56310148a40492ee03ec6f2e2d5e67a469e"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/openhands-devin-factory.zh-Hant.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "19baa73b34b48f58f7aee3ba27adc3b8eec3b3237d4509f886b8805a5c121ff5",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "0e76140595b2d5a38cb7773b88251021ac7a03ab719b0c7cf42b7cc532f66bbb"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/openhands-devin-factory.zh.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "bf0e4a01a7a31cf13f42ec43c795a4fc7e8f4e12b0c7f40e4b61ff8af5e8558d",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "d6e31710cb68dc8ea059dff072b0ec15560dfaf89a7672107ece3b2a1bd9b478"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/worktree-managers.fr.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "baa3a10be344b233582a9a5d8663675530e8c8322b5c816721e08a052bf3bb52",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "b21cd743ee1869440b0048149990e32e13695b4e4e0a6bcda7cf8a3b2c213677"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/worktree-managers.ja.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "9ec76dccad376a71839601e403ac3b8f421329a30e9e28ce8f5ec9787b0c52f0",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "4b7fa281c81b3489fa4c1312bec9250af0a7fe5042afcf5a8e100b38ae6cae3e"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/worktree-managers.ko.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "e30eaf10ad392354efe1695203c3dab477d8bb7169538216df4f5ecad99b5981",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "9c306c0048740c059e0acb7ca1bd77574bf74f4621db336fb50e9e23104b04e1"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/worktree-managers.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "eb28359cc9d1a6afd12990b17b177550b14256fb043592985c629b7cb60a1bf1",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "243b490d723731e5ce9956128b61fc24b8a3ff149d9782c53c297335f4c711a5"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/worktree-managers.zh-Hant.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "e0a6743cdce5df5a502473edf4d5832af4168ab09d3a37709c4a015866ebed70",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "87c00d2b99f5e0c3c48fc3a4b56f496828def2a3baee8862f0c179c76db629a0"
+      },
+      {
+        "path": "apps/docs/content/docs/compare/worktree-managers.zh.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "5bbb66d5a92d8875d3188476a3ff6e2a5d23ae7620f8cb05d084fdc8c6efa0c8",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "989296b4fd2e4adc7ddab79c703a5b6555f3d684525a3fe0b3fa5e188439fdbf"
+      },
+      {
+        "path": "apps/docs/content/docs/environment-variables.fr.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "eb51804d393fcff42fde41dd599a8c9c0c10d90be9e62397cd1e8de8169eb728",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "5d85bed4dcb3f8fdbd631717ef4d1128d1c24f9aab761ff0b12fc42b05438f0a"
+      },
+      {
+        "path": "apps/docs/content/docs/environment-variables.ja.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "4f32ea0610205fa8f7cc748467545f1fa51dd8e3d618da16e458db18d201fea0",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "06fb8b148028be1f5724a172fd9a0c23a14d68b18b1a1c514fde97d7ff0d6372"
+      },
+      {
+        "path": "apps/docs/content/docs/environment-variables.ko.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "1bce0d6bd8798c48d2773fa51d36a8a400af63ac9123414210ff468430eaed86",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "8340259259c987cc4879747e9b0662461d0332514656e7dafa4bc72765106d38"
+      },
+      {
+        "path": "apps/docs/content/docs/environment-variables.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "c6a8cf0576303b4e784b48749ec687accc4a4236c8704c73c5fb27e6f59cbb2e",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "3b0b81f960ffcd9fd8e71be6c7cf7de16c184cb9439eee9e31d394188a2ae6fb"
+      },
+      {
+        "path": "apps/docs/content/docs/environment-variables.zh-Hant.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "16be38e236fcf2ce4b315e080dd215e74610a1e395c8fa1a6e72ec045a0a4edd",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "af1d670854b66edfb004b383903624d1efaa2f56787232d8cdb708a670761ce8"
+      },
+      {
+        "path": "apps/docs/content/docs/environment-variables.zh.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "b9657bae54f675695eeec9de464c7abfaa68c19e0f3442fb4d937187313801ee",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "833925558e8dcd276da30b7a2b36d8bdbcd5637c7c117490006ac740f162c8ad"
+      },
+      {
+        "path": "apps/docs/content/docs/install-agent-runtime.fr.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "533d437fa69d492cc5f28a3a708f94a95039450b666ea33bacf20daaa3006a94",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "d346e24a53a8d6909851a7fa295f841bbf449ac82761f8fbe76fffaa9237599b"
+      },
+      {
+        "path": "apps/docs/content/docs/install-agent-runtime.ja.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "c68191fe275898fd28ea1ff04792f23504e93fcf8c85893f7cbf759ee58c85bb",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "229aeba56da6dd1446d888ef283a6a58e0474929952700ec7389762d3288fc55"
+      },
+      {
+        "path": "apps/docs/content/docs/install-agent-runtime.ko.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "522231909b053627dbb85819a8c46e30e8f0740aeaea03be659356412998c1bb",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "fc2c010ffc0d6f96bb63c24e1ed7102d5ac7a1a693d938d3f775583e694bcf39"
+      },
+      {
+        "path": "apps/docs/content/docs/install-agent-runtime.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "c7f7c355559dabac15d92516ba325a9a74d448662cac9c6683e996fd340f6913",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "1c60c4e8836831e42a4f43a3e0b148f8de235d5591e7eb4a81c4f8e69f17efee"
+      },
+      {
+        "path": "apps/docs/content/docs/install-agent-runtime.zh-Hant.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "2b2d4ceb23c52c65fc83cbb39113820126cae107fed350f57dd7c7e9e556c3e0",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "63d3fe6734aad59f6033ce8b9c4dc716b43b89dacb7b32acb1463418ee966524"
+      },
+      {
+        "path": "apps/docs/content/docs/install-agent-runtime.zh.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "9af8f294bf0a39f146e6b0bb40be33f05cf5a8946d353e2779f7abea573bd3db",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "2ea883bec69b90ea86d274b7add4fa97985090f0c220474b1c1d014b91b65685"
+      },
+      {
+        "path": "apps/docs/content/docs/providers.fr.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "cfb217b4929f1d73cd1797df0faf696628a727fa8839a44a0a2598a5712f107f",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "c72dafdd3de74064ff0311d33eb3a11d6cb30e9eb7d40eca55e9bdfc7ea14245"
+      },
+      {
+        "path": "apps/docs/content/docs/providers.ja.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "954a0d0022fd137b6d848e07c4222087cba6686d99296ca41f434879e239ac32",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "5f5d540b910e0cfc6bb699ffe9ee8c212ad64389b19f4e53384ecff2a97ce6bd"
+      },
+      {
+        "path": "apps/docs/content/docs/providers.ko.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "1c066b321a3e6c3b9168274e1d199e36e5e64ece5fb29dc324c072a07667d389",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "331189e99427129a6ded2f5e9af26c6f37c986d23e52875c0c2eb3ed676b4e22"
+      },
+      {
+        "path": "apps/docs/content/docs/providers.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "0e3095ead6e5fcc791b4d13c7e0ecba76726de3cef332ba1daa1ba59b1537d20",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "aa8269d2c29601d0192df202dca7d9fb944ab2545585bcc43c9914990cda6a8e"
+      },
+      {
+        "path": "apps/docs/content/docs/providers.zh-Hant.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "8f7d1a327531e0232388948de0f3dd1bcfdfef1dfe0deb3959d5822398e060fe",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "c4e4f03c5f5856332a57d71502137fb9e51a81ce664dfa733c23e58d41c72a27"
+      },
+      {
+        "path": "apps/docs/content/docs/providers.zh.mdx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "e893eb6b37f733bb883de97cebfe897b8a33108b2fcd4f1bcd094975a6117b64",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "999d7add3c3b217054d04ce6741b924cc9d48d288e169f0373e9974cd35837b0"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/en.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "fbc2dd552fe725ce7a4d72c4b877a4d18d1da50def865fbc2ea4dd7162d9f868",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "463ccd13cc43450529b8cf5dfc5f18e83bcbd1adda7137e727f16391b32bedf0"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/ja.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "44c3a538c30fb227f6cfa3eb63f2e6a14bb4dd9323967a39a840229bd852f7ce",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "c75af42e231322b0256ca5821fde40b2cc65c5dd8ac7492d2b8633347aec0684"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/ko.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "78d3a4fea3409e928215da08bc7aacde3d56c978a6febd81eb0ba2f59e2478f9",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "1cd908e95ac3f4f851e7c4df8a369793abf5a5896758f64c3ce27fe4b6ef9186"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/site-en.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "f576e2af1d71b2da3b920b60690a97b62613c2233a53abc2abd0314f1637f5e1",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "c37f5f7407a28d89182b8bfb2171fc63a88451395d319e29721ed49b21917398"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/site-ja.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "34be5904842d21cb8d587c797bebcdc9a5935769e392a84bc530c841c442b48b",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "9950b9cca327b315deb7901e994121b603b593f39c514f1b4768b1dad4c658c1"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/site-ko.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "be8283037b962b5aab6060e0c97a4431cee58a798da18f8712267294ff9452dd",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "bf19eb96f147e38a7802a00589c41a9401a8eaab0a9ca66c8bfffe88c2592f21"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/site-zh.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "3d8b7ea38a527f16bc0d9d04c04d1a51c52b75c645d862365a5c7c51d02eaa49",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "cb4287bc1bfaccffd836744ef1746bbf83dd1be46aad9e68ae0561210753409d"
+      },
+      {
+        "path": "apps/web/features/landing/i18n/zh.ts",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "52d38781a709e21d97be9765df14b6d9780e08ea2bcb9c79b0aad546d5950177",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "8361cb8d9d473185c71c14374d908e2af13f173272bfdd3cb7a8219649b09c4c"
+      },
+      {
+        "path": "apps/web/features/landing/site/cloud-page.tsx",
+        "status": "M",
+        "group": "docs",
+        "sha256_before_integration": "03f8670065d925afb82b39d00175ed823d4c468d8478261ed720f79f98dcc958",
+        "delivery": "docs.patch",
+        "sha256_after_integration": "ad31cc9c497f04ec27c21203d5d4260af3453c97ff82c3563acb6941cb7d05db"
+      },
+      {
+        "path": "e2e/tomcat-model-discovery.spec.ts",
+        "status": "A",
+        "group": "tests",
+        "delivery": "tests/new-files/e2e/tomcat-model-discovery.spec.ts",
+        "sha256_after_integration": "cdc7ebfa61d9d717ae186e842068d4c214d2713a80907a887aa0f8b685693598"
+      },
+      {
+        "path": "packages/core/agents/mcp-support.test.ts",
+        "status": "M",
+        "group": "tests",
+        "sha256_before_integration": "a2fa76ad566f3ac04b3df14dd9fd91dd148df210a30d04e48f932664ed721ed4",
+        "delivery": "tests/existing-files.patch",
+        "sha256_after_integration": "c4fd08528ae0c1713bcf5479e3b0706ad47ff3658998c01c82308109f69c9373"
+      },
+      {
+        "path": "packages/core/agents/mcp-support.ts",
+        "status": "M",
+        "group": "runtime",
+        "sha256_before_integration": "e694f08d140262e6294983b9f0e5d24f79ac82350955aa921e29a01563fb4191",
+        "delivery": "existing-files.patch",
+        "sha256_after_integration": "feb399cb8dc960a67f44a1e86cf7ae0895bb9adc9aef573789d4cba95c1704bb"
+      },
       {
         "path": "packages/core/types/agent.ts",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "6e0f57ce1f2f98e4cb3370eb24a58ba61a944989755e26f4084e8ca6c2843846",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "0ffde1f228e3e870acba513871fdb647ec9381a7d6dd78bc3295c5b5c7898be9"
+        "sha256_after_integration": "8527ef7e0c3e4ead70d2477e135bf64a62af11705be567a1d1f03bb2a5c0f666"
       },
       {
         "path": "packages/views/runtimes/components/runtime-profile-catalog.test.ts",
         "status": "M",
         "group": "tests",
+        "sha256_before_integration": "003645b735cbe5757163b5f0398648d846e23495d26fc0a69687984c7ccd7911",
         "delivery": "tests/existing-files.patch",
         "sha256_after_integration": "bd34ff45546f97187ffa6587c52f84e5ea53476f7064b258cab09216c0bdcc9d"
       },
@@ -23,71 +480,81 @@
         "path": "packages/views/runtimes/components/runtime-profiles-dialog.test.tsx",
         "status": "M",
         "group": "tests",
+        "sha256_before_integration": "3a090f433a7d01508774001344a632067034f6a7b819ecf0a5462018ec8f9752",
         "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "42da6464a6b455ce56f2b50685ea93916e95a3405d83c8e73f53a66f5ce15104"
+        "sha256_after_integration": "d5cec6860f7f3eda8064a728465f425f28fa963197a1975c1aa15dd690d6e766"
       },
       {
         "path": "scripts/agent-cli-command-names.txt",
         "status": "M",
         "group": "tests",
+        "sha256_before_integration": "60d25af1b84b12dd475707a99e0023f694211327a48c4019673d142f8367f1d0",
         "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "a62621135d0a0704343081e50f77a56e186942c8dac95bfb3017e8f75a6940b9"
+        "sha256_after_integration": "e9d78a55db83f6dc2f9a843bd81118dc831da4595aff77d715b32d05eb9eda22"
       },
       {
         "path": "server/internal/daemon/agents_probe.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "6e7ba3f779721bac02785a620f15825ff208093faa391686c53a7c5a588cb68b",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "70620745efdb784795139457157797460ed5ed86c7e3778be70b178532cba1b8"
+        "sha256_after_integration": "af6d49b867139d8eb19bf56090a90e7a46c610fec160f7d6c52eca3db63e6163"
       },
       {
         "path": "server/internal/daemon/config.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "95c0ad6eaa61c082f0cbf21862954eb1d05b6c59eb584e44c6cb12610c86a367",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "b035451bb9bae5faa99e301b5ffb06bd471b7133a107f52eee1accf008a13210"
+        "sha256_after_integration": "ae5e4cda8b612f3c9fd7a4ef576a68e7990c7f89c641f40ad374088894a1e366"
       },
       {
         "path": "server/internal/daemon/config_test.go",
         "status": "M",
         "group": "tests",
+        "sha256_before_integration": "073b3185a30e7c328631e4feccb5ce1087e43eb35bbd1edc0a0d339959207526",
         "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "0c3b3032bbf5cd9e081dc3fd0735776b12b1be9dcc10a51d4badb7c227e9ed1d"
+        "sha256_after_integration": "4716e04093fd5a3cb7176ee2b617f7328bba996c72408964815553c8a9eb6deb"
       },
       {
         "path": "server/internal/daemon/daemon.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "a9f0015bba7ef39c71663ea68419faf541af96e527111f5e7afe537601998d04",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "30b6033984302ebe2eae24f537b4f8002c174f291c616c106b26459fd08e45c9"
+        "sha256_after_integration": "fb3a5f9673d030fba095fdfb31c2827424ad4f33d31ffe585026c82ee1b58c37"
       },
       {
         "path": "server/internal/daemon/execenv/context.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "1e20f87cf9e4734d9fcd733f9b232d81da437fc863ef6c109c5f60773b1fd5c3",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "1f64a4c98cdc21e0caffdf76ac16171a7dff03d8adc947c013f2074fb55aa7db"
+        "sha256_after_integration": "dfd07766749f1e7b480f5b3bf9c7639580d470c87a893ee274dda710e3019cfc"
       },
       {
         "path": "server/internal/daemon/execenv/runtime_config.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "b7f06693906efc08a5c92b9ad8b042f332e422b8f9a6c76a1067ebb359445281",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "6c90c933baeb2ccff05f562a03e0464ca456de518a769f61a35613ffa7d5be4d"
+        "sha256_after_integration": "e512088ef9418d2c805552ac8f1bdfc517bce95a10ed521ee86bba6e83e5b64c"
       },
       {
         "path": "server/internal/daemon/execenv/runtime_config_test.go",
         "status": "M",
         "group": "tests",
+        "sha256_before_integration": "9fa5b43d6942c0fa5593880763503103fb8c5c291e35d199b3f51169115d28a6",
         "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "0ada9c888787f09010322139a882d4a6b28492ebd14d198648f76615e6e1c821"
+        "sha256_after_integration": "ebb057e2e29fc2af4777f2ebbc90a8192498665fb2b98231004ced90d09de225"
       },
       {
         "path": "server/internal/daemon/execenv/sidecar_manifest_test.go",
         "status": "M",
         "group": "tests",
+        "sha256_before_integration": "f157ac8c11162f63570436feae0407fc4d53cbff0e148b2385662b3186dadf00",
         "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "e98956b73d0abacd05e48efcf9642131449e77dd8ff8ed0641a0f16fc35cc3d1"
+        "sha256_after_integration": "e4db09238f7b91730a4c1d965cc362f75be987b973e574d8b96b00f1fd1f32da"
       },
       {
         "path": "server/internal/daemon/execenv/tomcat_test.go",
@@ -97,88 +564,131 @@
         "sha256_after_integration": "33c09f9f78c01b4914abf7672cd4d9eb740b14b197abbf792b5541ea838e834e"
       },
       {
+        "path": "server/internal/daemon/model_list_binary_test.go",
+        "status": "M",
+        "group": "tests",
+        "sha256_before_integration": "68a7670c5d5597f0a9fb488074153f49b3d4a780f1ada23506f97095a0c47962",
+        "delivery": "tests/existing-files.patch",
+        "sha256_after_integration": "0493293476e2eea0bf1596af63d69e4674c9a40f9afad01492efb1791c62a26c"
+      },
+      {
+        "path": "server/internal/daemon/thinking_level_warning_test.go",
+        "status": "M",
+        "group": "tests",
+        "sha256_before_integration": "3aff589c1b4615fff4de352e43f297f837bc8b96f6a522c2675dd929e3df80a9",
+        "delivery": "tests/existing-files.patch",
+        "sha256_after_integration": "810c565ab216130a0ba04e27b1927a6f4b7347016245668ca1e80a647a71ba5f"
+      },
+      {
+        "path": "server/internal/daemon/tomcat_models_test.go",
+        "status": "A",
+        "group": "tests",
+        "delivery": "tests/new-files/server/internal/daemon/tomcat_models_test.go",
+        "sha256_after_integration": "679ca36535d0653e6a53cab3a740cd2a742899d7a76693730d32df203a3872a0"
+      },
+      {
         "path": "server/internal/daemon/tomcat_test.go",
         "status": "A",
         "group": "tests",
         "delivery": "tests/new-files/server/internal/daemon/tomcat_test.go",
-        "sha256_after_integration": "973aa6f5189c4b450b9b734fb673836de0393222bc13201af1eaaea0826f5de1"
+        "sha256_after_integration": "999143880df750bd47dfb3e8f5b762195e089beb8ec51f8f41fc9c94a4f9463c"
+      },
+      {
+        "path": "server/internal/metrics/labels.go",
+        "status": "M",
+        "group": "runtime",
+        "sha256_before_integration": "df96b5a913ad2f2090a7dbd6ab3523bc876ca1c80b995637e2802621f3c49a81",
+        "delivery": "existing-files.patch",
+        "sha256_after_integration": "46b399079d49cf63ebe68901b52417a84fd6bc82417e5688dabb76557d49180b"
+      },
+      {
+        "path": "server/internal/metrics/labels_test.go",
+        "status": "M",
+        "group": "tests",
+        "sha256_before_integration": "68695bad8f29050dc44139bbf94aae46d0297bcde54c2f910d6f516077a806b6",
+        "delivery": "tests/existing-files.patch",
+        "sha256_after_integration": "8076f41e0194910b0e7118cbd5217083db0af7bcdfbb257bdb806f6f597086f7"
       },
       {
         "path": "server/internal/migrations/tomcat_migration_test.go",
         "status": "A",
         "group": "tests",
         "delivery": "tests/new-files/server/internal/migrations/tomcat_migration_test.go",
-        "sha256_after_integration": "4df4cbd2b9d65ea7f0f94c532c80e5c9cf1afba88a331d6420635d08cd0589df"
+        "sha256_after_integration": "18200d22890ee84adcdd138e1c93bab1e532b4effa6011162039007666e8a3e6"
       },
       {
-        "path": "server/migrations/584_runtime_profile_add_tomcat.down.sql",
+        "path": "server/migrations/756_runtime_profile_add_tomcat.down.sql",
         "status": "A",
         "group": "runtime",
-        "delivery": "new-files/server/migrations/584_runtime_profile_add_tomcat.down.sql",
-        "sha256_after_integration": "3cbfc24a67394cb1aa529d451a8acc11753ee0708919bd76902649a307d189f8"
+        "delivery": "new-files/server/migrations/756_runtime_profile_add_tomcat.down.sql",
+        "sha256_after_integration": "f4a0fac6c45de15a8f54321245e89d8e75189df00976304632490b188cbf02bb"
       },
       {
-        "path": "server/migrations/584_runtime_profile_add_tomcat.up.sql",
+        "path": "server/migrations/756_runtime_profile_add_tomcat.up.sql",
         "status": "A",
         "group": "runtime",
-        "delivery": "new-files/server/migrations/584_runtime_profile_add_tomcat.up.sql",
-        "sha256_after_integration": "a63659a04285dba056da49b24f3a6b0beb009dd3fee4bd658264fb9c109ba32f"
+        "delivery": "new-files/server/migrations/756_runtime_profile_add_tomcat.up.sql",
+        "sha256_after_integration": "69acc38ebdf832681f09a17ce27b93236d9b59c5a5cf39c063ba4955f28d4c36"
       },
       {
         "path": "server/pkg/agent/agent.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "1fd338211fbd0a1c26d64282eafc34122a188da5ce31bba39918d15f2c987550",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "56d159fa8c77b45244dbd920e8cda9a2ccd570006fd036eea59d446a73996847"
+        "sha256_after_integration": "d5a201fdb7610238ce4c1e10a163b16dc9161729abdeb8d329a85cb418323482"
       },
       {
         "path": "server/pkg/agent/launch.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "f9955fdc0000487a64a47c55b42cbf77189f497d6cb116cf0450006c069da1db",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "5e2dc49b7c5ca7562beabe3767db21fb89ff099530db67f7dfbf298d719d8594"
+        "sha256_after_integration": "8ef38e99c1c8e9540151df5cff0cb7564e031a82de8eae0bfe21af14c754a64e"
       },
       {
         "path": "server/pkg/agent/models.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "f68467565472188eb53cba5de87c3f2f8ae3b28a3acecbfa8d56751b95a51086",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "26ab355f46fe7a13578f9222b28826ad2f4253e4db70fcada27ef8b70630b3a4"
+        "sha256_after_integration": "670129b51155e267e14d7f598fe232298ad40f93a2c63a3df9bd4fa579ea3ec0"
+      },
+      {
+        "path": "server/pkg/agent/testdata/tomcat-0.1.97-protocol.md",
+        "status": "A",
+        "group": "tests",
+        "delivery": "tests/new-files/server/pkg/agent/testdata/tomcat-0.1.97-protocol.md",
+        "sha256_after_integration": "7e1fe558eaf967776d437950958eee57aab5a02d3ee241b24816f8d5b78c8984"
+      },
+      {
+        "path": "server/pkg/agent/thinking.go",
+        "status": "M",
+        "group": "runtime",
+        "sha256_before_integration": "2ca77e188ee4c1172747b3f1999369323c14e4c77d4c6fec1cee416e7028d678",
+        "delivery": "existing-files.patch",
+        "sha256_after_integration": "6bfc26c541acf77ba3b7a0b58b8a6abe9ebcb9399ac04a025099a6fb3b3c9631"
       },
       {
         "path": "server/pkg/agent/tomcat.go",
         "status": "A",
         "group": "runtime",
         "delivery": "new-files/server/pkg/agent/tomcat.go",
-        "sha256_after_integration": "7ff32b27bc7fdf6a00d7962d9db2481eb3f9bb3acdbef82d26d4128852cbafcd"
+        "sha256_after_integration": "fd13d0e075bf1240db3be14a1aea8bb962c28d110b62551bfb3e5cdd8a4686ab"
+      },
+      {
+        "path": "server/pkg/agent/tomcat_fixture_test.go",
+        "status": "A",
+        "group": "tests",
+        "delivery": "tests/new-files/server/pkg/agent/tomcat_fixture_test.go",
+        "sha256_after_integration": "e466e553c987bbab9e735386ea931266f142dc831c3e69cc8e6076dfd540ac6e"
       },
       {
         "path": "server/pkg/agent/tomcat_integration_test.go",
         "status": "A",
         "group": "tests",
         "delivery": "tests/new-files/server/pkg/agent/tomcat_integration_test.go",
-        "sha256_after_integration": "5d842a458446f8ea8c39884d9816c88636e2a51b04eeae528bf3ffaea651e087"
-      },
-      {
-        "path": "server/pkg/agent/tomcat_test.go",
-        "status": "A",
-        "group": "tests",
-        "delivery": "tests/new-files/server/pkg/agent/tomcat_test.go",
-        "sha256_after_integration": "f140e000efecdd18de6f37c45297c5eb51083774d42cbd325665fe04bbc8319f"
-      },
-      {
-        "path": "server/pkg/agent/version.go",
-        "status": "M",
-        "group": "runtime",
-        "delivery": "existing-files.patch",
-        "sha256_after_integration": "776664fdc2da4e226fd25bf26ad493962c09a5fed08c82d2c0f11a0bb3febd1b"
-      },
-      {
-        "path": "server/pkg/taskfailure/failure.go",
-        "status": "M",
-        "group": "runtime",
-        "delivery": "existing-files.patch",
-        "sha256_after_integration": "45921aeca0a03ceac42b6dcba0c988da273abd908e52d26de1a6459dc00f449d"
+        "sha256_after_integration": "723ea3a2872cd34b6fe1b1d03cce8df9e3ab106045acbab58f3f4c0b79851a6c"
       },
       {
         "path": "server/pkg/agent/tomcat_models.go",
@@ -195,143 +705,133 @@
         "sha256_after_integration": "ae32b02fb1eed7583d06a890bbced716e324889ea76f1713a2ea1fa2070bc2f7"
       },
       {
-        "path": "server/pkg/agent/tomcat_fixture_test.go",
+        "path": "server/pkg/agent/tomcat_test.go",
         "status": "A",
         "group": "tests",
-        "delivery": "tests/new-files/server/pkg/agent/tomcat_fixture_test.go",
-        "sha256_after_integration": "e466e553c987bbab9e735386ea931266f142dc831c3e69cc8e6076dfd540ac6e"
+        "delivery": "tests/new-files/server/pkg/agent/tomcat_test.go",
+        "sha256_after_integration": "abffb3b4f1e78c0855b34426abd39cdfaaefe0fa9b701bf4a54607a873fccae0"
       },
       {
-        "path": "server/internal/daemon/tomcat_models_test.go",
-        "status": "A",
-        "group": "tests",
-        "delivery": "tests/new-files/server/internal/daemon/tomcat_models_test.go",
-        "sha256_after_integration": "bceeefa00f9caf418d507427d9d6e34ed2389ca39c9cd409f0ac4e152e3d2067"
-      },
-      {
-        "path": "server/internal/daemon/model_list_binary_test.go",
-        "status": "M",
-        "group": "tests",
-        "delivery": "tests/existing-files.patch",
-        "sha256_after_integration": "0493293476e2eea0bf1596af63d69e4674c9a40f9afad01492efb1791c62a26c"
-      },
-      {
-        "path": "e2e/tomcat-model-discovery.spec.ts",
-        "status": "A",
-        "group": "tests",
-        "delivery": "tests/new-files/e2e/tomcat-model-discovery.spec.ts",
-        "sha256_after_integration": "cdc7ebfa61d9d717ae186e842068d4c214d2713a80907a887aa0f8b685693598"
-      },
-      {
-        "path": "server/pkg/agent/thinking.go",
+        "path": "server/pkg/agent/version.go",
         "status": "M",
         "group": "runtime",
+        "sha256_before_integration": "9956d4ef74cfb6840f81b633061f74e8c959c6b8410018cfd7496a3b7f623df9",
         "delivery": "existing-files.patch",
-        "sha256_after_integration": "4ed0386f3ab4b1af6492355596f332fd05ce1fcd8b4f8e2422541c73cba86660"
+        "sha256_after_integration": "4d77c6b4d1e82c3540b11a94c1a3452416b4d325a1193f4954a229b53fdde788"
+      },
+      {
+        "path": "server/pkg/agent/version_test.go",
+        "status": "M",
+        "group": "tests",
+        "sha256_before_integration": "15116fc1097f75b3943bfd360ab4615a8badf76b468a0be68034534de4d6394b",
+        "delivery": "tests/existing-files.patch",
+        "sha256_after_integration": "6b7828e0768a181ce976071356941f5ab5fee1ab4b01846613a9f0db84f45651"
       }
     ],
     "patches": [
       {
         "path": "existing-files.patch",
-        "sha256": "432ed002862bee57b7248fce867f439290dd6417713647b8933527c67313b353",
+        "sha256": "40646e37bc0fef253bc2c5c6385c2103907d8a2d2496ad37f9a4104b1aad7e0e",
         "target_paths": [
+          "packages/core/agents/mcp-support.ts",
           "packages/core/types/agent.ts",
           "server/internal/daemon/agents_probe.go",
           "server/internal/daemon/config.go",
           "server/internal/daemon/daemon.go",
           "server/internal/daemon/execenv/context.go",
           "server/internal/daemon/execenv/runtime_config.go",
+          "server/internal/metrics/labels.go",
           "server/pkg/agent/agent.go",
           "server/pkg/agent/launch.go",
           "server/pkg/agent/models.go",
-          "server/pkg/agent/version.go",
-          "server/pkg/taskfailure/failure.go",
-          "server/pkg/agent/thinking.go"
+          "server/pkg/agent/thinking.go",
+          "server/pkg/agent/version.go"
         ]
       },
       {
         "path": "tests/existing-files.patch",
-        "sha256": "985835a919b049219f8b48da6d3d8adbb7a8b67106a46cf2af930220a90c3138",
+        "sha256": "5358b577074939e735885f2fd8966835032c282530802437b9681bc396ab022a",
         "target_paths": [
+          "packages/core/agents/mcp-support.test.ts",
           "packages/views/runtimes/components/runtime-profile-catalog.test.ts",
           "packages/views/runtimes/components/runtime-profiles-dialog.test.tsx",
           "scripts/agent-cli-command-names.txt",
           "server/internal/daemon/config_test.go",
           "server/internal/daemon/execenv/runtime_config_test.go",
           "server/internal/daemon/execenv/sidecar_manifest_test.go",
-          "server/internal/daemon/model_list_binary_test.go"
+          "server/internal/daemon/model_list_binary_test.go",
+          "server/internal/daemon/thinking_level_warning_test.go",
+          "server/internal/metrics/labels_test.go",
+          "server/pkg/agent/version_test.go"
+        ]
+      },
+      {
+        "path": "docs.patch",
+        "sha256": "2f6de6b431338a65331dc08b76c37a51eee9eb2ff6e9dbeddf32d4c233ca7af2",
+        "target_paths": [
+          "CLI_AND_DAEMON.md",
+          "README.ja.md",
+          "README.md",
+          "README.zh.md",
+          "SELF_HOSTING.md",
+          "apps/docs/components/demos/provider-picker-tools.ts",
+          "apps/docs/content/docs/compare/linear-jira.fr.mdx",
+          "apps/docs/content/docs/compare/linear-jira.ja.mdx",
+          "apps/docs/content/docs/compare/linear-jira.ko.mdx",
+          "apps/docs/content/docs/compare/linear-jira.mdx",
+          "apps/docs/content/docs/compare/linear-jira.zh-Hant.mdx",
+          "apps/docs/content/docs/compare/linear-jira.zh.mdx",
+          "apps/docs/content/docs/compare/openhands-devin-factory.fr.mdx",
+          "apps/docs/content/docs/compare/openhands-devin-factory.ja.mdx",
+          "apps/docs/content/docs/compare/openhands-devin-factory.ko.mdx",
+          "apps/docs/content/docs/compare/openhands-devin-factory.mdx",
+          "apps/docs/content/docs/compare/openhands-devin-factory.zh-Hant.mdx",
+          "apps/docs/content/docs/compare/openhands-devin-factory.zh.mdx",
+          "apps/docs/content/docs/compare/worktree-managers.fr.mdx",
+          "apps/docs/content/docs/compare/worktree-managers.ja.mdx",
+          "apps/docs/content/docs/compare/worktree-managers.ko.mdx",
+          "apps/docs/content/docs/compare/worktree-managers.mdx",
+          "apps/docs/content/docs/compare/worktree-managers.zh-Hant.mdx",
+          "apps/docs/content/docs/compare/worktree-managers.zh.mdx",
+          "apps/docs/content/docs/environment-variables.fr.mdx",
+          "apps/docs/content/docs/environment-variables.ja.mdx",
+          "apps/docs/content/docs/environment-variables.ko.mdx",
+          "apps/docs/content/docs/environment-variables.mdx",
+          "apps/docs/content/docs/environment-variables.zh-Hant.mdx",
+          "apps/docs/content/docs/environment-variables.zh.mdx",
+          "apps/docs/content/docs/install-agent-runtime.fr.mdx",
+          "apps/docs/content/docs/install-agent-runtime.ja.mdx",
+          "apps/docs/content/docs/install-agent-runtime.ko.mdx",
+          "apps/docs/content/docs/install-agent-runtime.mdx",
+          "apps/docs/content/docs/install-agent-runtime.zh-Hant.mdx",
+          "apps/docs/content/docs/install-agent-runtime.zh.mdx",
+          "apps/docs/content/docs/providers.fr.mdx",
+          "apps/docs/content/docs/providers.ja.mdx",
+          "apps/docs/content/docs/providers.ko.mdx",
+          "apps/docs/content/docs/providers.mdx",
+          "apps/docs/content/docs/providers.zh-Hant.mdx",
+          "apps/docs/content/docs/providers.zh.mdx",
+          "apps/web/features/landing/i18n/en.ts",
+          "apps/web/features/landing/i18n/ja.ts",
+          "apps/web/features/landing/i18n/ko.ts",
+          "apps/web/features/landing/i18n/site-en.ts",
+          "apps/web/features/landing/i18n/site-ja.ts",
+          "apps/web/features/landing/i18n/site-ko.ts",
+          "apps/web/features/landing/i18n/site-zh.ts",
+          "apps/web/features/landing/i18n/zh.ts",
+          "apps/web/features/landing/site/cloud-page.tsx"
         ]
       }
     ],
     "licenses": [
       {
         "path": "LICENSE",
-        "sha256": "ec78c4feacec52c7dad8ed5ffdd79033fc8c58e320a3c5ebe9a00286cab37f63"
+        "sha256": "45720c4b2f859ffb759a9b80b697113d68d6ddc80dee7cec00f7edd4b1926b59"
       },
       {
         "path": "NOTICE",
         "sha256": "ae1d27215675c4305be1b51a31a913b936a56c2d2266c234ca140596b9a04eab"
       }
-    ],
-    "package": "multica-tomcat-acp-integration",
-    "catalog_repair": {
-      "source_base_revision": "3c7b4cde72ab4c8389dcec933e2573855b04cb7e",
-      "source_state": "Historical provenance; later adapter refresh and reasoning-effort changes are recorded separately",
-      "production_paths": [
-        "server/pkg/agent/models.go",
-        "server/pkg/agent/tomcat_models.go"
-      ],
-      "tomcat_source_base_revision": "1f0fbf0ce70bc23c7624da308bef6a0615729e89",
-      "required_capability": "tomcat serve models (ListModelsPayload; saved-only service identity)"
-    },
-    "adapter_refresh": {
-      "source_revision": "5e36721c1329372d272e8c4b72f4ada2e31115a7",
-      "tomcat_source_revision": "9d7221317e272645128d090bc38151f943d6a2aa",
-      "scope": "Tomcat launch-policy tests, authoritative terminal and cleanup handoff, native argument-parse diagnostics",
-      "backport": "Original host baseline retained; only Session cleanup acknowledgement, daemon result/cancellation/worktree handling and failure reason are backported; local merge audit additionally preserves fresh-retry cleanup uncertainty and task-temp locks for daemon lifetime; no Pi, desktop, scheduler or native CLI shutdown-confirmation changes",
-      "test_adaptations": "Assert configured executable path and command are preserved; decode actual snake_case cancellation wire fields; move session_config_failed classification into default unit tests; observer identity follows actual service version"
-    },
-    "reasoning_effort": {
-      "source_base_revision": "5e36721c1329372d272e8c4b72f4ada2e31115a7",
-      "source_state": "uncommitted working tree; semantic replay on original host baseline, no new commit claimed",
-      "production_paths": [
-        "server/pkg/agent/tomcat.go",
-        "server/pkg/agent/tomcat_models.go",
-        "server/pkg/agent/thinking.go"
-      ],
-      "source_sha256": {
-        "server/pkg/agent/tomcat.go": "ccbc582e405dd625d35541faa3830ba2d326f7b9a6b1e14915afecca9d412605",
-        "server/pkg/agent/tomcat_models.go": "39c29e1c089d184fe6d848e26617030856a41a48a8f2ead987ccef9ea17eaa05",
-        "server/pkg/agent/thinking.go": "838f840b3b6d8d54b87e58b3a83a2c85b0e638e64dc8734f5efb4345355d7379",
-        "server/pkg/agent/tomcat_test.go": "c644d112060d5befb862532847b7de0e4cffb1cb0b15a1b83e3f21f7bfd180ee",
-        "server/pkg/agent/tomcat_models_test.go": "ae32b02fb1eed7583d06a890bbced716e324889ea76f1713a2ea1fa2070bc2f7",
-        "server/pkg/agent/tomcat_integration_test.go": "15122c227ea477cab3195c29b4a77248bc74b62f90e15e62441af3223b07c4e3",
-        "e2e/tomcat-model-discovery.spec.ts": "cdc7ebfa61d9d717ae186e842068d4c214d2713a80907a887aa0f8b685693598",
-        "server/internal/daemon/thinking_level_warning_test.go": "4be1993319277e0a337f999b66cc5f3331de65d81e67b3effe966abb4d8fdab1"
-      },
-      "tomcat_source_base_revision": "bfea42a7625fee14c1a74e83e2ff471bd8209fb3",
-      "tomcat_source_state": "uncommitted worktree; effort support is required in both CLI and running shared service",
-      "tomcat_source_sha256": {
-        "tomcat/src/api/acp/adapter.rs": "739c78e37dcf6cee1ecba8d66140bfcba2249fa7d242ed2d3ca4ae8e4543ebde",
-        "tomcat/src/api/serve/commands.rs": "da746a4e9ae93cf61f182fb8814fdf7aa65a1a47eb32a2fb1c44f5855f7ca439",
-        "tomcat/src/api/serve/types.rs": "de69f7f794847f022d91e79f8bb5daa64432427cc0431bae6900868220e0bfc7",
-        "tomcat/src/api/chat/context.rs": "c53fc4f27f2a2b50e88a751ff6eba61d82828391498fa98bb31d5cf7d2974d66",
-        "tomcat/src/core/llm/catalog.rs": "6df8014c4c9ebe33058d6aca835451ef99573565e0d1768ba5672f0e7166ac3c",
-        "tomcat/src/core/session/manager/session_impl.rs": "38642654daca516208e5417492a236ce6a3631ee7716be88cc4e92cd3ac08331",
-        "tomcat/src/core/plan_runtime/prod_reviewer.rs": "e8f07349c5ef1534a1160c0516081e4db567a5aa527ba27d87777725e1d84b85",
-        "tomcat/src/core/plan_runtime/verify.rs": "8880e81aed5a5c27b49b603ebbc4afe3734ee03ea662181bc686e77a938d4567"
-      },
-      "scope": "catalog tiers/defaultModelId, one dynamic-thinking registration, confirmed model -> effort -> prompt; session-local persistence and default clearing; no other Agent production changes",
-      "test_adaptations": "Preserve the default-unit-test placement of session_config_failed and actual service-version observer identity. The original baseline lacks thinking_level_warning_test.go and persisted warning messages: Tomcat selection tests live in existing tomcat_models_test.go and assert its existing log-and-drop behavior instead; no new warning mechanism. Browser source targets the current branch, not an imported UI migration."
-    },
-    "windows_acp_environment": {
-      "source_revision": "ed429c7c73b1f66110c0a9a3e0a0c729a329c703",
-      "source_sha256": {
-        "server/pkg/agent/tomcat.go": "fd13d0e075bf1240db3be14a1aea8bb962c28d110b62551bfb3e5cdd8a4686ab",
-        "server/pkg/agent/tomcat_test.go": "abffb3b4f1e78c0855b34426abd39cdfaaefe0fa9b701bf4a54607a873fccae0"
-      },
-      "scope": "Backport only the ACP child environment filter and regression test. Preserve the original host API, migration 584 and both existing-file patches."
-    }
-  },
-  "tomcat_source_state": "base revision plus uncommitted reasoning-effort worktree; see host.reasoning_effort"
+    ]
+  }
 }

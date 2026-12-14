@@ -1,4 +1,6 @@
-# Multica 接入验收清单
+# Multica v0.13.0 接入验收清单
+
+本版交付检查见 [VALIDATION.md](VALIDATION.md)。A、B、C、C.1、C.5、D 供公司在目标部署逐项验收；C.2–C.4 和 C.6 是历史 Tomcat 侧记录，不能代替本版结果。
 
 ## A. 代码与迁移
 
@@ -6,13 +8,15 @@
 - [ ] `server/pkg/agent/tomcat.go` 未覆盖公司已有 backend 定制。
 - [ ] agent factory、daemon 探测、execenv、launch 参数过滤、模型和版本登记已合并。
 - [ ] `AGENTS.md`、`.agents/skills` sidecar 和 worktree 清理链路仍完整。
-- [ ] `Session.CleanupRequired`、daemon handoff、`cleanup_unconfirmed` 分类与取消回报已语义合并；未确认时保留 worktree/sidecar，不自动提交或删除。
+- [ ] 复用 v0.13.0 的 `Session.CleanupRequired` 和清理回报，未重复定义；未确认时保留工作目录，不自动继续。
+- [ ] 在智能体设置中确认 Tomcat 的 MCP 配置入口可见，实际任务按 ACP 能力转发；运行时指标识别 `tomcat`。
+- [ ] 迁移 756 在公司分支可用，否则同步更改两个文件名和测试中的三处引用。升级、回退、再升级均保留 `devin`、`zcode`、`droid`、`amp` 和公司新增类型，`museapp` 不作为自定义协议。
 - [ ] Tomcat 迁移编号唯一，up/down/provider 白名单和迁移测试已按公司前态调整。
 - [ ] 不使用全局 migrate-down 作为单项回退。
 
 ## B. 执行账号
 
-- [ ] daemon 实际运行账号能找到包含 ACP 的 Tomcat 二进制。
+- [ ] daemon 实际运行账号能找到 Tomcat CLI 0.1.97 或更高版本，并已核实运行中的共享服务支持所需能力。
 - [ ] `tomcat acp --help` 包含 `--skills-dir`。
 - [ ] 实际入口的 help 支持所配置四项启动策略；旧入口参数早退显示实际路径和 stderr，不被误判为清理未确认。
 - [ ] daemon 服务环境拥有正确 HOME、Tomcat 数据目录、模型配置和 Key。
@@ -208,10 +212,10 @@ Rust 最终批 `1794626629582-2yddq7` 在 clippy 和库测试通过后，doctest
 - [ ] 明确档位遇到旧服务、设置被拒或未确认时不执行；旧服务选 Default 仍可执行。只更新 CLI、不重启服务不能算升级完成。
 - [ ] VS Code 在任务开始后显示该会话的实际模型/强度；计划预览显示会话值，手动修改可读回，不改变 Build 路由。
 - [ ] 已理解全局 thinking 关闭、classic Anthropic 固定预算及中转站自身能力的原有限制，不把档位目录当网关健康证明。
-- [ ] 原基线保留其日志告警/丢弃行为；其他 Agent、回复指引和 PLAN 权限不变。
-- [ ] 在另一份声明基线上 check/apply 两份补丁，核对全部 32 个目标、许可证、源码来源和 ZIP SHA-256；未把缓存、凭据或本机运行数据打入包。
+- [ ] 新任务或指定模型时，过期档位走宿主原生告警；未指定模型的续接使用原会话模型校验。其他 Agent、回复指引和 PLAN 权限不变。
+- [ ] 在干净 v0.13.0 上验证三份补丁和 89 个目标（运行时 17、测试 21、文档 51），核对许可证、来源和 ZIP SHA-256。若公司有定制文案，单独人工合并 `docs.patch`。
 
-## C.6 本轮强度：本机验证记录（2026-11-15）
+## C.6 历史记录：旧基线推理强度验证（2026-11-15）
 
 ```text
 创建页选 High 并保存 -> 新任务 high
