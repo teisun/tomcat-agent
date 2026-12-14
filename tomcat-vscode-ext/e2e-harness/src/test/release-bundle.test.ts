@@ -140,7 +140,8 @@ async function verifyBuiltinPlaywright(api: Api, sessionId: string, artifacts: s
   const settings = await capture.SettingsFrameDriver.connectFromEnvironment(".tc-settings-shell");
   try {
     await settings.click("settings-nav-connectors");
-    const deadline = Date.now() + 180_000;
+    // Cold dependency preparation (120 s) plus default recovery (111.25 s).
+    const deadline = Date.now() + 250_000;
     for (;;) {
       const state = api.__testing.getSettingsPanelState().state;
       const connector = state.connectors?.find(entry => entry.name === "playwright");

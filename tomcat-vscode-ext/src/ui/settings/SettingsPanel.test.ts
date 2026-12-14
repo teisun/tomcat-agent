@@ -253,6 +253,63 @@ describe("settings panel model management flow", () => {
     return { messenger, panel };
   }
 
+  const saveModel: SettingsIntent = { type: "upsertModel", messageId: "save", data: {
+    model: { id: "local", api: "openai", provider: "deepseek", capabilities: { files: false, vision: false, tools: true, reasoning: false } },
+  } };
+  it.each([
+    { route: "models", intent: { type: "removeModel", messageId: "remove", data: { modelId: "local" } },
+      expected: { modelRemovalReceipt: { modelId: "local", success: true } } },
+    { route: "models", intent: saveModel, expected: { modelSaveReceipt: { requestId: "save", success: true } } },
+    { route: "connectors", intent: { type: "addConnector", messageId: "add", data: {
+      connector: { type: "mcp", scope: "global", name: "test", transport: "stdio", command: "node", auth: "none" },
+    } }, expected: { connectorReceipt: { requestId: "add", configSaved: true } } },
+    { route: "tools", intent: { type: "setWebSearchRouting", messageId: "order", data: { backends: ["brave"] } },
+      expected: { webSearchReceipt: { requestId: "order", phase: "saved" } } },
+  ] satisfies { route: "models" | "connectors" | "tools"; intent: SettingsIntent; expected: object }[])(
+    "settles $intent.type after navigation without reviving feedback", async ({ route, intent, expected }) => {
+      let finish!: (result: unknown) => void;
+      const write = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+      const { panel } = createPanel({
+        ensureInitialized: async () => ({ attachmentRoot: null, protocolVersion: 1, serverVersion: "test", sessionId: null,
+          capabilities: ["remove_model", "upsert_model", "list_models", "list_connectors", "add_connector",
+            "web_search_settings", "set_web_search_routing", "set_provider_key", "clear_provider_key"] }),
+        messenger: {
+          sendRemoveModel: write, sendUpsertModel: write, sendAddConnector: write,
+          request: command => (command as { type: string }).type === "set_web_search_routing"
+            ? write() : Promise.resolve({ success: true, payload: { order: [], backends: [] } }),
+        },
+      });
+      try {
+        await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "open", data: { route } });
+        const pending = panel.__testingDispatchIntent(intent);
+        await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+        await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "leave", data: { route: "general" } });
+        const { error, status, warnings } = panel.__testingSnapshot().state;
+        finish({ success: true, payload: { configSaved: true, connectionStarted: true, warnings: ["previous visit"] } });
+        await pending;
+        expect(panel.__testingSnapshot().state).toMatchObject({ ...expected, error, status, warnings, route: "general" });
+        expect(write).toHaveBeenCalledOnce();
+      } finally { panel.dispose(); }
+    },
+  );
+
+  it("settles a model save rejected after disconnect without replacing connection feedback", async () => {
+    let reject!: (cause: Error) => void;
+    const sendUpsertModel = vi.fn(() => new Promise((_, fail) => { reject = fail; }));
+    const { panel } = createPanel({ messenger: { sendUpsertModel } });
+    try {
+      await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "open", data: { route: "models" } });
+      const pending = panel.__testingDispatchIntent(saveModel);
+      await vi.waitFor(() => expect(sendUpsertModel).toHaveBeenCalledOnce());
+      await panel.onServeConnectionChanged(false);
+      const { error } = panel.__testingSnapshot().state;
+      reject(new Error("write interrupted"));
+      await pending;
+      expect(panel.__testingSnapshot().state).toMatchObject({ ready: false, error,
+        modelSaveReceipt: { requestId: "save", success: false } });
+    } finally { panel.dispose(); }
+  });
+
   it.each(["none", "key", "default", "refresh"])("reports sequential model/key/default persistence honestly when %s fails", async (failure) => {
     const order: string[] = [];
     const { panel, messenger } = createPanel({
@@ -595,6 +652,39 @@ describe("settings panel model management flow", () => {
         expect(request).toHaveBeenCalledWith({type:'update_subagent_settings',role:'worker',maxTotal:3});
         expect(panel.__testingSnapshot().state.workerLimits).toEqual({maxPerSession:16,maxTotal:3});
       } finally {panel.dispose();}
+    });
+
+    it.each(["saved", "rejected", "pending", "late failure", "return"])("scopes subagent feedback to one visit: %s", async (scenario) => {
+      let finish!: (result: unknown) => void;
+      const request = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+      const sendListModels = vi.fn().mockResolvedValue({ success: true, payload: { models: [], subagentModels: { explorer: "old" } } });
+      const sendListConnectors = vi.fn().mockResolvedValue({ success: true, payload: { connectors: [], error: "real connector error" } });
+      const { panel } = createPanel({ ensureInitialized: initializeWith(["list_models", "list_connectors", "update_subagent_settings"]), messenger: { request, sendListModels, sendListConnectors } });
+      const visit = (route: "subagents" | "connectors") => panel.__testingDispatchIntent({ type: "settings.ready", messageId: route, data: { route } });
+      const state = () => panel.__testingSnapshot().state;
+      const reply = () => finish(scenario === "rejected" || scenario === "late failure" ? { success: false, error: "old failure" } : { success: true, payload: { warnings: ["old warning"] } });
+      try {
+        await visit("subagents");
+        const save = panel.__testingDispatchIntent({ type: "updateSubagentSettings", messageId: "save", data: { role: "explorer", model: "new" } });
+        const settled = scenario === "saved" || scenario === "rejected";
+        if (settled) {
+          reply(); await save;
+          if (scenario === "saved") expect(state()).toMatchObject({ status: "Subagent settings saved.", warnings: ["old warning"] });
+          else expect(state().error).toContain("old failure");
+        }
+        const navigation = visit("connectors");
+        expect(state()).toMatchObject({ route: "connectors", status: null, warnings: null, error: null });
+        await navigation;
+        if (scenario === "return") await visit("subagents");
+        if (!settled) {
+          sendListModels.mockResolvedValue({ success: true, payload: { models: [], subagentModels: { explorer: "new" } } });
+          reply(); await save;
+        }
+        expect(state()).toMatchObject({ status: null, warnings: null, roleSaving: false, workerLimitsSaving: false });
+        if (scenario === "return") expect(state().subagentModels?.explorer).toBe("new");
+        else expect(state().error).toBe("real connector error");
+        expect(request).toHaveBeenCalledOnce();
+      } finally { panel.dispose(); }
     });
 
     it('retains the role selection and surfaces a rejected subagent write',async()=>{
@@ -961,6 +1051,24 @@ describe("settings panel model management flow", () => {
     );
   });
 
+  it.each(["navigate", "close", "disconnect"])("ignores a provider key read after %s", async (reason) => {
+    let finish!: (reply: unknown) => void;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const sendListProviderKeys = vi.fn().mockReturnValueOnce(pending);
+    const { panel } = createPanel({ messenger: { sendListProviderKeys } });
+    try {
+      const read = panel.__testingDispatchIntent({ type: "listProviderKeys", messageId: "old" });
+      await vi.waitFor(() => expect(sendListProviderKeys).toHaveBeenCalledOnce());
+      if (reason === "close") panel.dispose();
+      if (reason === "disconnect") await panel.onServeConnectionChanged(false);
+      else await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "next", data: { route: "connectors" } });
+      const before = panel.__testingSnapshot().state;
+      finish({ success: false, error: "late provider failure" });
+      await read;
+      expect(panel.__testingSnapshot().state).toEqual(before);
+    } finally { panel.dispose(); }
+  });
+
   it("can refresh only provider keys without reloading models", async () => {
     const { messenger, panel } = createPanel();
 
@@ -1227,6 +1335,17 @@ describe("connector Reload ownership and observation", () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { panels.splice(0).forEach((panel) => panel.dispose()); vi.clearAllTimers(); vi.useRealTimers(); });
 
+  it("tracks a cold install beyond the original receipt without accepting other generations", async () => {
+    const h = harness(); await h.ready();
+    h.messenger.sendReloadConnector.mockResolvedValueOnce(accepted("key", "2", 1000));
+    h.setRows([{ ...connector("key", "2", "connecting", 0), recovery: { phase: "preparing", remainingMs: 120_000, maxAttempts: 3 } }]);
+    await h.reload(); await h.refresh();
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(h.state().connectorReloads?.key.phase).toBe("accepted");
+    h.setRows([connector("key", "2")]); await h.refresh();
+    expect(h.state().connectorReloads?.key.phase).toBe("succeeded");
+  });
+
   it("returns stable login phases with request identity on success, failure and disconnect", async () => {
     const h = harness(); await h.ready();
     const login = (messageId: string) => h.panel.__testingDispatchIntent({ type: "loginConnector", messageId, data: { name: "key", configKey: "key" } });
@@ -1242,6 +1361,20 @@ describe("connector Reload ownership and observation", () => {
     expect(h.state().connectorLogin).toEqual({ configKey: "key", requestId: "auth3", phase: "settled" });
     await login("auth4"); h.exit();
     expect(h.state().connectorLogin).toBeNull();
+  });
+
+  it("releases project trust on disconnect without a stale failure banner", async () => {
+    const h = harness();
+    await h.ready();
+    const pending = deferred();
+    h.messenger.sendTrustProject.mockReturnValueOnce(pending.promise);
+    const write = h.trust();
+    await flush();
+    expect(h.state().connectorTrustPending).toBe(true);
+    h.exit();
+    pending.reject(new Error("late failure"));
+    await write;
+    expect(h.state()).toMatchObject({ ready: false, connectorTrustPending: false, error: translate("en", "settings.host.connectionLost") });
   });
 
   it("trusts the displayed project once, rejects stale roots, and refreshes the list", async () => {
@@ -1587,7 +1720,9 @@ describe("connector Reload ownership and observation", () => {
   });
 
   it("keeps waiting through transient list failures but expires without replay or resurrection", async () => {
-    const h = harness(); await h.ready(); h.setRows([connector("key", "2", "connecting")]);
+    const h = harness(); await h.ready();
+    // No fresh budget observation: only the previous generation is available.
+    h.setRows([connector("key", "1", "connecting")]);
     h.messenger.sendReloadConnector.mockResolvedValueOnce(accepted("key", "2", 1000));
     h.messenger.sendListConnectors.mockRejectedValueOnce(new Error("temporary list failure"));
     await h.reload(); await flush();

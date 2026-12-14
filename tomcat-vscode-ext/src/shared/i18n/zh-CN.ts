@@ -789,6 +789,7 @@ export const zhCN = {
   "connector.restartHint": "项目资源目录的修改将在重启 Tomcat 后生效。",
   "connector.empty": "尚未配置连接器",
   "connector.emptyHint": "添加全局连接器，即可在所有工作区使用外部工具。",
+  "connector.preparing": "正在准备…",
   "connector.trusting": "正在信任…",
   "connector.trust": "信任项目",
   "connector.overridden": "已被工作区配置覆盖",

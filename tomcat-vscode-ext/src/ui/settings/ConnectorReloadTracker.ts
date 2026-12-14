@@ -69,7 +69,7 @@ export class ConnectorReloadTracker {
     return changed;
   }
 
-  observe(connectors: ConnectorView[], read: number): void {
+  observe(connectors: ConnectorView[], read: number, now = Date.now()): void {
     for (const entry of this.entries.values()) {
       if (entry.receipt.phase !== "accepted" || read <= entry.afterRead) continue;
       const connector = connectors.find((candidate) => candidate.configKey === entry.receipt.configKey);
@@ -94,6 +94,10 @@ export class ConnectorReloadTracker {
         this.finish(entry, "failed", t("connector.reloadOverridden"), "superseded");
       } else if (connector.state === "connected") {
         entry.receipt = { ...entry.receipt, phase: "succeeded", message: t("connector.reconnected") };
+      } else if (connector.state === "connecting" && connector.recovery) {
+        // Only Serve can extend a generation's budget after accepting Reload.
+        const deadline = now + connector.recovery.remainingMs + 10_000;
+        if (Number.isSafeInteger(deadline)) entry.deadline = deadline;
       } else if (connector.state !== "pending" && connector.state !== "connecting") {
         const nextStep = connector.state === "needs_authorization" ? t("connector.loginRequired")
           : connector.state === "awaiting_project_trust" ? t("connector.trustRequired")

@@ -23,6 +23,7 @@ fn configured_env_is_added_after_environment_is_cleared() {
 
             cwd: Some(std::path::PathBuf::from(".")),
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
     let command = transport.command(&server).unwrap();
@@ -58,6 +59,7 @@ fn windows_resolves_bare_npx_to_cmd_and_inherits_only_the_sdk_env_list() {
             oauth: None,
             cwd: None,
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
 
@@ -108,6 +110,7 @@ fn curated_playwright_passes_bootstrap_system_browser_fallback_to_mcp() {
             oauth: None,
             cwd: None,
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
 
@@ -143,6 +146,7 @@ fn controller_environment_supplies_mcp_startup_values_without_relaxing_the_allow
             headers: Default::default(),
             oauth: None,
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
     for marker in ["A", "B"] {
@@ -249,6 +253,7 @@ fn http_config_separates_bearer_from_custom_headers() {
             env: Default::default(),
             cwd: None,
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
     let config = transport.config(&server).expect("HTTP config");

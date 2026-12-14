@@ -20,6 +20,7 @@ pub(crate) struct RecoveryBudget {
     pub used: u8,
     pub limit: u8,
     pub refresh_used: Arc<AtomicBool>,
+    installation_reserved: bool,
 }
 
 impl RecoveryBudget {
@@ -43,8 +44,20 @@ impl RecoveryBudget {
             used: 0,
             limit,
             refresh_used: Arc::default(),
+            installation_reserved: false,
         })
     }
+    /// A short-lived connection may re-enter recovery on the same budget.
+    pub fn reserve_installation(&mut self, allowance: Duration) -> Result<Instant, McpFailure> {
+        if !self.installation_reserved {
+            self.deadline = self.deadline.checked_add(allowance).ok_or_else(|| {
+                McpFailure::new(FailureKind::Configuration, "recovery deadline overflow")
+            })?;
+            self.installation_reserved = true;
+        }
+        Ok(self.deadline.min(Instant::now() + allowance))
+    }
+
     pub fn next(&mut self, now: Instant) -> Option<(u8, Duration)> {
         if self.used >= self.limit || now >= self.deadline {
             return None;

@@ -7,7 +7,7 @@ pub const DEFAULT_MCP_STARTUP_TIMEOUT_MS: u64 = 30_000;
 pub const DEFAULT_MCP_CALL_TIMEOUT_MS: u64 = 120_000;
 pub const DEFAULT_MCP_MAX_CONCURRENT_CALLS: usize = 16;
 
-/// One process-wide policy, shared by all configured MCP servers.
+/// Process defaults. Each source can override its two timeouts independently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct McpRuntimeConfig {
@@ -27,25 +27,25 @@ impl Default for McpRuntimeConfig {
 }
 
 impl McpRuntimeConfig {
+    pub(crate) fn validate_timeout(field: &str, millis: u64) -> Result<(), AppError> {
+        let duration = Duration::from_millis(millis);
+        // Keep nanoseconds representable even on platforms with larger Instants.
+        if millis == 0
+            || duration.as_nanos() > i64::MAX as u128
+            || Instant::now().checked_add(duration).is_none()
+        {
+            return Err(AppError::Config(crate::infra::i18n::tr(
+                "config.mcpTimeout",
+                &[("field", field), ("value", &millis.to_string())],
+            )));
+        }
+        Ok(())
+    }
+
     /// Used both for layered TOML/env loading and directly constructed configs.
     pub fn validate(&self) -> Result<(), AppError> {
-        for (name, millis) in [
-            ("startup_timeout_ms", self.startup_timeout_ms),
-            ("call_timeout_ms", self.call_timeout_ms),
-        ] {
-            let duration = Duration::from_millis(millis);
-            // Some platforms accept enormous Instants that the async timer cannot
-            // represent portably; keep the nanosecond conversion within i64.
-            if millis == 0
-                || duration.as_nanos() > i64::MAX as u128
-                || Instant::now().checked_add(duration).is_none()
-            {
-                return Err(AppError::Config(crate::infra::i18n::tr(
-                    "config.mcpTimeout",
-                    &[("field", name), ("value", &millis.to_string())],
-                )));
-            }
-        }
+        Self::validate_timeout("connector.mcp.startup_timeout_ms", self.startup_timeout_ms)?;
+        Self::validate_timeout("connector.mcp.call_timeout_ms", self.call_timeout_ms)?;
         if !(1..=64).contains(&self.max_concurrent_calls) {
             return Err(AppError::Config(crate::infra::i18n::tr(
                 "config.mcpConcurrency",

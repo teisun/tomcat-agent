@@ -93,10 +93,12 @@ Settings 的 Reload → 重读磁盘 → 目标按 Reload 预算重连；同次�
 ```
 
 - `run_cli` 在任何注册表创建前调用 `materialize_default_mcp_json`；`init` 仍复用同一函数。补建失败只记 warn，不阻塞启动。禁用连接器不会阻止补建文件，也不会因此启用连接。
-- 默认配置固定 Playwright MCP 包版本，使用 `npx`；需要 **Node.js 20+**、可用 PATH，以及对应浏览器。Tomcat 不自动安装浏览器。删除整个 `mcp.json` 后，下次普通启动会恢复默认；长期禁用请在 Settings 禁用来源或设置 `connector.enabled=false`。
-- `program_not_found` / `permission_denied` 通过既有 phase 与 i18n 给出建议；握手前退出提示查看 Tomcat 输出和 `agents/<id>/serve/serve.log`。不额外截取 stderr，不在错误里回显 command 参数或 env。
+- 仅精确匹配全局内置 Playwright 的启动声明（忽略工具过滤和超时）。保留配置文件中的 `npx -y <固定版本包>`，实际用 **Node.js 20+** 执行 `node <本地入口>`。两者从 `Builtin.server_args` 追加同一组服务参数（`--headless`），不解析或截断用户的参数。自定义命令、工作区和会话来源照常启动。Tomcat 不自动安装浏览器。删除整个 `mcp.json` 后，下次普通启动会恢复默认；长期禁用请在 Settings 禁用来源或设置 `connector.enabled=false`。
+- 首装时 `connecting / preparing` 的 `attempt` 为 0。按两份内嵌清单的 SHA-256 摘要在 `<work_dir>/cache/mcp/playwright/` 下加锁、复查、在同级临时目录执行 `npm ci --ignore-scripts --no-audit --no-fund`，验证入口版本后写就绪标记、改名发布。安装可能联网，不碰 `_npx` 或浏览器缓存。安装时每代恢复预算只增加一次 120 秒（含等锁与验证），不占每次握手时间；失败后可 Reload。热启动只检查标记和入口；握手前退出时每轮至多深查一次，确认包损坏才重装，再用剩余次数重试。工具调用失败不触发重装或重放。
+- 仅在内置依赖准备阶段并发排空 npm / Node 校验进程的管道，每条管道最多保留末尾 4 KiB。进程失败时，从 stderr 中提取至多 3 条安全诊断（如 `ETIMEDOUT`、`ENOSPC`，共不超过 500 字符），附在原有失败提示后；不回显原始输出、URL 或环境变量。无法识别时保留通用提示。取消、超时仍先终止进程树再释放安装锁。
+- MCP 服务本身不额外截取 stderr，不在错误里回显命令参数或 env。`program_not_found` / `permission_denied` 通过既有 phase 与 i18n 给出建议；握手前退出提示查看 Tomcat 输出和 `agents/<id>/serve/serve.log`。
 - JSON 解析失败仅显示类别、行、列；不回显 serde 原始错误中的配置值。Reload 遇坏 JSON 或目标删除/禁用会明确失败，不拿缓存假装成功；成功返回的是预约回执，不等于 MCP 已 Ready。
-- 启动超时在 `tomcat.config.toml` 的 **`[connector.mcp].startup_timeout_ms`** 配置，不是 `mcp.json` 的 `startupTimeoutMs`。PATH 改变后须用户显式重启共享服务；Reload 只重读 MCP 配置，不刷新服务进程环境，重启会停止所有任务。
+- `mcp.json` 的 `startupTimeoutMs`（单次连接含握手、发现）与 `callTimeoutMs`（排队和可由匹配进度续期的空闲窗口）独立覆盖 `[connector.mcp]` 的 `startup_timeout_ms` / `call_timeout_ms`，默认 30000 / 120000 毫秒。来源配置 Reload 生效，主配置重启生效。PATH 改变后须用户显式重启共享服务；Reload 只重读 MCP 配置，不刷新服务进程环境，重启会停止所有任务。
 
 ---
 

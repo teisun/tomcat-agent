@@ -30,6 +30,7 @@ function send(
 }
 
 function statusLabel(connector: ConnectorView, busy: boolean, t: Translator): string {
+  if (connector.state === "connecting" && connector.recovery?.phase === "preparing") return t("connector.preparing");
   if (busy || connector.state === "connecting") {
     return connector.state === "connecting" && connector.attempt && connector.recovery
       ? t("connector.reconnectingAttempt", { attempt: connector.attempt, limit: connector.recovery.maxAttempts })
@@ -389,9 +390,6 @@ export function ConnectorsSettingsView({
         </header>
         {state.error ? <div className="tc-banner tc-banner--warning">{state.error}</div> : null}
         {state.status ? <div className="tc-banner">{state.status}</div> : null}
-        <div className="tc-banner tc-settings-restart-hint" role="status">
-          {t("connector.restartHint")}
-        </div>
         {groups.length === 0 ? (
           <section className="tc-empty-state">
             <h2>{t("connector.empty")}</h2>
@@ -400,7 +398,7 @@ export function ConnectorsSettingsView({
         ) : groups.map((group) => (
           <section className="tc-settings-group" key={group.state}>
             <div className="tc-settings-group__heading">
-              <h2 className="tc-settings-group__title">{group.label}</h2>
+              <h2 className="tc-settings-group__title">{group.state === "connecting" && group.items.every(item => item.recovery?.phase === "preparing") ? t("connector.preparing") : group.label}</h2>
               {group.state === "awaiting_project_trust" && state.connectorProject?.trusted === false ? (
                 <button className="tc-button tc-button--secondary" data-testid="connector-trust-project" disabled={state.connectorTrustPending || !state.capabilities.connectorCapabilities?.trustProject} onClick={requestProjectTrust} type="button">{t(state.connectorTrustPending ? "connector.trusting" : "connector.trust")}</button>
               ) : null}
@@ -486,7 +484,7 @@ export function ConnectorsSettingsView({
             </section>
 
             <footer className="tc-modal__footer tc-connector-modal__footer">
-              <button aria-busy={selectedBusy} className="tc-button tc-button--secondary" data-testid="connector-reload" disabled={selected.overridden || sourceToggleBusy(selected.configKey) || selectedBusy || selected.state === "needs_authorization" || selected.state === "awaiting_project_trust" || Boolean(selected.compatibilityError)} onClick={() => reload(selected)} type="button">{selectedBusy ? <><span className="tc-spinner tc-connector-spinner" aria-hidden="true" /> {t("connector.state.connecting")}</> : t("connector.reload")}</button>
+              <button aria-busy={selectedBusy} className="tc-button tc-button--secondary" data-testid="connector-reload" disabled={selected.overridden || sourceToggleBusy(selected.configKey) || selectedBusy || selected.state === "needs_authorization" || selected.state === "awaiting_project_trust" || Boolean(selected.compatibilityError)} onClick={() => reload(selected)} type="button">{selectedBusy ? <><span className="tc-spinner tc-connector-spinner" aria-hidden="true" /> {t(selected.recovery?.phase === "preparing" ? "connector.preparing" : "connector.state.connecting")}</> : t("connector.reload")}</button>
               <div className="tc-connector-modal__footer-actions">
                 <button className="tc-button tc-button--danger" data-testid="connector-remove" onClick={() => { send(vscodeApi, "removeConnector", { name: selected.name, configKey: selected.configKey }); setSelectedConfigKey(null); }} type="button">{t("connector.remove")}</button>
                 <button className="tc-button tc-button--primary" data-testid="connector-detail-done" onClick={() => setSelectedConfigKey(null)} type="button">{t("connector.done")}</button>
@@ -511,7 +509,15 @@ export function ConnectorsSettingsView({
               <label><input checked={scope === "global"} data-testid="connector-scope-global" name="scope" onChange={() => setScope("global")} type="radio" /> {t("connector.scope.global")}</label>
               <label className={state.connectorConfigPaths?.workspace ? undefined : "tc-muted"}><input checked={scope === "workspace"} data-testid="connector-scope-workspace" disabled={!state.connectorConfigPaths?.workspace} name="scope" onChange={() => setScope("workspace")} type="radio" /> {t(state.connectorConfigPaths?.workspace ? "connector.scope.workspace" : "connector.workspaceUnavailable")}</label>
             </div></div>
-            <div className="tc-connector-form-row"><span>{t("connector.configFile")}</span>{configurationPathForScope(state, scope) ? <ConnectorConfigPathLink onClick={() => send(vscodeApi, "openConnectorConfig", { scope })} path={configurationPathForScope(state, scope)!} testId="connector-add-config-path" /> : <span className="tc-muted">{t("connector.configUnavailable")}</span>}</div>
+            <div className="tc-connector-form-row">
+              <span>{t("connector.configFile")}</span>
+              {configurationPathForScope(state, scope) ? (
+                <div>
+                  <ConnectorConfigPathLink onClick={() => send(vscodeApi, "openConnectorConfig", { scope })} path={configurationPathForScope(state, scope)!} testId="connector-add-config-path" />
+                  {scope === "workspace" ? <small>{t("connector.restartHint")}</small> : null}
+                </div>
+              ) : <span className="tc-muted">{t("connector.configUnavailable")}</span>}
+            </div>
             <div className="tc-connector-form-row"><span>{t("connector.connection")}</span><div className="tc-connector-radio-row">
               <label><input checked={transport === "stdio"} data-testid="connector-transport-stdio" name="transport" onChange={() => setTransport("stdio")} type="radio" /> {t("term.transport.stdio")}</label>
               <label><input checked={transport === "http"} data-testid="connector-transport-http" name="transport" onChange={() => setTransport("http")} type="radio" /> {t("term.http")}</label>

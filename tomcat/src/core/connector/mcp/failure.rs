@@ -26,6 +26,8 @@ pub struct McpFailure {
     pub phase: &'static str,
     pub http_status: Option<u16>,
     pub rpc_code: Option<i32>,
+    // Only sanitized dependency-preparation diagnostics, never raw child output.
+    pub(super) preparation_detail: Option<Box<str>>,
     // Retained only for a checked, reactive OAuth discovery, never formatting.
     pub(crate) challenge: Option<String>,
 }
@@ -37,6 +39,7 @@ impl McpFailure {
             phase,
             http_status: None,
             rpc_code: None,
+            preparation_detail: None,
             challenge: None,
         }
     }
@@ -140,6 +143,17 @@ impl From<crate::infra::error::AppError> for McpFailure {
 
 impl fmt::Display for McpFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.phase {
+            "prepare_timeout" => return f.write_str(&tr("mcp.phase.prepare_timeout", &[])),
+            "prepare_failed" => {
+                f.write_str(&tr("mcp.phase.prepare_failed", &[]))?;
+                if let Some(detail) = &self.preparation_detail {
+                    write!(f, " {detail}")?;
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         let reason = tr(
             match self.kind {
                 FailureKind::Configuration => "mcp.failure.configuration",

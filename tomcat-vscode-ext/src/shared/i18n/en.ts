@@ -791,6 +791,7 @@ export const en = {
   "connector.restartHint": "Changes to the project resource directory take effect after restarting Tomcat.",
   "connector.empty": "No connectors configured",
   "connector.emptyHint": "Add a Global connector to make external tools available in every workspace.",
+  "connector.preparing": "Preparing…",
   "connector.trusting": "Trusting…",
   "connector.trust": "Trust project",
   "connector.overridden": "Overridden by workspace",

@@ -691,17 +691,7 @@ fn validate_setup(
     }
     let mut servers = std::collections::BTreeMap::new();
     for server in mcp {
-        let mut config = McpServerConfig {
-            command: String::new(),
-            args: Vec::new(),
-            url: None,
-            auth: None,
-            headers: Default::default(),
-            oauth: None,
-            env: Default::default(),
-            cwd: None,
-            tool_filter: Default::default(),
-        };
+        let mut config = McpServerConfig::default();
         let name = match server {
             acp::McpServer::Stdio(server) => {
                 config.command = server.command.to_string_lossy().into_owned();
