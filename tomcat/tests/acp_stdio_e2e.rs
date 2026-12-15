@@ -12,6 +12,8 @@ use std::{process::Stdio, time::Duration};
 
 use common::acp::{close, initialize, new_session, ok, prompt, request, spawn, WAIT};
 
+#[path = "support/acp_kiro.rs"]
+mod kiro;
 #[path = "support/acp_skills.rs"]
 mod skills;
 fn text(frames: &[Value], kind: &str) -> String {
@@ -672,6 +674,15 @@ async fn slow_host_still_receives_the_complete_reply() {
 
 #[tokio::test]
 async fn cancel_stops_background_work_before_a_backpressured_host_resumes_reading() {
+    backpressured_cancellation(&["acp"]).await;
+}
+
+#[tokio::test]
+async fn kiro_cancel_is_independent_of_host_backpressure() {
+    backpressured_cancellation(&["compat", "kiro", "acp", "--trust-all-tools"]).await;
+}
+
+async fn backpressured_cancellation(args: &[&str]) {
     use common::shared_serve::NativeClient;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -739,7 +750,7 @@ async fn cancel_stops_background_work_before_a_backpressured_host_resumes_readin
 
     // Unlike ServeChild, no background reader drains this real host pipe.
     let mut child = tokio::process::Command::from(fx.command())
-        .arg("acp")
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
@@ -2029,17 +2040,17 @@ fn model_failure_returns_an_rpc_error_not_success() {
 
 #[test]
 fn stdin_eof_waits_for_actual_background_shell_exit() {
-    background_turn_shutdown("eof");
+    background_turn_shutdown("eof", spawn);
 }
 
 #[test]
 fn session_cancel_waits_for_background_shell_exit_before_terminal() {
-    background_turn_shutdown("cancel");
+    background_turn_shutdown("cancel", spawn);
 }
 
 #[test]
 fn killed_forwarder_cancels_work_but_keeps_the_service_alive() {
-    background_turn_shutdown("kill");
+    background_turn_shutdown("kill", spawn);
 }
 
 fn fixture_process_alive(pid: u32) -> bool {
@@ -2092,7 +2103,7 @@ fn background_writer_command(name: &str) -> String {
     }
 }
 
-fn background_turn_shutdown(how: &str) {
+fn background_turn_shutdown(how: &str, start: fn(&ServiceFixture) -> ServeChild) {
     let mut delayed = sse_delta("still working");
     delayed.delay_ms = 10_000;
     let command = background_writer_command("job");
@@ -2115,7 +2126,7 @@ fn background_turn_shutdown(how: &str) {
         response(vec![sse_delta("resumed"), sse_finish("stop"), sse_done()]),
     ]);
     let fx = ServiceFixture::new(&server.base_url);
-    let mut client = spawn(&fx);
+    let mut client = start(&fx);
     initialize(&mut client);
     let instance = fx.action("status")["instanceId"].clone();
     let session = new_session(&mut client, &fx.0.workspace);

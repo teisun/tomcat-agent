@@ -50,11 +50,22 @@ impl PermissionBridge {
                 subtype,
                 payload,
             } if subtype == "confirmation" => {
-                let client = self
-                    .client
-                    .lock()
-                    .clone()
-                    .ok_or_else(|| AppError::Config("ACP client is not initialized".into()))?;
+                // An unattended client is deliberately not attached for approvals.
+                // Resolve the original request as denied rather than forwarding the
+                // preview, accepting an automatic grant, or leaving a waiter behind.
+                let Some(client) = self.client.lock().clone() else {
+                    self.input
+                        .send(
+                            ServeCommand::ControlResponse {
+                                request_id,
+                                session_id: Some(session_id),
+                                payload: json!({"decision":"deny"}),
+                            }
+                            .into(),
+                        )
+                        .map_err(|_| AppError::Config("connection_closed".into()))?;
+                    return Ok(None);
+                };
                 let cancellation = CancellationToken::new();
                 self.pending
                     .lock()

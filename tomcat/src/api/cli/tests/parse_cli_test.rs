@@ -79,6 +79,51 @@ fn cli_parse_acp_session_options_are_strict_and_optional() {
 }
 
 #[test]
+fn kiro_compat_requires_explicit_prefix_and_preserves_acp_policies() {
+    let prefix = ["tomcat", "compat", "kiro", "acp"];
+    let cli = Cli::try_parse_from(prefix.into_iter().chain([
+        "--trust-all-tools",
+        "--mode=plan",
+        "--question-policy=recommended",
+        "--plan-review=auto",
+        "--plan-start=auto",
+    ]))
+    .unwrap();
+    assert!(guard_nested_invocation_for(true, cli.command.as_ref()).is_err());
+    let Some(Commands::Compat(CompatSub::Kiro(KiroSub::Acp {
+        options,
+        trust_all_tools: true,
+        ..
+    }))) = cli.command
+    else {
+        panic!("Kiro ACP")
+    };
+    assert_eq!(
+        serde_json::to_value(options.for_kiro()).unwrap(),
+        serde_json::json!({
+            "dialect":"kiro", "mode":"plan", "planReview":"auto", "questionPolicy":"recommended", "planStart":"auto"
+        })
+    );
+    assert!(Cli::try_parse_from(prefix).is_ok());
+    assert_eq!(
+        Cli::try_parse_from(["tomcat", "compat", "kiro", "--version"])
+            .unwrap_err()
+            .kind(),
+        clap::error::ErrorKind::DisplayVersion
+    );
+    for args in [
+        vec!["--mode"],
+        vec!["--mode=plan", "--mode=chat"],
+        vec!["--unknown"],
+    ] {
+        assert!(Cli::try_parse_from(prefix.into_iter().chain(args)).is_err());
+    }
+    for flag in ["--trust-all-tools", "--dialect=kiro"] {
+        assert!(Cli::try_parse_from(["tomcat", "acp", flag]).is_err());
+    }
+}
+
+#[test]
 fn cli_parse_acp() {
     let cli = Cli::try_parse_from(["tomcat", "acp"]).unwrap();
     assert!(matches!(

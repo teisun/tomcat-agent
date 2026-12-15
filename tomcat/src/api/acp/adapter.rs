@@ -12,6 +12,9 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
+#[path = "kiro.rs"]
+mod kiro;
+
 use super::{events, permissions::PermissionBridge};
 use crate::api::serve::{stdin::QueuedCommand, types::*, ServeState};
 use crate::core::connector::mcp::{config::McpServerConfig, manager::SessionMcpConfig};
@@ -125,6 +128,7 @@ pub(super) struct Adapter {
     pub state: Arc<ServeState>,
     pub input: mpsc::UnboundedSender<QueuedCommand>,
     pub replies: Arc<Replies>,
+    pub(super) kiro: Option<Arc<tokio::sync::Mutex<kiro::Connection>>>,
 }
 
 impl HandleDispatchFrom<Client> for Adapter {
@@ -133,10 +137,18 @@ impl HandleDispatchFrom<Client> for Adapter {
         message: Dispatch,
         connection: ConnectionTo<Client>,
     ) -> acp::Result<Handled<Dispatch>> {
-        self.replies.permissions.attach(connection.clone());
         match message {
             Dispatch::Request(request, responder) if request.method == "initialize" => {
-                responder.respond_with_result(self.initialize(request.params))?;
+                let initialized = self.initialize(request.params);
+                if initialized.is_ok() && self.kiro.is_none() {
+                    self.replies.permissions.attach(connection.clone());
+                }
+                responder.respond_with_result(initialized)?;
+            }
+            // Do not clone an uninitialized adapter: a queued request could otherwise
+            // run as standard ACP after a subsequent initialize enabled discovery.
+            Dispatch::Request(_, responder) if !self.state.initialized.load(Ordering::Acquire) => {
+                responder.respond_with_result(Err::<Value, _>(failed("not_initialized")))?;
             }
             Dispatch::Request(request, responder) if request.method == "session/prompt" => {
                 // Register cancellation in receive order, before spawning any work.
@@ -153,28 +165,36 @@ impl HandleDispatchFrom<Client> for Adapter {
             }
             Dispatch::Request(request, responder) => {
                 let adapter = self.clone();
+                // Reserve Kiro setup in wire order. Never wait on the SDK reader.
+                let setup = self.kiro.as_ref().map(|k| k.clone().try_lock_owned());
                 // Do not block the SDK's input loop: cancel, permission replies and EOF
                 // must still be observed while bootstrap or a prompt is awaiting its result.
                 connection.spawn(async move {
-                    responder.respond_with_result(adapter.request(request).await)
+                    let result = match setup {
+                        Some(Ok(mut kiro)) => kiro.request(&adapter, request).await,
+                        Some(Err(_)) => Err(failed("busy")),
+                        None => adapter.request(request).await,
+                    };
+                    responder.respond_with_result(result)
                 })?;
             }
             Dispatch::Notification(notification) if notification.method == "session/cancel" => {
                 self.ready()?;
                 let request: acp::CancelNotification = decode(notification.params)?;
-                if let Some(prompt) = self
-                    .replies
-                    .prompts
-                    .lock()
-                    .get(&request.session_id.to_string())
+                let session_id = request.session_id.to_string();
+                if self.kiro.is_some()
+                    && self.state.active_session_id().as_deref() != Some(session_id.as_str())
                 {
+                    return Ok(Handled::Yes);
+                }
+                if let Some(prompt) = self.replies.prompts.lock().get(&session_id) {
                     prompt.cancellation.cancel();
                 }
                 self.input
                     .send(
                         ServeCommand::Interrupt {
                             id: None,
-                            session_id: Some(request.session_id.to_string()),
+                            session_id: Some(session_id),
                         }
                         .into(),
                     )
@@ -204,13 +224,20 @@ impl Adapter {
         Ok(())
     }
 
-    fn initialize(&self, params: Value) -> acp::Result<Value> {
+    fn initialize(&mut self, params: Value) -> acp::Result<Value> {
         let request: acp::InitializeRequest = decode(params)?;
         if self.state.initialized.swap(true, Ordering::SeqCst) {
             return Err(invalid("already_initialized"));
         }
-        self.state
-            .set_acp_client_name(request.client_info.map(|info| info.name));
+        let client_name = request.client_info.map(|info| info.name);
+        if let Some(super::launch::Dialect::Kiro) =
+            self.state.acp_options.and_then(|opts| opts.dialect)
+        {
+            self.kiro = Some(Arc::new(tokio::sync::Mutex::new(kiro::Connection::new(
+                client_name.as_deref(),
+            ))));
+        }
+        self.state.set_acp_client_name(client_name);
         let mut capabilities = acp::AgentCapabilities::default();
         capabilities.load_session = true;
         capabilities.mcp_capabilities.http = true;
@@ -250,6 +277,9 @@ impl Adapter {
                     .session_id
                     .ok_or_else(|| failed("missing_session_id"))?;
                 self.apply_initial_mode(&id).await?;
+                if self.kiro.is_some() {
+                    return self.kiro_session(&id).await;
+                }
                 let options = self.config_options(&id).await?;
                 json(acp::NewSessionResponse::new(id).config_options(options))
             }
@@ -266,9 +296,17 @@ impl Adapter {
                     })
                     .with_session_mcp(session_mcp)
                 })
-                .await?;
+                .await
+                .map_err(|error| match error.message.as_str() {
+                    "missing_session_record" if self.kiro.is_some() => failed("session not found"),
+                    "missing_session_record" => failed("unknown_session"),
+                    _ => error,
+                })?;
                 self.replay(&id).await?;
                 self.apply_initial_mode(&id).await?;
+                if self.kiro.is_some() {
+                    return self.kiro_session(&id).await;
+                }
                 let options = self.config_options(&id).await?;
                 json(acp::LoadSessionResponse::new().config_options(options))
             }
@@ -282,28 +320,9 @@ impl Adapter {
                 let config_id = request.config_id.to_string();
                 let session_id = request.session_id.to_string();
                 if config_id == "model" {
-                    self.call(|id| ServeCommand::SetModel {
-                        id: Some(id),
-                        session_id: Some(session_id.clone()),
-                        model: value,
-                    })
-                    .await?;
+                    self.set_model(&session_id, value).await?;
                 } else if config_id == "effort" {
-                    let level = if value == "default" {
-                        None
-                    } else {
-                        Some(
-                            crate::core::llm::ThinkingLevel::parse(&value)
-                                .filter(|level| level.as_str() == value)
-                                .ok_or_else(|| invalid("invalid_thinking_level"))?,
-                        )
-                    };
-                    self.call(|id| ServeCommand::SetSessionThinkingLevel {
-                        id: Some(id),
-                        session_id: Some(session_id.clone()),
-                        level,
-                    })
-                    .await?;
+                    self.set_effort(&session_id, &value).await?;
                 } else if config_id == "agent_mode" {
                     self.set_mode(&session_id, parse_choice(&value)?).await?;
                 } else {
@@ -329,6 +348,35 @@ impl Adapter {
             }
             _ => Err(acp::Error::method_not_found()),
         }
+    }
+
+    async fn set_model(&self, session_id: &str, model: String) -> acp::Result<()> {
+        self.call(|id| ServeCommand::SetModel {
+            id: Some(id),
+            session_id: Some(session_id.into()),
+            model,
+        })
+        .await?;
+        Ok(())
+    }
+
+    async fn set_effort(&self, session_id: &str, value: &str) -> acp::Result<()> {
+        let level = if value == "default" {
+            None
+        } else {
+            Some(
+                crate::core::llm::ThinkingLevel::parse(value)
+                    .filter(|level| level.as_str() == value)
+                    .ok_or_else(|| invalid("invalid_thinking_level"))?,
+            )
+        };
+        self.call(|id| ServeCommand::SetSessionThinkingLevel {
+            id: Some(id),
+            session_id: Some(session_id.into()),
+            level,
+        })
+        .await?;
+        Ok(())
     }
 
     async fn apply_initial_mode(&self, session_id: &str) -> acp::Result<()> {
@@ -416,6 +464,15 @@ impl Adapter {
         self.ready()?;
         let text = prompt_text(request.prompt)?;
         let session_id = request.session_id.to_string();
+        let kiro = self
+            .kiro
+            .as_ref()
+            .map(|k| k.clone().try_lock_owned())
+            .transpose()
+            .map_err(|_| failed("busy"))?;
+        if let Some(connection) = &kiro {
+            connection.allow_prompt(self, &session_id)?;
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let (completion, result) = oneshot::channel();
         let cancellation = self.state.lifetime.child_token();
@@ -483,6 +540,7 @@ impl Adapter {
                 }
             }
             .await;
+            drop(kiro);
             let mut pending = adapter.replies.prompts.lock();
             if pending
                 .get(&session_id)

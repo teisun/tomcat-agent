@@ -59,6 +59,28 @@ pub(crate) use plugin_cmd::{
     load_plugin_registry, save_plugin_registry, PluginRegistryEntry, PluginRegistryFile,
 };
 
+#[derive(Subcommand, Debug)]
+pub enum CompatSub {
+    /// 使用 Multica 的 Kiro 协议接入 Tomcat
+    #[command(subcommand, version)]
+    Kiro(KiroSub),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum KiroSub {
+    /// 以 Kiro 兼容模式通过标准输入/输出连接 Tomcat 共享服务
+    Acp {
+        /// 接受宿主固定参数，不改变 Tomcat 的工具授权
+        #[arg(long)]
+        trust_all_tools: bool,
+        /// 本连接的绝对技能目录，默认使用任务目录下已存在的 .kiro/skills
+        #[arg(long)]
+        skills_dir: Option<PathBuf>,
+        #[command(flatten)]
+        options: crate::api::acp::AcpLaunchOptions,
+    },
+}
+
 /// tomcat CLI：AI Agent 运行时，支持插件管理、会话、配置、审计与对话模式
 #[derive(Parser, Debug)]
 #[command(
@@ -181,6 +203,9 @@ pub enum Commands {
         #[command(flatten)]
         options: crate::api::acp::AcpLaunchOptions,
     },
+    /// 显式选择宿主兼容模式
+    #[command(subcommand)]
+    Compat(CompatSub),
     /// 共享服务管理；--stdio 保留独立进程协议
     #[command(args_conflicts_with_subcommands = true)]
     Serve {
@@ -540,6 +565,7 @@ fn nested_invocation_mutates_state(cmd: &Commands) -> bool {
             None => !print_schema,
         },
         Commands::Acp { .. }
+        | Commands::Compat(_)
         | Commands::Claw { .. }
         | Commands::Code { .. }
         | Commands::Chat { .. } => true,
@@ -576,9 +602,12 @@ pub fn run_cli() -> Result<(), AppError> {
 
     guard_nested_invocation(cli.command.as_ref())?;
     // Capture the host's environment before loading Tomcat's own dotenv/credentials.
-    let client_environment = matches!(cli.command.as_ref(), Some(Commands::Acp { .. }))
-        .then(crate::infra::platform::EnvironmentSnapshot::capture)
-        .transpose()?;
+    let client_environment = matches!(
+        cli.command.as_ref(),
+        Some(Commands::Acp { .. } | Commands::Compat(_))
+    )
+    .then(crate::infra::platform::EnvironmentSnapshot::capture)
+    .transpose()?;
 
     match cli.command.as_ref() {
         Some(Commands::Init) => return run_init(),
@@ -657,6 +686,14 @@ pub fn run_cli() -> Result<(), AppError> {
         guard_nested_invocation(Some(&cmd))?;
     }
 
+    let run_acp = |skills_dir, options: crate::api::acp::AcpLaunchOptions| {
+        crate::api::acp::run(
+            &cfg,
+            client_environment.expect("ACP environment captured before bootstrap"),
+            skills_dir,
+            options.provided(),
+        )
+    };
     match cmd {
         Commands::Init => unreachable!("init handled before config load"),
         Commands::SelfInstall { .. } => unreachable!("self-install handled before config load"),
@@ -689,12 +726,34 @@ pub fn run_cli() -> Result<(), AppError> {
         Commands::Acp {
             skills_dir,
             options,
-        } => crate::api::acp::run(
-            &cfg,
-            client_environment.expect("ACP environment captured before bootstrap"),
+        } => run_acp(skills_dir, options),
+        Commands::Compat(CompatSub::Kiro(KiroSub::Acp {
             skills_dir,
-            options.provided(),
-        ),
+            options,
+            ..
+        })) => {
+            let root = match skills_dir {
+                Some(root) => Some(root),
+                None => {
+                    let cwd = std::env::current_dir()?;
+                    let root = cwd.join(".kiro/skills");
+                    // A project symlink must not turn implicit discovery into an
+                    // explicit grant to read a host directory outside the project.
+                    if root.try_exists()? {
+                        let resolved = crate::infra::platform::canonicalize(root)?;
+                        if !resolved.starts_with(crate::infra::platform::canonicalize(cwd)?) {
+                            return Err(AppError::Config(
+                                "implicit skills path outside task directory".into(),
+                            ));
+                        }
+                        Some(resolved)
+                    } else {
+                        None
+                    }
+                }
+            };
+            run_acp(root, options.for_kiro())
+        }
         Commands::Serve {
             sub: Some(action), ..
         } => crate::api::serve::service::run(action, &cfg),

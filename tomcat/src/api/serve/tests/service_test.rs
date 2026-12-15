@@ -97,27 +97,35 @@ async fn acp_handshake_echoes_only_the_supplied_launch_defaults() {
 
 #[tokio::test]
 async fn acp_launch_defaults_cannot_silently_connect_to_an_old_service() {
-    for echo in [
-        None,
-        Some(json!({"mode":"chat"})),
-        Some(json!({"mode":"plan"})),
+    let standard = crate::api::acp::AcpLaunchOptions {
+        mode: Some(crate::core::session::AgentMode::Plan),
+        ..Default::default()
+    };
+    let kiro = crate::api::acp::AcpLaunchOptions::default()
+        .for_kiro()
+        .provided()
+        .unwrap();
+    for (options, echo) in [
+        (standard, None),
+        (standard, Some(json!({"mode":"chat"}))),
+        (standard, Some(json!({"mode":"plan"}))),
+        (kiro, None),
+        (kiro, Some(json!({}))),
+        (kiro, Some(json!({"dialect":"unknown"}))),
+        (kiro, Some(json!({"dialect":"kiro"}))),
     ] {
         let (_root, cfg, mut listener, info) = probe_fixture();
-        let expected = echo == Some(json!({"mode":"plan"}));
+        let expected = echo == Some(json!(options));
         let server = tokio::spawn(async move {
             let mut stream = BufReader::new(listener.accept().await.unwrap());
             let hello: Value = read_json(&mut stream).await.unwrap();
-            assert_eq!(hello["acpOptions"]["mode"], "plan");
+            assert_eq!(hello["acpOptions"], json!(options));
             let mut reply = serde_json::to_value(info).unwrap();
             if let Some(echo) = echo {
                 reply["acpOptions"] = echo;
             }
             write_json(&mut stream, &reply).await.unwrap();
         });
-        let options = crate::api::acp::AcpLaunchOptions {
-            mode: Some(crate::core::session::AgentMode::Plan),
-            ..Default::default()
-        };
         let result = super::open_management(
             &cfg,
             ConnectionHello {

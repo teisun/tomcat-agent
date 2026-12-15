@@ -50,6 +50,7 @@ where
     R: AsyncBufRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin + Send + 'static,
 {
+    let standard = options.and_then(|opts| opts.dialect).is_none();
     let (input, commands) = tokio::sync::mpsc::unbounded_channel();
     let replies = Arc::new(Replies::new(input.clone()));
     let route = replies.clone();
@@ -80,7 +81,7 @@ where
                 {
                     return Ok(None);
                 }
-                if event["type"] == "session.agent_mode.changed" {
+                if standard && event["type"] == "session.agent_mode.changed" {
                     let _ = mode_changes.send(session_id.to_owned());
                 }
                 events::event_update(&event)
@@ -137,6 +138,7 @@ where
         state: state.clone(),
         input,
         replies: replies.clone(),
+        kiro: None,
     };
     // The encoder must never wait for replies delivered by that same encoder.
     let notifying = adapter.clone();

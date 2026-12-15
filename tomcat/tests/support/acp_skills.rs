@@ -75,6 +75,48 @@ fn system(server: &ScriptedOpenAiServer) -> String {
 }
 
 #[test]
+fn kiro_skills_follow_the_controller_without_changing_standard_acp() {
+    let server = provider();
+    let fx = ServiceFixture::new(&server.base_url);
+    fx.configure(|cfg| {
+        cfg.skills.enabled = true;
+        cfg.primitive.auto_confirm = true;
+    });
+    skill(
+        &fx.0.workspace.join(".kiro/skills"),
+        "host-only",
+        "KIRO_ONLY",
+        "KIRO_BODY",
+    );
+    let mut client = kiro::start(&fx);
+    initialize(&mut client);
+    let id = new_session(&mut client, &fx.0.workspace);
+    turn(&mut client, &id, "load-host");
+    assert!(system(&server).contains("KIRO_ONLY"));
+    assert!(last_request(&server).to_string().contains("KIRO_BODY"));
+    close(client);
+    let mut standard = spawn(&fx);
+    initialize(&mut standard);
+    let other = new_session(&mut standard, &fx.0.workspace);
+    turn(&mut standard, &other, "no skills");
+    assert!(!system(&server).contains("KIRO_ONLY"));
+    close(standard);
+    let root = fx.0.home_path.join("override");
+    skill(&root, "host-only", "EXPLICIT_ONLY", "OVERRIDE_BODY");
+    let mut command = fx.command();
+    command
+        .args(["compat", "kiro", "acp", "--skills-dir"])
+        .arg(root);
+    let mut explicit = spawn_serve_command(command);
+    initialize(&mut explicit);
+    let id = new_session(&mut explicit, &fx.0.workspace);
+    turn(&mut explicit, &id, "load-host");
+    assert!(system(&server).contains("EXPLICIT_ONLY"));
+    assert!(!system(&server).contains("KIRO_ONLY"));
+    close(explicit);
+}
+
+#[test]
 fn connection_skills_rescan_new_cached_load_and_handoff_without_leaking_between_sessions() {
     let server = provider();
     let fx = ServiceFixture::new(&server.base_url);

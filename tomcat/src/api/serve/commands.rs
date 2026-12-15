@@ -742,6 +742,15 @@ pub(crate) async fn handle_command(
                             .switch_current_to_session_id(&session_id)?;
                         }
                     }
+                    Err(error) if is_config_error(&error, "missing_session_record") => {
+                        let reason = if load_cwd.is_some() {
+                            "missing_session_record"
+                        } else {
+                            "unknown_session"
+                        };
+                        send_error(&state, id, Some(session_id), reason)?;
+                        return Ok(());
+                    }
                     Err(error) if is_config_error(&error, "unknown_session") => {
                         send_error(&state, id, Some(session_id), "unknown_session")?;
                         return Ok(());
@@ -3246,8 +3255,13 @@ async fn open_existing_session_slot(
         SessionManager::new_scoped(crate::resolve_sessions_dir(&state.cfg)?, scope.key);
     let entry = session_manager
         .get_session_by_id(session_id)?
-        .filter(|entry| entry.session_key == session_manager.current_session_key())
-        .ok_or_else(|| AppError::Config("unknown_session".into()))?;
+        .ok_or_else(|| {
+            // Keep absence distinct until the transport has chosen its recovery semantics.
+            AppError::Config("missing_session_record".into())
+        })?;
+    if entry.session_key != session_manager.current_session_key() {
+        return Err(AppError::Config("unknown_session".into()));
+    }
     if let Some(cwd) = requested_cwd {
         require_matching_cwd(entry.cwd.as_deref(), cwd)?;
     }

@@ -6,9 +6,19 @@ use crate::core::plan_runtime::{
 use crate::core::session::AgentMode;
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Dialect {
+    Kiro,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, clap::Args)]
 #[serde(rename_all = "camelCase")]
 pub struct AcpLaunchOptions {
+    // Set only by an explicit compatibility entry point, never a standard ACP flag.
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) dialect: Option<Dialect>,
     /// 初始会话模式：chat 为普通会话，plan 为规划。省略时保留载入会话的已保存模式；新会话为 chat
     #[arg(long, value_enum)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,6 +38,13 @@ pub struct AcpLaunchOptions {
 }
 
 impl AcpLaunchOptions {
+    pub(crate) fn for_kiro(self) -> Self {
+        Self {
+            dialect: Some(Dialect::Kiro),
+            ..self
+        }
+    }
+
     pub fn provided(self) -> Option<Self> {
         (self != Self::default()).then_some(self)
     }

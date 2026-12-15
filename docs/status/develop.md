@@ -1,8 +1,19 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-15 15:25 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-15 15:26 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.25 / EXT 0.2.44
+### 原版 Multica：Kiro ACP 兼容入口（CLI 0.2.26 / EXT 0.2.45，未发布）
+
+- **版本**：已合并 `origin/develop` 的 `829f238e`，以远端已打标签的 CLI `0.2.25`、扩展 `0.2.44` 为基线各升一个补丁版本。平台包内置 CLI `0.2.26`。以下验收记录来自同步前的开发构建，本次按要求不重跑测试，未测覆盖率。
+
+- **DONE**：[接入指南及实测记录](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。v0.13.0 / v0.15.1 的官方 Go 后端、隔离 API 测试路由、真实 daemon 和 Profile 均使用构建目录 CLI，覆盖探测、指定模型与 `xhigh`、同 ID 续接、后台写入期间取消、再次执行和切回。macOS x86_64 + 本地模型，未验证公司环境、付费模型、其他平台或 worktree 回收先后。
+- **INTERFACE**：`tomcat compat kiro acp` 复用共享服务握手、私有 Skills 和原生命令。探测和选模复用原生模型视图的 `key_present` 和档位，不再为每次 prompt 单独读盘预检。仅 `session/load` 翻译会话记录缺失错误。设置失败后拦截本连接 prompt；需要人工确认的工具操作拒绝，普通问答仍可由 Native 观察端回答。原生适配包、PR 与 Multica 两工作区不改动。无需新增 SQL。
+- **BLOCKED**：原版宿主没有清理确认。正常结束和取消时，原版 Multica 均立即请求强制终止 CLI 进程组，不等共享服务异步清理完成。需要确认停工再回收目录时使用原生 Adapter。
+- **整改验收**：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin tomcat` 通过。Serve / CLI / ACP 单测分别通过 286 / 147 / 9 项，Serve 另有 3 项忽略。ACP 串行集成首轮 41/43；隔离测试密钥、区分热加载目录不符与冷加载跨项目错误后，受影响的 3 项全部复测通过。两版宿主实测只列 `local/a`、`local/b`，首轮与续接均收到 `wire-b` + `xhigh`，各自会话 ID 不变；取消后写进程退出、文件停止增长，再次执行和回退成功。
+- **此前原生对照**：原生包 Go 测试把思考标题、Shell 摘要两种辅助请求误判为缺项目上下文；原样失败，在临时 Go 测试 overlay 仅分流这两种请求后通过，未改包。
+- **此前全仓门禁（本次未重跑）**：`gate-fast` 首轮 Clippy 问题已修复并单独复测。库测试 3649 通过、13 忽略、2 失败：角色配置用例单独复测通过；`src/core/prompts/tests/load_test.rs:639` 的 PLAN 文案断言复测仍失败，基线 `e03558f7` 的技能文案已缺少目标句。集成并行 399/400，`tool_catalog_doc` 检出工具目录文档与渲染结果不一致；串行 112/112（含兼容入口），全仓门禁未通过。未改无关提示词、工具目录或断言。
+
+### 已打标签：CLI 0.2.25 / EXT 0.2.44
 
 - 发布范围：相对已发布的 `ext-v0.2.43` 仅含 `7cb0a153`。[0.2.44 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0244) 与版本镜像同批提交。平台 VSIX 内置 CLI `0.2.25`，纯扩展需升级外部 CLI 才能使用新的 MCP 行为。
 
