@@ -1,5 +1,48 @@
-use super::materialize_default_mcp_json;
+use super::{identify, materialize_default_mcp_json, McpConfigSource, PLAYWRIGHT};
 use crate::AppConfig;
+
+#[test]
+fn locked_default_accepts_policy_but_not_custom_launch_or_scope() {
+    let manifest: serde_json::Value = serde_json::from_slice(PLAYWRIGHT.manifest).unwrap();
+    let lock: serde_json::Value = serde_json::from_slice(PLAYWRIGHT.lock).unwrap();
+    assert_eq!(
+        manifest["dependencies"]["@playwright/mcp"],
+        PLAYWRIGHT.version
+    );
+    let package = &lock["packages"]["node_modules/@playwright/mcp"];
+    assert_eq!(package["version"], PLAYWRIGHT.version);
+    assert!(PLAYWRIGHT
+        .entry
+        .ends_with(package["bin"]["playwright-mcp"].as_str().unwrap()));
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.storage.work_dir = Some(dir.path().to_string_lossy().into_owned());
+    materialize_default_mcp_json(&cfg).unwrap();
+    let cache = crate::infra::config::get_work_dir(&cfg)
+        .unwrap()
+        .join("cache");
+    let mut server = super::super::config::load_servers(&cfg, None)
+        .unwrap()
+        .pop()
+        .unwrap();
+    server.config.tool_filter.exclude.push("navigate".into());
+    server.config.startup_timeout_ms = Some(40000);
+    server.config.call_timeout_ms = Some(100);
+    assert!(identify(&server, &cache).is_some());
+    for scope in [McpConfigSource::Session, McpConfigSource::Project] {
+        let mut custom = server.clone();
+        custom.source = scope;
+        assert!(identify(&custom, &cache).is_none());
+    }
+    let mut custom = server.clone();
+    custom.config.cwd = Some(dir.path().into());
+    assert!(identify(&custom, &cache).is_none());
+    let mut custom = server.clone();
+    custom.config.env.insert("EXTRA".into(), "1".into());
+    assert!(identify(&custom, &cache).is_none());
+    server.config.args[1] = "@playwright/mcp@latest".into();
+    assert!(identify(&server, &cache).is_none());
+}
 
 #[test]
 fn materializes_cursor_style_pinned_playwright_config_idempotently() {

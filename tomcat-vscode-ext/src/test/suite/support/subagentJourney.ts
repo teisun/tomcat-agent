@@ -89,6 +89,12 @@ export async function assertWorkerDockJourney(api: TomcatExtensionApi) {
       await settings.waitForSnapshot(s=>s.text.includes('Subagent settings saved.'),'Worker effort save');
       assert.ok(await savedEffort('worker','low'));
       await settings.capture(path.join(out,'worker-effort.png'));
+      await settings.click('settings-nav-connectors');
+      await until(()=>settings.evaluate<boolean>(`!!document.querySelector('[data-testid="connector-add-open"]')`),'connectors after save');
+      assert.doesNotMatch((await settings.snapshot()).text, /Subagent settings saved\.|Changes to the project resource directory/);
+      await settings.capture(path.join(out,'connectors-after-worker-save.png'));
+      await settings.click('settings-nav-subagents');
+      await until(()=>savedEffort('worker','low'),'Worker write survived navigation');
       await chooseEffort('explorer','medium');
       await chooseEffort('plan_reviewer','high');
       await settings.click('settings-nav-models');

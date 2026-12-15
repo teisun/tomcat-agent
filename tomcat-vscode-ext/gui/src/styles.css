@@ -5730,7 +5730,8 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 }
 
 .tc-connector-radio-row { justify-content: flex-start; }
-.tc-connector-radio-row label { display: flex; margin: 0; }
+.tc-connector-radio-row label { display: flex; align-items: center; margin: 0; }
+.tc-connector-radio-row input[type="radio"] { width: auto; flex: none; }
 .tc-connector-tools { border: 1px solid var(--vscode-panel-border); border-radius: 8px; margin-top: 10px; overflow: hidden; }
 .tc-connector-tool { align-items: center; background: transparent; border: 0; border-bottom: 1px solid var(--vscode-panel-border); cursor: pointer; display: flex; justify-content: space-between; padding: 10px 12px; text-align: left; width: 100%; }
 .tc-connector-tool:last-child { border-bottom: 0; }
@@ -5881,6 +5882,11 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
 }
 
 @media (max-width: 640px) {
+  .tc-connector-form-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
   .tc-connector-tools-heading {
     align-items: flex-start;
     flex-direction: column;

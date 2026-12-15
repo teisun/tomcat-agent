@@ -20,6 +20,11 @@ pub(crate) fn is_lock_contended(error: &std::io::Error) -> bool {
     error.raw_os_error() == fs2::lock_contended_error().raw_os_error()
 }
 
+/// Windows may temporarily deny a rename while a scanner holds the new files.
+pub(crate) fn is_transient_rename_error(error: &io::Error) -> bool {
+    cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied
+}
+
 /// 以 UTF-8 读取文件全部内容。
 ///
 /// # Arguments

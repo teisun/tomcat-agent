@@ -13,6 +13,22 @@ function create(ensureInitialized = async () => init()) {
 afterEach(() => setLocale("en"));
 
 describe("Settings language persistence", () => {
+  it.each([true, false])("keeps a late language write but not its feedback (success=%s)", async (success) => {
+    const { panel, request } = create();
+    let reply!: (value: unknown) => void;
+    request.mockReturnValueOnce(new Promise(resolve => { reply = resolve; }));
+    try {
+      await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "open", data: { route: "general" } });
+      const save = panel.__testingDispatchIntent({ type: "setUiLanguage", messageId: "save", data: { language: "zh-CN" } });
+      await panel.__testingDispatchIntent({ type: "settings.ready", messageId: "leave", data: { route: "connectors" } });
+      reply({ success, error: "old language error", payload: { language: "zh-CN", effective: "zh-CN", envOverride: false } });
+      await save;
+      expect(getLocale()).toBe(success ? "zh-CN" : "en");
+      expect(panel.__testingSnapshot().state.languageStatus).toBeUndefined();
+      expect(panel.__testingSnapshot().state.error).toBeNull();
+    } finally { panel.dispose(); }
+  });
+
   it("does not mistake a disconnect for a failed language save", async () => {
     let exit!: () => void;
     const panel = new SettingsPanel({ showConnectionLogs: vi.fn(), ensureInitialized: async () => init(), expectedCliVersion: null, extensionVersion: null,

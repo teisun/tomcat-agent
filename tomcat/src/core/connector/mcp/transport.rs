@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
+use rmcp::transport::TokioChildProcess;
 use rmcp::ServiceExt;
 
 use super::failure::FailureKind;
@@ -189,61 +189,60 @@ impl StdioTransport {
     }
 
     fn command(&self, server: &ConfiguredMcpServer) -> Result<tokio::process::Command, AppError> {
-        let executable = if let Some(environment) = &self.environment {
-            let cwd = server
-                .config
-                .normalized_cwd(self.workspace_root.as_deref().unwrap_or(Path::new(".")));
-            environment.resolve_program(&server.config.command, &cwd, &server.config.env)?
-        } else {
-            program(server)
-        };
-        Ok(
-            tokio::process::Command::new(executable).configure(|command| {
-                command.args(&server.config.args);
-                command.kill_on_drop(true);
-                if self.environment.is_some() && server.config.cwd.is_none() {
-                    if let Some(root) = &self.workspace_root {
-                        command.current_dir(root);
-                    }
-                }
-                if let Some(cwd) = server.config.cwd.as_deref() {
-                    let cwd = Path::new(cwd);
-                    if cwd.is_absolute() {
-                        command.current_dir(cwd);
-                    } else if let Some(workspace_root) = self.workspace_root.as_deref() {
-                        command.current_dir(workspace_root.join(cwd));
-                    }
-                }
-                command.env_clear();
-                for key in INHERITED_ENV_VARS.iter().chain(CHILD_STARTUP_ENV_VARS) {
-                    if let Some(environment) = &self.environment {
-                        if let Some(value) = environment.get(key) {
-                            command.env(key, value);
-                        }
-                    } else if let Some(value) = std::env::var_os(key) {
-                        command.env(key, value);
-                    }
-                }
-                command.envs(&server.config.env);
-                if let Some(executable_path) = managed_playwright_executable(server) {
-                    command.env("PLAYWRIGHT_MCP_EXECUTABLE_PATH", executable_path);
-                }
-            }),
-        )
+        let config = &server.config;
+        let cwd = config.normalized_cwd(self.workspace_root.as_deref().unwrap_or(Path::new(".")));
+        let mut command = child_command(
+            &config.command,
+            &cwd,
+            &config.env,
+            self.environment.as_deref(),
+        )?;
+        command.args(&config.args);
+        if config.cwd.as_ref().is_some_and(|p| p.is_absolute())
+            || (self.workspace_root.is_some()
+                && (config.cwd.is_some() || self.environment.is_some()))
+        {
+            command.current_dir(cwd);
+        }
+        if let Some(executable_path) = managed_playwright_executable(server) {
+            command.env("PLAYWRIGHT_MCP_EXECUTABLE_PATH", executable_path);
+        }
+        Ok(command)
     }
 }
 
 const INHERITED_ENV_VARS: &[&str] = &["PATH", "HOME"];
 
-/// Bare names are resolved against the PATH the child will actually receive.
-fn program(server: &ConfiguredMcpServer) -> PathBuf {
-    let child_path = server
-        .config
-        .env
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-        .map(|(_, value)| OsStr::new(value));
-    resolve_program(&server.config.command, child_path)
+/// Installers, probes and servers use the controlling connection's PATH and the
+/// same minimal startup environment, never the workspace's entire environment.
+pub(super) fn child_command(
+    program: &str,
+    cwd: &Path,
+    env: &std::collections::BTreeMap<String, String>,
+    environment: Option<&crate::infra::platform::EnvironmentSnapshot>,
+) -> Result<tokio::process::Command, AppError> {
+    let executable = if let Some(snapshot) = environment {
+        snapshot.resolve_program(program, cwd, env)?
+    } else {
+        let path = env
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+            .map(|(_, value)| OsStr::new(value));
+        resolve_program(program, path)
+    };
+    let mut command = tokio::process::Command::new(executable);
+    command.kill_on_drop(true).env_clear();
+    for key in INHERITED_ENV_VARS.iter().chain(CHILD_STARTUP_ENV_VARS) {
+        if let Some(snapshot) = environment {
+            if let Some(value) = snapshot.get(key) {
+                command.env(key, value);
+            }
+        } else if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    command.envs(env);
+    Ok(command)
 }
 
 /// Phase 1's bootstrap records the system Chrome fallback here when Playwright
@@ -303,7 +302,7 @@ impl McpTransport for StdioTransport {
     }
 }
 
-fn spawn_failure(error: &std::io::Error) -> McpFailure {
+pub(super) fn spawn_failure(error: &std::io::Error) -> McpFailure {
     let phase = match error.kind() {
         std::io::ErrorKind::NotFound => "program_not_found",
         std::io::ErrorKind::PermissionDenied => "permission_denied",

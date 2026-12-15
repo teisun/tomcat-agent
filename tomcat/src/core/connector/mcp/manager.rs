@@ -172,6 +172,7 @@ pub struct McpManager {
     /// publish into a re-added configKey.
     generations: RwLock<BTreeMap<String, u64>>,
     runtime: crate::infra::config::McpRuntimeConfig,
+    cache: std::path::PathBuf,
     project_root: Option<std::path::PathBuf>,
     project_trusted: AtomicBool,
     project_trust: ProjectTrustStore,
@@ -185,6 +186,8 @@ pub struct McpManager {
 
 #[derive(Clone)]
 struct ConnectorEntry {
+    builtin: Option<&'static super::builtin::Builtin>,
+    runtime: crate::infra::config::McpRuntimeConfig,
     server: ConfiguredMcpServer,
     status: ServerStatus,
     connection: Option<Arc<ConnectedServer>>,
@@ -198,8 +201,16 @@ struct ConnectorEntry {
 }
 
 impl ConnectorEntry {
-    fn new(server: ConfiguredMcpServer, status: ServerStatus, generation: u64) -> Self {
+    fn new(
+        server: ConfiguredMcpServer,
+        status: ServerStatus,
+        generation: u64,
+        defaults: crate::infra::config::McpRuntimeConfig,
+        cache: &std::path::Path,
+    ) -> Self {
         Self {
+            builtin: super::builtin::identify(&server, cache),
+            runtime: server.config.runtime(defaults),
             server,
             status,
             generation,
@@ -313,6 +324,7 @@ impl McpManager {
         environment: Option<Arc<crate::infra::platform::EnvironmentSnapshot>>,
         servers: Vec<ConfiguredMcpServer>,
     ) -> Result<Arc<Self>, AppError> {
+        let cache = crate::infra::config::get_work_dir(cfg)?.join("cache");
         let runtime = cfg.connector.mcp;
         runtime.validate()?;
         let overridden = overridden_config_keys(&servers);
@@ -337,7 +349,7 @@ impl McpManager {
                 );
                 (
                     server.config_key.clone(),
-                    ConnectorEntry::new(server, status, 0),
+                    ConnectorEntry::new(server, status, 0, runtime, &cache),
                 )
             })
             .collect::<BTreeMap<_, _>>();
@@ -351,6 +363,7 @@ impl McpManager {
             entries: RwLock::new(entries),
             generations: RwLock::new(generations),
             runtime,
+            cache,
             project_root,
             project_trusted: AtomicBool::new(trusted),
             project_trust,
@@ -929,7 +942,8 @@ impl McpManager {
             // and immediately re-added source with the same configKey.
             let generation = self.invalidate_generation(&key);
             let status = initial_server_status(&server, trusted, is_overridden);
-            let mut entry = ConnectorEntry::new(server, status, generation);
+            let mut entry =
+                ConnectorEntry::new(server, status, generation, self.runtime, &self.cache);
             entry.retiring = if let Some(mut replaced) = old {
                 replaced.retire_connection();
                 replaced.retiring.take()

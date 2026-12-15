@@ -222,13 +222,7 @@ async fn add(
     let config = McpServerConfig {
         command,
         args,
-        env: Default::default(),
-        url: None,
-        auth: None,
-        headers: Default::default(),
-        oauth: None,
-        cwd: None,
-        tool_filter: ToolFilter::default(),
+        ..Default::default()
     };
     match add_global_server(&ctx.config, name.clone(), config) {
         Ok(()) => {

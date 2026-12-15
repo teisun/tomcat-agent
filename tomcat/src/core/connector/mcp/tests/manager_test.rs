@@ -14,7 +14,7 @@ mod naming_collision_tests;
 mod session_tests;
 
 #[test]
-fn manager_uses_one_runtime_for_global_and_workspace_sources() {
+fn workspace_inherits_unset_timeouts_from_process_defaults() {
     let temp = tempfile::tempdir().unwrap();
     let workspace = temp.path().join("project");
     std::fs::create_dir_all(workspace.join(".agents")).unwrap();
@@ -31,15 +31,64 @@ fn manager_uses_one_runtime_for_global_and_workspace_sources() {
     .unwrap();
     std::fs::write(
         workspace.join(".agents/mcp.json"),
-        r#"{"mcpServers":{"project":{"command":"node"}}}"#,
+        r#"{"mcpServers":{"project":{"command":"node","callTimeoutMs":850}}}"#,
     )
     .unwrap();
     let manager = McpManager::new(&cfg, Some(&workspace)).unwrap();
     assert_eq!(manager.statuses().len(), 2);
-    assert_eq!(manager.runtime, cfg.connector.mcp);
+    for entry in manager.entries.read().values() {
+        let mut expected = cfg.connector.mcp;
+        if entry.server.name == "project" {
+            expected.call_timeout_ms = 850;
+        }
+        assert_eq!(entry.runtime, expected);
+    }
     let mut invalid = cfg.clone();
     invalid.connector.mcp.max_concurrent_calls = 0;
     assert!(McpManager::new(&invalid, Some(&workspace)).is_err());
+}
+
+#[tokio::test]
+async fn timeout_overrides_are_local_and_reload_replaces_only_the_changed_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut cfg = AppConfig::default();
+    cfg.storage.work_dir = Some(temp.path().to_string_lossy().into_owned());
+    let write = |startup, call| {
+        let args = fake_server_args(&[]);
+        std::fs::write(temp.path().join("mcp.json"), serde_json::json!({"mcpServers":{
+            "fast":{"command":"node", "args":args, "startupTimeoutMs":startup,"callTimeoutMs":call},
+            "slow":{"command":"node", "args":args}
+        }}).to_string()).unwrap();
+    };
+    write(1, 100);
+    let manager = McpManager::new(&cfg, None).unwrap();
+    assert!(manager.test_server("fast").await.is_err());
+    manager.connect_server("slow").await.unwrap();
+    let fast = manager.configured_server("fast").unwrap().config_key;
+    write(5_000, 100);
+    assert_eq!(
+        manager.reload_configuration(&cfg).unwrap(),
+        std::slice::from_ref(&fast)
+    );
+    let receipt = manager.request_reconnect(&fast).unwrap();
+    assert!((35_000..=36_250).contains(&receipt.recovery_timeout_ms));
+    manager.connect_server(&fast).await.unwrap();
+    let delayed = serde_json::json!({"delayMs":300});
+    assert!(manager
+        .call_tool("fast", "mcp__fast__capture", delayed.clone())
+        .await
+        .is_err());
+    manager
+        .call_tool("slow", "mcp__slow__capture", delayed.clone())
+        .await
+        .unwrap();
+    write(5_000, 2_000);
+    assert_eq!(manager.reload_configuration(&cfg).unwrap(), [fast]);
+    manager.connect_server("fast").await.unwrap();
+    manager
+        .call_tool("fast", "mcp__fast__capture", delayed)
+        .await
+        .unwrap();
 }
 
 pub(super) fn manager_with_fake_server(

@@ -86,13 +86,9 @@ fn legacy_server_keys_are_tolerated_without_rewriting_the_file() {
     let serialized = serde_json::to_string(&servers[0].config).unwrap();
     let rendered = String::from_utf8(logs.lock().expect("lock test log").clone())
         .expect("warnings must be UTF-8");
-    for key in [
-        "startupTimeoutMs",
-        "callTimeoutMs",
-        "maxConcurrentCalls",
-        "trusted",
-        "integrity",
-    ] {
+    assert_eq!(servers[0].config.startup_timeout_ms, Some(30_000));
+    assert_eq!(servers[0].config.call_timeout_ms, Some(90_000));
+    for key in ["maxConcurrentCalls", "trusted", "integrity"] {
         assert!(
             !serialized.contains(key),
             "ignored legacy key leaked into output: {key}"
@@ -109,6 +105,42 @@ fn legacy_server_keys_are_tolerated_without_rewriting_the_file() {
         );
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+    set_global_tool_enabled(&cfg, "legacy", "capture", false).unwrap();
+    let saved = load_servers(&cfg, None).unwrap();
+    assert_eq!(saved[0].config.startup_timeout_ms, Some(30_000));
+    assert_eq!(saved[0].config.call_timeout_ms, Some(90_000));
+}
+
+#[test]
+fn invalid_server_timeout_names_the_source_and_field() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("mcp.json");
+    for field in ["startupTimeoutMs", "callTimeoutMs"] {
+        for value in [serde_json::json!(-1), serde_json::json!("sensitive")] {
+            std::fs::write(
+                &path,
+                serde_json::json!({"mcpServers":{"slow":{"command":"node",(field):value}}})
+                    .to_string(),
+            )
+            .unwrap();
+            let error = super::read_mcp_file(&path).unwrap_err().to_string();
+            assert!(
+                error.contains("slow")
+                    && error.contains(field)
+                    && !error.contains("sensitive")
+                    && !error.ends_with('?'),
+                "{error}"
+            );
+        }
+        for value in [0, u64::MAX] {
+            let config: McpServerConfig = serde_json::from_value(serde_json::json!({
+                "command":"node", (field):value
+            }))
+            .unwrap();
+            let error = config.validate("slow").unwrap_err().to_string();
+            assert!(error.contains("slow") && error.contains(field), "{error}");
+        }
+    }
 }
 
 #[test]
@@ -256,12 +288,15 @@ fn project_server_overrides_global_server_with_same_name() {
     .expect("write global config");
     std::fs::write(
         project_mcp_path(&cfg, &workspace).expect("project config path"),
-        r#"{"mcpServers":{"same":{"command":"project","args":[]}}}"#,
+        r#"{"mcpServers":{"same":{"command":"project","args":[],"startupTimeoutMs":90000}}}"#,
     )
     .expect("write project config");
 
     let servers = load_servers(&cfg, Some(&workspace)).expect("load merged config");
     assert_eq!(servers.len(), 1);
+    let policy = servers[0].config.runtime(cfg.connector.mcp);
+    assert_eq!(policy.startup_timeout_ms, 90_000);
+    assert_eq!(policy.call_timeout_ms, cfg.connector.mcp.call_timeout_ms);
     assert_eq!(servers[0].config.command, "project");
     assert_eq!(servers[0].source, McpConfigSource::Project);
     assert!(

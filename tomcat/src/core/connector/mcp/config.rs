@@ -8,7 +8,7 @@ use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::infra::config::{get_work_dir, resolve_project_resource_dir};
+use crate::infra::config::{get_work_dir, resolve_project_resource_dir, McpRuntimeConfig};
 use crate::infra::error::AppError;
 use crate::infra::i18n::tr;
 use crate::AppConfig;
@@ -87,7 +87,7 @@ pub struct McpOAuthConfig {
     pub client_metadata_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerConfig {
     /// Stdio executable. Empty when `url` selects Streamable HTTP.
@@ -110,12 +110,37 @@ pub struct McpServerConfig {
     pub cwd: Option<PathBuf>,
     #[serde(default)]
     pub tool_filter: ToolFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup_timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_timeout_ms: Option<u64>,
 }
 
 impl McpServerConfig {
+    pub(super) fn runtime(&self, defaults: McpRuntimeConfig) -> McpRuntimeConfig {
+        McpRuntimeConfig {
+            startup_timeout_ms: self
+                .startup_timeout_ms
+                .unwrap_or(defaults.startup_timeout_ms),
+            call_timeout_ms: self.call_timeout_ms.unwrap_or(defaults.call_timeout_ms),
+            ..defaults
+        }
+    }
+
     pub fn validate(&self, server_name: &str) -> Result<(), AppError> {
         if server_name.trim().is_empty() {
             return Err(AppError::Config(tr("mcp.config.nameEmpty", &[])));
+        }
+        for (field, value) in [
+            ("startupTimeoutMs", self.startup_timeout_ms),
+            ("callTimeoutMs", self.call_timeout_ms),
+        ] {
+            if let Some(ms) = value {
+                McpRuntimeConfig::validate_timeout(
+                    &format!("mcpServers.{server_name}.{field}"),
+                    ms,
+                )?;
+            }
         }
         let has_command = !self.command.trim().is_empty();
         let has_url = self
@@ -517,14 +542,6 @@ fn build_glob_set(patterns: &[String]) -> Result<globset::GlobSet, AppError> {
 /// an old `tomcat init` file would leave every MCP server unusable.
 const IGNORED_SERVER_KEYS: &[(&str, &str)] = &[
     (
-        "startupTimeoutMs",
-        "moved to [connector.mcp].startup_timeout_ms in tomcat.config.toml",
-    ),
-    (
-        "callTimeoutMs",
-        "moved to [connector.mcp].call_timeout_ms in tomcat.config.toml",
-    ),
-    (
         "maxConcurrentCalls",
         "moved to [connector.mcp].max_concurrent_calls in tomcat.config.toml",
     ),
@@ -538,11 +555,20 @@ const IGNORED_SERVER_KEYS: &[(&str, &str)] = &[
     ),
 ];
 
-fn warn_about_ignored_server_keys(path: &Path, raw: &serde_json::Value) {
+fn check_server_keys(path: &Path, raw: &serde_json::Value) -> Result<(), AppError> {
     let Some(servers) = raw.get("mcpServers").and_then(serde_json::Value::as_object) else {
-        return;
+        return Ok(());
     };
     for (name, definition) in servers {
+        // Type errors would otherwise lose the field name in our redacted serde error.
+        for key in ["startupTimeoutMs", "callTimeoutMs"] {
+            if definition.get(key).is_some_and(|value| !value.is_u64()) {
+                return Err(AppError::Config(tr(
+                    "config.mcpTimeoutType",
+                    &[("field", &format!("mcpServers.{name}.{key}"))],
+                )));
+            }
+        }
         for (key, remedy) in IGNORED_SERVER_KEYS {
             if definition.get(key).is_some() {
                 tracing::warn!(
@@ -556,6 +582,7 @@ fn warn_about_ignored_server_keys(path: &Path, raw: &serde_json::Value) {
             }
         }
     }
+    Ok(())
 }
 
 fn read_mcp_file(path: &Path) -> Result<McpFile, AppError> {
@@ -577,9 +604,8 @@ fn read_mcp_file(path: &Path) -> Result<McpFile, AppError> {
         ))
     };
     let raw: serde_json::Value = serde_json::from_str(&content).map_err(parse_error)?;
-    let parsed = serde_json::from_str(&content).map_err(parse_error)?;
-    warn_about_ignored_server_keys(path, &raw);
-    Ok(parsed)
+    check_server_keys(path, &raw)?;
+    serde_json::from_str(&content).map_err(parse_error)
 }
 
 /// Applies one mutation while holding a stable sidecar lock. The target itself

@@ -10,8 +10,9 @@
 
 ---
 
-> **当前实现优先读 [MCP 配置升级与项目信任](./mcp-upgrade-project-trust.md)**：本文是 v1 的历史设计记录。早期图示、R7 命令指纹/逐服务批准、`trusted`/`integrity`、旧 JSON 超时键以及 §5/§8 的旧测试路径不再是当前契约；当前实现以新指南和实际代码为准。本文保留这些段落仅供设计溯源，请勿直接复制旧示例或旧命令。
-> **兼容性与保存边界（2026-09）**：当前实现读取 `mcp.json` 时容忍文件顶层和 server 对象里的未知/历史字段；`startupTimeoutMs`、`callTimeoutMs`、`maxConcurrentCalls`、`trusted`、`integrity` 会记录 WARN 后忽略，不能让同文件的其他 server 不可用。读取不改写字节；但下一次 Add、Remove 或工具开关保存会从 Tomcat 的类型化配置重新序列化，**移除所有无法识别的键**。`toolFilter` 与 `oauth` 这类有明确行为语义的嵌套对象仍严格拒绝未知键；要长期保留的注释或其他工具的 metadata 不应放在 `mcp.json`。
+> **当前实现优先读 [MCP 配置升级与项目信任](./mcp-upgrade-project-trust.md)**：本文是 v1 的历史设计记录。早期图示、R7 命令指纹/逐服务批准、`trusted`/`integrity`、旧启动流程以及 §5/§8 的旧测试路径不再是当前契约；当前实现以新指南和实际代码为准。本文保留这些段落仅供设计溯源，请勿直接复制旧示例或旧命令。
+> **当前启动与时限**：内置 Playwright 的全局默认声明仍写 `npx`，实际按锁文件准备后由 Node 本地启动。`startupTimeoutMs`、`callTimeoutMs` 单独覆盖进程默认值，保存时保留。详见[首次启动与恢复](../mcp-client.md#六首次启动与故障恢复)。
+> **兼容性与保存边界**：当前实现读取 `mcp.json` 时容忍文件顶层和 server 对象里的未知/历史字段；`maxConcurrentCalls`、`trusted`、`integrity` 会记录 WARN 后忽略，不能让同文件的其他 server 不可用。读取不改写字节；但下一次 Add、Remove 或工具开关保存会从 Tomcat 的类型化配置重新序列化，**移除所有无法识别的键**。`toolFilter` 与 `oauth` 这类有明确行为语义的嵌套对象仍严格拒绝未知键；要长期保留的注释或其他工具的 metadata 不应放在 `mcp.json`。
 >
 
 ---

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.44
+
+- If setup of the built-in Playwright connector was interrupted, choose **Reload** in **Settings → Connectors**. Tomcat now verifies a private installation before using it, so you don’t need to clear the `npx` cache or edit the default command. **Preparing…** has a separate 120-second allowance. Setup and repair require Node.js 20+ and npm and may need network access. You still need a browser. Custom MCP commands are unchanged.
+- Set `startupTimeoutMs` and `callTimeoutMs` on individual servers in `mcp.json`, then choose **Reload**. Previously ignored values now apply and must be positive integers in milliseconds. Omit either field to inherit the corresponding global timeout (30 seconds for startup and 120 seconds for tool calls by default).
+- Saving Subagent settings no longer leaves a banner on the Connectors page. Switching pages or losing the connection no longer leaves save or delete controls stuck waiting for a response.
+- Platform-specific packages bundle CLI 0.2.25. If you use the pure extension, update your external CLI to 0.2.25 for the connector fixes. Let active tasks finish before restarting a shared service that still uses an older CLI.
+
 ## 0.2.43
 
 - In **Settings → Models**, choose separate models and reasoning levels for utility tasks and compaction. Where supported, titles and command descriptions default to **Low**, and compaction defaults to **Medium**. In **Settings → Subagents**, set reasoning effort for Explorer, Plan Reviewer, and Worker independently. Changes apply to future tasks, not ones already running.

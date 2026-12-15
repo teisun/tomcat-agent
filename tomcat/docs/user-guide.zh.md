@@ -56,9 +56,9 @@ GitHub Release
 
 - 空窗口尚未选项目，不能建项目会话。点**打开项目文件夹**，不用反复重试；设置页仍可用。仍显示 `unknown_session` 时，检查 `tomcat.path` 是否指向旧 CLI。
 - 普通启动会补建缺失的 `~/.tomcat/mcp.json`，写入固定版本的 Playwright 默认配置，不要求跑过 `tomcat init`。已有空文件、坏 JSON、自定义配置均不覆盖。删除整文件后下次启动会恢复默认；长期不用请在设置里禁用来源，或设置 `connector.enabled=false`。
-- Playwright 需要 **Node.js 20+**、服务 PATH 能找到 `npx`，以及可用浏览器。找不到程序/权限不足会给出操作建议；启动即退出请查看 Tomcat 输出和 `~/.tomcat/agents/<id>/serve/serve.log`。不会自动安装浏览器。
+- 内置 Playwright 需要 **Node.js 20+** 和可用浏览器。首次准备或修复需要服务 PATH 能找到 `npm`，可能联网。「正在准备…」有独立的 120 秒时限。中断后点**重新加载**即可重试。准备好后从本地直接启动，不必清理 `npx` 缓存或改旧默认命令。找不到程序/权限不足会给出操作建议；启动即退出请查看 Tomcat 输出和 `~/.tomcat/agents/<id>/serve/serve.log`。不会自动安装浏览器。
 - 改完 MCP 配置后点**重新加载**：先重读磁盘，再重连该来源，同时被修改或新增的其他来源也会自动连接。坏 JSON、目标被删除或禁用会明确报错；收到重连回执不等于已经可用。JSON 错误只显示类别、行列，不回显敏感值。
-- 启动超时在 `tomcat.config.toml` 的 `[connector.mcp]` 段设置 `startup_timeout_ms = 60000`，不是 `mcp.json` 的 `startupTimeoutMs`。改 PATH 后请从命令面板显式重启共享服务，**会停止所有任务**；重新加载不会刷新后台的环境变量。
+- 只想给某个来源更多时间？在 `mcp.json` 的对应条目中加 `"startupTimeoutMs": 60000`（启动、握手和工具发现）或 `"callTimeoutMs": 300000`（排队及可由进度续期的调用空闲时限），再点**重新加载**。单位为正整数毫秒，过去被忽略的同名字段也会生效。未填项分别继承 `tomcat.config.toml` 中 `[connector.mcp]` 的 `startup_timeout_ms`（30000）和 `call_timeout_ms`（120000），修改全局默认需重启。改 PATH 后请从命令面板显式重启共享服务，**会停止所有任务**；重新加载不会刷新后台的环境变量。
 - Tomcat 运行期间代理或 VPN 发生变化、聊天请求报连接失败时，点**重试**即可按当前代理重新连接；401、429、503 等服务端返回的错误与此无关。
 
 ### B. 我主要在终端里使用

@@ -305,14 +305,43 @@ describe("ConnectorsSettingsView", () => {
     expect(screen.getByTestId("connector-add-submit").textContent).toBe("Add");
   });
 
-  it("explains that project resource directory changes require a restart", () => {
-    renderView();
+  it.each(["en", "zh-CN"] as const)("shows preparation and keeps the restart hint beside the workspace path only (%s)", (locale) => {
+    const snapshot = state();
+    snapshot.connectorConfigPaths = {
+      global: { display: "~/.tomcat/mcp.json", raw: "/tmp/.tomcat/mcp.json" },
+      workspace: { display: ".agents/mcp.json", raw: "/workspace/.agents/mcp.json" },
+    };
+    Object.assign(snapshot.connectors![0], { state: "connecting", attempt: 0, recovery: { phase: "preparing", maxAttempts: 3, remainingMs: 200_000 } });
+    const hint = translate(locale, "connector.restartHint");
+    const preparing = translate(locale, "connector.preparing");
+    const api: VsCodeApiLike = { postMessage: vi.fn(), setState: vi.fn() };
+    render(<LocaleProvider locale={locale}><ConnectorsSettingsView state={snapshot} vscodeApi={api} /></LocaleProvider>);
+    expect(screen.queryByText(hint)).toBeNull();
+    const card = screen.getByTestId("connector-card-playwright");
+    expect(screen.getByRole("heading", { name: preparing })).toBeTruthy();
+    expect(card.textContent).toContain(preparing);
+    fireEvent.click(card);
+    expect(within(screen.getByRole("dialog")).getByRole("status").textContent).toContain(preparing);
+    expect(screen.queryByText(hint)).toBeNull();
+    fireEvent.click(screen.getByTestId("connector-detail-done"));
+    fireEvent.click(screen.getByTestId("connector-add-open"));
+    expect(screen.queryByText(hint)).toBeNull();
+    fireEvent.click(screen.getByTestId("connector-scope-workspace"));
+    expect(screen.getByText(hint).parentElement?.textContent).toContain(".agents/mcp.json");
+    expect(screen.getByText(hint).getAttribute("role")).toBeNull();
+    fireEvent.click(screen.getByTestId("connector-scope-global"));
+    expect(screen.queryByText(hint)).toBeNull();
+  });
 
-    expect(
-      screen
-        .getByText("Changes to the project resource directory take effect after restarting Tomcat.")
-        .getAttribute("role"),
-    ).toBe("status");
+  it("reports dependency timeout without inventing a failed handshake", () => {
+    const snapshot = state();
+    const error = backendEnglish["mcp.phase.prepare_timeout"];
+    Object.assign(snapshot.connectors![0], { state: "failed", attempt: 0, error });
+    renderView(snapshot);
+    fireEvent.click(screen.getByTestId("connector-card-playwright"));
+    const detail = screen.getByRole("dialog").textContent;
+    expect(detail).toContain(error);
+    expect(detail).not.toContain("attempts");
   });
 
   it("explains the saved configuration and connection without transport jargon", async () => {

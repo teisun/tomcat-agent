@@ -71,6 +71,12 @@ impl EnvironmentSnapshot {
         self.0.get(key).map(String::as_str)
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+    }
+
     pub fn apply(&self, command: &mut std::process::Command) {
         command.env_clear().envs(&self.0);
     }

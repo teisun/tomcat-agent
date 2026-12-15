@@ -9,6 +9,7 @@ use tokio_util::task::TaskTracker;
 
 use super::connection::{ConnectAttempt, ConnectionId};
 use super::{visible_tools, AppError, ConnectorEntry, McpManager, ServerState};
+use crate::core::connector::mcp::builtin_package::{Package, INSTALL_TIMEOUT};
 use crate::core::connector::mcp::call::CLEANUP_GRACE;
 use crate::core::connector::mcp::failure::{FailureKind, McpFailure};
 use crate::core::connector::mcp::recovery::{stable, RecoveryBudget, RecoveryRun, MAX_ATTEMPTS};
@@ -203,7 +204,7 @@ impl McpManager {
             || entry.budget.is_none()
             || stable(entry.ready_since, Instant::now());
         if fresh {
-            let budget = RecoveryBudget::new(self.runtime.startup_timeout_ms, limit)
+            let budget = RecoveryBudget::new(entry.runtime.startup_timeout_ms, limit)
                 .map_err(|e| e.to_app_error(key))?;
             entry.generation = self.invalidate_generation(key);
             entry.budget = Some(budget);
@@ -276,7 +277,7 @@ impl McpManager {
         Ok(Some((
             ConnectAttempt {
                 server: entry.server.clone(),
-                runtime: self.runtime,
+                runtime: entry.runtime,
                 id: ConnectionId {
                     generation,
                     attempt,
@@ -361,6 +362,52 @@ impl McpManager {
     }
 }
 
+/// Take a snapshot under the entries lock; never hold the lock or keep the
+/// manager alive while waiting on the filesystem, npm, or another process.
+async fn prepare_builtin(
+    manager: &Weak<McpManager>,
+    key: &str,
+    generation: u64,
+    run: &Arc<RecoveryRun>,
+    diagnose: bool,
+) -> Result<Option<Package>, McpFailure> {
+    let (spec, cache, environment, deadline) = {
+        let owner = manager.upgrade().ok_or_else(cancelled)?;
+        let mut entries = owner.entries.write();
+        let entry = entries
+            .get_mut(key)
+            .filter(|e| matches_run(e, generation, run))
+            .ok_or_else(cancelled)?;
+        let Some(spec) = entry.builtin else {
+            return Ok(None);
+        };
+        entry.recovery_phase = "preparing";
+        (
+            spec,
+            owner.cache.clone(),
+            owner.environment.clone(),
+            entry.budget.as_ref().ok_or_else(cancelled)?.deadline,
+        )
+    };
+    let package = Package::new(spec, &cache, environment);
+    package
+        .prepare(diagnose, &run.cancel, deadline, || {
+            let owner = manager.upgrade().ok_or_else(cancelled)?;
+            let mut entries = owner.entries.write();
+            let entry = entries
+                .get_mut(key)
+                .filter(|e| matches_run(e, generation, run))
+                .ok_or_else(cancelled)?;
+            entry
+                .budget
+                .as_mut()
+                .ok_or_else(cancelled)?
+                .reserve_installation(INSTALL_TIMEOUT)
+        })
+        .await?;
+    Ok(Some(package))
+}
+
 async fn recover(
     manager: Weak<McpManager>,
     key: String,
@@ -383,13 +430,18 @@ async fn recover(
             return Err(error);
         }
     }
+    let local = prepare_builtin(&manager, &key, generation, &run, false).await?;
+    let mut diagnosed = false;
     let mut refreshed = refresh.is_some();
     let mut last_failure = None;
     loop {
-        let Some((attempt, delay, total_deadline)) = manager
-            .upgrade()
-            .ok_or_else(cancelled)?
-            .next_attempt(&key, generation, &run, refresh.take())?
+        let Some((mut attempt, delay, total_deadline)) =
+            manager.upgrade().ok_or_else(cancelled)?.next_attempt(
+                &key,
+                generation,
+                &run,
+                refresh.take(),
+            )?
         else {
             return Err(last_failure.unwrap_or_else(|| {
                 McpFailure::new(FailureKind::Unknown, "recovery budget exhausted")
@@ -407,6 +459,11 @@ async fn recover(
                 McpFailure::new(FailureKind::Configuration, "startup deadline overflow")
             })?
             .min(total_deadline);
+        if let Some(package) = &local {
+            let config = &mut attempt.server.config;
+            config.command = "node".into();
+            config.args = package.launch_args();
+        }
         let result = run_attempt(&attempt, deadline, &run).await;
         match result {
             Ok(connection) => {
@@ -430,7 +487,10 @@ async fn recover(
             }
             Err(error) => {
                 last_failure = Some(error.clone());
-                if error.kind == FailureKind::Authorization
+                if local.is_some() && !diagnosed && error.phase == "exited" {
+                    diagnosed = true;
+                    prepare_builtin(&manager, &key, generation, &run, true).await?;
+                } else if error.kind == FailureKind::Authorization
                     && !refreshed
                     && !attempt
                         .refresh_used

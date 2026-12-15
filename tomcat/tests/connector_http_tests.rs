@@ -143,6 +143,7 @@ async fn fake_streamable_http_oauth_round_trips_without_a_human() {
             oauth: Some(oauth),
             cwd: None,
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
     let client = HttpTransport::new(store)
@@ -331,6 +332,7 @@ async fn valid_oauth_token_survives_transient_discovery_failure() {
             oauth: Some(McpOAuthConfig::default()),
             cwd: None,
             tool_filter: ToolFilter::default(),
+            ..Default::default()
         },
     };
 

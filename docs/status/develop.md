@@ -1,8 +1,16 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-14 19:58 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-15 15:25 +0800 | ACTIVE | develop | - |
 
-### 发布候选：CLI 0.2.24 / EXT 0.2.43
+### 发布候选：CLI 0.2.25 / EXT 0.2.44
+
+- 发布范围：相对已发布的 `ext-v0.2.43` 仅含 `7cb0a153`。[0.2.44 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0244) 与版本镜像同批提交。平台 VSIX 内置 CLI `0.2.25`，纯扩展需升级外部 CLI 才能使用新的 MCP 行为。
+
+- **DONE**：内置 Playwright 在私有临时目录按锁文件安装，校验通过才发布，后续直接从本地启动。中断可重新加载，不依赖残缺的 `npx` 缓存。设置页切换时只丢弃旧提示，保存、删除等操作仍收到完成回执，断连后可解除忙碌状态。
+- **INTERFACE**：`mcp.json` 中每个来源可用 `startupTimeoutMs` 和 `callTimeoutMs` 覆盖全局默认值（30 秒、120 秒），重新加载后生效。内置依赖准备另有 120 秒，首次安装或修复需要 Node.js 20+ 和 npm，不改写用户配置，不接管自定义 MCP。
+- **BLOCKED**：开发阶段 MCP 单测 94 项、相关集成 37 项、设置页宿主 103 项通过。两套门禁未全绿：Rust 3 项、扩展 7 项在 `283bd3bc` 复现；Windows ConPTY 和临时目录占用各 1 项单独复测通过。提交前按要求不重跑测试，未测覆盖率。
+
+### 已发布：CLI 0.2.24 / EXT 0.2.43
 
 - 发布范围：以上一公开扩展 `ext-v0.2.42` 为基线，仅含 `51c6fc06`。[0.2.43 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0243) 与版本镜像同批提交；平台 VSIX 内置 CLI `0.2.24`，纯扩展需升级外部 CLI 才能使用新控件。
 

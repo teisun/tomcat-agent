@@ -29,7 +29,6 @@ import type {
   SettingsIntent,
   SettingsModelCapabilities,
   SettingsModelInput,
-  SettingsModelRemovalReceipt,
   SettingsModelView,
   SettingsProviderKeyInput,
   SettingsProviderKeyView,
@@ -328,7 +327,7 @@ export class SettingsPanel implements vscode.Disposable {
   private route: SettingsRoute = "models";
   private connectorRefreshTimer?: ReturnType<typeof setInterval>;
   private connectorRefreshInterval = 0;
-  private connectorEpoch = 0;
+  private visitEpoch = 0;
   private connectorReadSequence = 0;
   private connectorToolsReadSequence = 0;
   private connectorRefreshPending?: Promise<void>;
@@ -336,12 +335,10 @@ export class SettingsPanel implements vscode.Disposable {
   private connectorToolsRequested?: string;
   private readonly connectorReloads = new ConnectorReloadTracker();
   private readonly connectorToolToggleLocks = new Map<string, ConnectorToolToggleLock>();
-  private projectTrustPending = false;
   private readonly subscriptions: Array<{ dispose(): void }> = [];
   private connectorContextValue?: { workspaceRoot?: string | null };
   private connectorContextSelection?: Promise<{ workspaceRoot?: string | null }>;
   private viewEpoch = 0;
-  private savingSearchSettings = false;
   private state: SettingsStateSnapshot = {
     capabilities: {
       listModels: false,
@@ -368,40 +365,42 @@ export class SettingsPanel implements vscode.Disposable {
     this.state.expectedCliVersion = deps.expectedCliVersion;
     this.subscriptions.push({ dispose: subscribeLocale(() => this.postState()) });
     const exit = deps.messenger.onExit?.(() => {
-      this.state.uiPreferences = null;
-      this.state.connectorLogin = null;
-      this.state.languageStatus = undefined;
-      this.connectorEpoch += 1;
-      this.viewEpoch += 1;
-      this.connectorToolsReadSequence += 1;
-      this.connectorToolsRequested = undefined;
-      this.connectorContextSelection = undefined;
-      this.connectorReloads.disconnected();
-      const connectorToolToggles = { ...this.state.connectorToolToggles };
-      for (const [configKey, operation] of this.connectorToolToggleLocks) {
-        connectorToolToggles[connectorToolToggleKey(configKey, operation.rawName)] = {
-          requestId: operation.requestId,
-          configKey,
-          rawName: operation.rawName,
-          enabled: operation.enabled,
-          error: t("settings.host.resultUnknown"),
-        };
-      }
-      this.connectorToolToggleLocks.clear();
-      this.state = { ...this.state, ready: false, webSearch: undefined, webSearchReceipt: undefined, error: t("settings.host.connectionLost"), connectorTools: [], connectorToolsIdentity: null, connectorReloads: this.connectorReloads.snapshot(), connectorToolToggles };
+      this.invalidateServe();
+      this.state = { ...this.state, uiPreferences: null, languageStatus: undefined, ready: false,
+        status: null, warnings: null, webSearch: undefined, error: t("settings.host.connectionLost") };
       this.postState();
       this.updateConnectorPoller();
     });
     if (exit) this.subscriptions.push(exit);
     const workspace = vscode.workspace.onDidChangeWorkspaceFolders?.(() => {
-      this.resetConnectorViewLifecycle();
+      this.endVisit();
       if ((this.route === "connectors" || this.route === "tools") && this.webviewReady) void this.refreshState();
     });
     if (workspace) this.subscriptions.push(workspace);
   }
 
+  // A supervisor transition may precede the socket exit. Settle directory-bound
+  // operations before rejecting any later replies from that Serve generation.
+  private invalidateServe(): void {
+    this.visitEpoch += 1;
+    this.viewEpoch += 1;
+    this.connectorToolsReadSequence += 1;
+    this.connectorToolsRequested = undefined;
+    this.connectorContextSelection = undefined;
+    this.connectorReloads.disconnected();
+    const connectorToolToggles = { ...this.state.connectorToolToggles };
+    for (const [configKey, operation] of this.connectorToolToggleLocks) {
+      connectorToolToggles[connectorToolToggleKey(configKey, operation.rawName)] = {
+        ...operation, configKey, error: t("settings.host.resultUnknown"),
+      };
+    }
+    this.connectorToolToggleLocks.clear();
+    this.state = { ...this.state, connectorLogin: null, connectorTrustPending: false,
+      connectorTools: [], connectorToolsIdentity: null, connectorReloads: this.connectorReloads.snapshot(), connectorToolToggles };
+  }
+
   async onServeConnectionChanged(ready: boolean): Promise<void> {
-    if (!ready) this.viewEpoch += 1;
+    if (!ready) this.invalidateServe();
     this.state.ready = ready;
     if (ready) {
       this.state.uiPreferences = null;
@@ -419,7 +418,7 @@ export class SettingsPanel implements vscode.Disposable {
   }
 
   private setRoute(route: SettingsRoute): void {
-    if (route !== this.route) this.resetConnectorViewLifecycle();
+    if (route !== this.route) this.endVisit();
     this.route = route;
     this.state = { ...this.state, route };
     this.updateConnectorPoller();
@@ -437,12 +436,12 @@ export class SettingsPanel implements vscode.Disposable {
       return this.connectorContextValue;
     }
     if (!this.connectorContextSelection) {
-      const epoch = this.connectorEpoch;
+      const epoch = this.visitEpoch;
       this.connectorContextSelection = (async () => {
         const workspaceRoot = this.deps.selectConnectorWorkspaceRoot
           ? await this.deps.selectConnectorWorkspaceRoot()
           : await this.selectDefaultConnectorWorkspaceRoot();
-        if (epoch !== this.connectorEpoch) throw new Error(t("settings.host.selectionSuperseded"));
+        if (epoch !== this.visitEpoch) throw new Error(t("settings.host.selectionSuperseded"));
         const context = { workspaceRoot };
         this.connectorContextValue = context;
         return context;
@@ -465,7 +464,7 @@ export class SettingsPanel implements vscode.Disposable {
     return selected?.uri.fsPath ?? null;
   }
 
-  private resetConnectorViewLifecycle(): void {
+  private endVisit(): void {
     this.state.connectorLogin = null;
     if (this.connectorRefreshTimer) {
       clearInterval(this.connectorRefreshTimer);
@@ -476,7 +475,7 @@ export class SettingsPanel implements vscode.Disposable {
     this.connectorContextValue = undefined;
     this.connectorContextSelection = undefined;
     this.viewEpoch += 1;
-    this.connectorEpoch += 1;
+    this.visitEpoch += 1;
     this.connectorReadSequence += 1;
     this.connectorToolsReadSequence += 1;
     this.connectorToolsRequested = undefined;
@@ -484,14 +483,19 @@ export class SettingsPanel implements vscode.Disposable {
     this.connectorRefreshAgain = false;
     this.connectorReloads.clear();
     this.connectorToolToggleLocks.clear();
-    this.projectTrustPending = false;
-    this.state = { ...this.state, webSearch: undefined, webSearchReceipt: undefined, connectors: [], connectorProject: null, connectorTrustPending: false, connectorConfigPaths: undefined, connectorTools: [], connectorToolsIdentity: null, selectedConnector: null, connectorReloads: {}, connectorToolToggles: {}, connectorReceipt: null };
+    this.latestRemoteRequest = undefined;
+    this.state = { ...this.state,
+      status: null, warnings: null, error: this.state.ready ? null : this.state.error,
+      languageStatus: this.state.languageStatus === "saving" ? "saving" : undefined,
+      modelRemovalReceipt: null, modelSaveReceipt: undefined, remoteModelsReceipt: undefined,
+      webSearchReceipt: this.state.webSearchReceipt?.phase === "saving" ? this.state.webSearchReceipt : undefined,
+      webSearch: undefined, connectors: [], connectorProject: null, connectorTrustPending: false, connectorConfigPaths: undefined, connectorTools: [], connectorToolsIdentity: null, selectedConnector: null, connectorReloads: {}, connectorToolToggles: {}, connectorReceipt: null };
   }
 
   dispose(): void {
     this.webviewReady = false;
     for (const subscription of this.subscriptions.splice(0)) subscription.dispose();
-    this.resetConnectorViewLifecycle();
+    this.endVisit();
     for (const pending of this.pendingDomSnapshots.values()) {
       clearTimeout(pending.timeout);
       pending.reject(
@@ -539,7 +543,7 @@ export class SettingsPanel implements vscode.Disposable {
         );
       }
       this.pendingDomSnapshots.clear();
-      this.resetConnectorViewLifecycle();
+      this.endVisit();
       this.webviewReady = false;
       this.panel = undefined;
     });
@@ -593,6 +597,7 @@ export class SettingsPanel implements vscode.Disposable {
 
   private async setUiLanguage(language: LanguagePreference): Promise<void> {
     if (this.state.languageStatus === "saving" || !this.state.ready || !this.state.capabilities.setUiLanguage) return;
+    const visit = this.visitEpoch;
     this.state = { ...this.state, languageStatus: "saving", error: null };
     this.postState();
     try {
@@ -602,12 +607,13 @@ export class SettingsPanel implements vscode.Disposable {
       }
       // The write belongs to this window, not the currently selected settings route.
       // A navigation or panel close must not discard an acknowledged preference.
-      this.state = { ...this.state, uiPreferences: response.payload, languageStatus: "saved" };
+      this.state = { ...this.state, uiPreferences: response.payload, languageStatus: undefined };
       setLocale(response.payload.effective);
+      this.publishFeedback(visit, { languageStatus: "saved" });
     } catch (error) {
-      this.state = { ...this.state, languageStatus: "failed", error: String(error) };
+      this.state.languageStatus = undefined;
+      this.publishFeedback(visit, { languageStatus: "failed", error: String(error) });
     }
-    this.postState();
   }
 
   __testingSnapshot(): {
@@ -745,28 +751,28 @@ export class SettingsPanel implements vscode.Disposable {
         await this.openConnectorConfig(intent.data.configKey, intent.data.scope);
         return;
       case "setConnectorToolFilter": {
-        const epoch = this.connectorEpoch;
+        const epoch = this.visitEpoch;
         try {
           const context = await this.connectorContext();
-          if (epoch !== this.connectorEpoch) return;
+          if (epoch !== this.visitEpoch) return;
           const response = await this.deps.messenger.sendSetConnectorToolFilter(
             intent.data.configKey, intent.data.filter.include, intent.data.filter.exclude, context,
           );
-          if (epoch !== this.connectorEpoch) return;
+          if (epoch !== this.visitEpoch) return;
           this.connectorToolsReadSequence += 1;
           this.connectorToolsRequested = undefined;
-          this.state = { ...this.state, connectorTools: [], connectorToolsIdentity: null,
+          this.state = { ...this.state, connectorTools: [], connectorToolsIdentity: null };
+          this.publishFeedback(epoch, {
             error: response.success ? null : response.error ?? t("settings.host.toolsUpdateFailed"),
-            status: response.success ? t("settings.host.toolsUpdated") : null };
-          this.postState();
+            status: response.success ? t("settings.host.toolsUpdated") : null,
+          });
           await this.refreshConnectors(true);
         } catch (error) {
-          if (epoch !== this.connectorEpoch) return;
-          this.state = { ...this.state, error: String(error) };
-          this.postState();
+          this.publishFeedback(epoch, { error: String(error) });
         }
         return;
-      }      case "setConnectorToolEnabled":
+      }
+      case "setConnectorToolEnabled":
         await this.handleConnectorToolEnabled(
           intent.data.configKey,
           intent.data.rawName,
@@ -784,107 +790,49 @@ export class SettingsPanel implements vscode.Disposable {
     enabled: boolean,
     requestId: string,
   ): Promise<void> {
-    const epoch = this.connectorEpoch;
-    if (this.state.capabilities.connectorCapabilities?.toggle !== true) {
-      const error = t("settings.host.toggleUnsupported");
-      this.state = {
-        ...this.state,
-        connectorToolToggles: {
-          ...this.state.connectorToolToggles,
-          [connectorToolToggleKey(configKey, rawName)]: {
-            requestId,
-            configKey,
-            rawName,
-            enabled,
-            configSaved: false,
-            runtimeApplied: false,
-            error,
-          },
-        },
-        error,
+    const epoch = this.visitEpoch;
+    const operation = { requestId, configKey, rawName, enabled };
+    const settle = (
+      result: { configSaved?: boolean; runtimeApplied?: boolean; error: string | null },
+      feedback: Pick<SettingsStateSnapshot, "error" | "status">,
+    ) => {
+      this.state.connectorToolToggles = {
+        ...this.state.connectorToolToggles,
+        [connectorToolToggleKey(configKey, rawName)]: { ...operation, ...result },
       };
-      this.postState();
-      return;
+      this.publishFeedback(epoch, feedback);
+    };
+    const reject = (error: string) => settle({ configSaved: false, runtimeApplied: false, error }, { error });
+    if (this.state.capabilities.connectorCapabilities?.toggle !== true) {
+      return reject(t("settings.host.toggleUnsupported"));
     }
     const source = this.state.connectors?.find((entry) => entry.configKey === configKey);
     if (!source || source.overridden || source.state !== "connected" || !this.connectorContextValue) {
-      const error = t("settings.host.toggleUnavailable");
-      this.state = {
-        ...this.state,
-        connectorToolToggles: {
-          ...this.state.connectorToolToggles,
-          [connectorToolToggleKey(configKey, rawName)]: {
-            requestId,
-            configKey,
-            rawName,
-            enabled,
-            configSaved: false,
-            runtimeApplied: false,
-            error,
-          },
-        },
-        error,
-      };
-      this.postState();
-      return;
+      return reject(t("settings.host.toggleUnavailable"));
     }
     const reload = this.state.connectorReloads?.[configKey];
     if (reload?.phase === "pending" || reload?.phase === "accepted") {
-      const error = t("settings.host.toggleReloading");
-      this.state = {
-        ...this.state,
-        connectorToolToggles: {
-          ...this.state.connectorToolToggles,
-          [connectorToolToggleKey(configKey, rawName)]: {
-            requestId,
-            configKey,
-            rawName,
-            enabled,
-            configSaved: false,
-            runtimeApplied: false,
-            error,
-          },
-        },
-        error,
-      };
-      this.postState();
-      return;
+      return reject(t("settings.host.toggleReloading"));
     }
     if (this.connectorToolToggleLocks.has(configKey)) {
-      this.state = {
-        ...this.state,
-        connectorToolToggles: {
-          ...this.state.connectorToolToggles,
-          [connectorToolToggleKey(configKey, rawName)]: {
-            requestId,
-            configKey,
-            rawName,
-            enabled,
-            configSaved: false,
-            runtimeApplied: false,
-            error: t("settings.host.togglePending"),
-          },
-        },
-      };
-      this.postState();
-      return;
+      return settle({ configSaved: false, runtimeApplied: false, error: t("settings.host.togglePending") }, {});
     }
     // Any list that began before this write cannot authoritatively replace a
     // matching receipt. The next ordinary refresh will obtain a new catalog.
     this.connectorReadSequence += 1;
     this.connectorToolsReadSequence += 1;
     this.connectorToolsRequested = undefined;
-    this.connectorToolToggleLocks.set(configKey, { requestId, rawName, enabled });
+    this.connectorToolToggleLocks.set(configKey, operation);
     try {
-      const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch) return;
+      const context = this.connectorContextValue;
       const response = await this.deps.messenger.sendSetConnectorToolEnabled(
         configKey,
         rawName,
         enabled,
         context,
       );
-      if (epoch !== this.connectorEpoch) return;
+      // A disconnect has already settled this operation; a new directory owns its own locks.
+      if (this.connectorToolToggleLocks.get(configKey) !== operation) return;
       const payload = parseSetConnectorToolEnabledResponse(response.payload, {
         configKey,
         rawName,
@@ -904,57 +852,21 @@ export class SettingsPanel implements vscode.Disposable {
           ? t("settings.host.syncUnknown")
           : t("settings.host.toggleFailed"));
       if (completed) this.confirmConnectorToolEnabled(configKey, rawName, enabled);
-      const receipt = {
-        requestId,
-        configKey,
-        rawName,
-        enabled,
-        configSaved,
-        runtimeApplied,
-        error,
-      };
-      this.state = {
-        ...this.state,
-        connectorToolToggles: {
-          ...this.state.connectorToolToggles,
-          [connectorToolToggleKey(configKey, rawName)]: receipt,
-        },
-        error,
-        status: completed
-          ? t(successKey)
-          : partial
-            ? t("settings.host.toolPartial", { detail: error ?? "" }).trim()
-            : error,
-      };
-      this.postState();
+      const status = completed ? t(successKey) : partial
+        ? t("settings.host.toolPartial", { detail: error ?? "" }).trim() : error;
+      settle({ configSaved, runtimeApplied, error }, { error, status });
       // A durable write may need a later retry of cache synchronization; never
       // replay the mutation itself merely because this auxiliary refresh fails.
       if (configSaved) void this.refreshConnectors(true);
     } catch (error) {
-      if (epoch !== this.connectorEpoch) return;
+      if (this.connectorToolToggleLocks.get(configKey) !== operation) return;
       const message = String(error);
-      this.state = {
-        ...this.state,
-        connectorToolToggles: {
-          ...this.state.connectorToolToggles,
-          [connectorToolToggleKey(configKey, rawName)]: {
-            requestId,
-            configKey,
-            rawName,
-            enabled,
-            configSaved: undefined,
-            runtimeApplied: undefined,
-            error: message,
-          },
-        },
-        error: message,
-      };
-      this.postState();
+      settle({ error: message }, { error: message });
       // A missing/invalid response is not evidence that the write failed. Use
       // the normal read path only; it never replays this mutation.
       void this.refreshConnectors(true);
     } finally {
-      if (this.connectorToolToggleLocks.get(configKey)?.requestId === requestId) {
+      if (this.connectorToolToggleLocks.get(configKey) === operation) {
         this.connectorToolToggleLocks.delete(configKey);
       }
     }
@@ -996,6 +908,7 @@ export class SettingsPanel implements vscode.Disposable {
       : scope === "workspace"
         ? this.state.connectorConfigPaths?.workspace
         : undefined;
+    const visit = this.visitEpoch;
     const rawConfigPath = connector?.configPathRaw ?? scopedConfigPath?.raw;
     const configPath =
       rawConfigPath && rawConfigPath.startsWith("~")
@@ -1023,7 +936,7 @@ export class SettingsPanel implements vscode.Disposable {
       const document = await vscode.workspace.openTextDocument(vscode.Uri.file(configPath));
       await vscode.window.showTextDocument(document, { preview: false });
     } catch (error) {
-      await this.refreshState(t("settings.host.configOpenFailed", { detail: String(error) }));
+      if (visit === this.visitEpoch) await this.refreshState(t("settings.host.configOpenFailed", { detail: String(error) }));
     }
   }
 
@@ -1033,6 +946,7 @@ export class SettingsPanel implements vscode.Disposable {
     setAsDefault: boolean,
     requestId: string,
   ): Promise<void> {
+    const visit = this.visitEpoch;
     const warnings: string[] = [];
     let modelSaved = false;
     let defaultSaved = false;
@@ -1063,9 +977,7 @@ export class SettingsPanel implements vscode.Disposable {
     const status = error === null
       ? t(defaultSaved ? "settings.host.modelSavedDefault" : "settings.host.modelSaved", { name: model.id })
       : null;
-    await this.publishModelWrite(error, status, warnings, modelSaved);
-    this.state.modelSaveReceipt = { requestId, success: error === null };
-    this.postState();
+    await this.publishModelWrite(visit, error, status, warnings, modelSaved, requestId);
   }
 
   /** Models, then key, then default: each step runs only after the previous one is on disk. */
@@ -1073,6 +985,7 @@ export class SettingsPanel implements vscode.Disposable {
     data: Extract<SettingsIntent, { type: "upsertModels" }>["data"],
     requestId: string,
   ): Promise<void> {
+    const visit = this.visitEpoch;
     const warnings: string[] = [];
     let wrote = false;
     let defaultSaved = false;
@@ -1116,9 +1029,7 @@ export class SettingsPanel implements vscode.Disposable {
         ? t("settings.host.connectSavedDefault", { name: data.defaultModelId ?? "" })
         : t("settings.host.connectSaved")
       : null;
-    await this.publishModelWrite(error, status, warnings, wrote);
-    this.state.modelSaveReceipt = { requestId, success: error === null };
-    this.postState();
+    await this.publishModelWrite(visit, error, status, warnings, wrote, requestId);
   }
 
   private latestRemoteRequest?: string;
@@ -1165,6 +1076,7 @@ export class SettingsPanel implements vscode.Disposable {
   }
 
   private async handleRemoveProvider(keyEnv: string): Promise<void> {
+    const visit = this.visitEpoch;
     const warnings: string[] = [];
     let error: string | null = null;
     try {
@@ -1187,13 +1099,14 @@ export class SettingsPanel implements vscode.Disposable {
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     }
-    await this.publishModelWrite(error, error === null ? t("settings.host.providerRemoved") : null, warnings, error === null);
+    await this.publishModelWrite(visit, error, error === null ? t("settings.host.providerRemoved") : null, warnings, error === null);
   }
 
   private async saveRole(intent: Extract<SettingsIntent, {
     type: "updateAuxiliarySettings" | "updateSubagentSettings" | "setUtilityModel";
   }>): Promise<void> {
     const state = this.state;
+    const visit = this.visitEpoch;
     const legacy = intent.type === "setUtilityModel";
     const child = intent.type === "updateSubagentSettings";
     if (state.roleSaving || (!legacy && !state.ready) || this.route !== (child ? "subagents" : "models")) return;
@@ -1229,12 +1142,12 @@ export class SettingsPanel implements vscode.Disposable {
       if (legacy && payload.envOverride === true) warnings.push(t("settings.host.utilityEnvOverride"));
       const status = legacy ? t("settings.host.utilitySaved", { name: intent.data.modelId })
         : t(child ? "subagent.saved" : "models.roleSaved");
-      await this.publishModelWrite(null, status, warnings, legacy);
+      await this.publishModelWrite(visit, null, status, warnings, legacy);
     } catch (cause) {
       const error = cause instanceof Error ? cause.message : String(cause);
       // Refreshing limits after a rejected write would silently replace the user's draft.
-      if (limits) this.state = { ...this.state, error, status: null };
-      else await this.refreshState(error);
+      if (limits) this.publishFeedback(visit, { error, status: null });
+      else await this.refreshAfterWrite(visit, error);
     } finally {
       this.state = { ...this.state, roleSaving: false, workerLimitsSaving: false };
       this.postState();
@@ -1242,6 +1155,7 @@ export class SettingsPanel implements vscode.Disposable {
   }
 
   private async handleSetDefaultModel(modelId: string): Promise<void> {
+    const visit = this.visitEpoch;
     const warnings: string[] = [];
     let error: string | null = null;
     try {
@@ -1252,7 +1166,7 @@ export class SettingsPanel implements vscode.Disposable {
       error = cause instanceof Error ? cause.message : String(cause);
     }
     const status = error === null ? t("settings.host.defaultSaved", { name: modelId }) : null;
-    await this.publishModelWrite(error, status, warnings, error === null);
+    await this.publishModelWrite(visit, error, status, warnings, error === null);
   }
 
   /**
@@ -1278,62 +1192,79 @@ export class SettingsPanel implements vscode.Disposable {
     };
   }
 
+  /** Receipts and released locks belong to the operation. Only its message belongs to a visit. */
+  private publishFeedback(
+    visit: number,
+    feedback: Pick<SettingsStateSnapshot, "error" | "status" | "warnings" | "languageStatus">,
+  ): void {
+    if (visit === this.visitEpoch) this.state = { ...this.state, ...feedback };
+    this.postState();
+  }
+
+  private async refreshAfterWrite(
+    visit: number, error: string | null, status: string | null = null,
+    warnings: string[] | null = null,
+  ): Promise<void> {
+    this.publishFeedback(visit, { error, status, warnings });
+    // A → B → A may have read before the write finished. Read the active catalog
+    // with its own feedback, never a departed page's feedback or a lost service.
+    if (visit !== this.visitEpoch && (!this.webviewReady || !this.state.ready ||
+      (this.route !== "models" && this.route !== "subagents"))) return;
+    await this.refreshState(this.state.error, this.state.status, this.state.warnings);
+  }
+
   private async publishModelWrite(
+    visit: number,
     error: string | null,
     status: string | null,
     warnings: string[],
     wrote: boolean,
+    requestId?: string,
   ): Promise<void> {
+    if (requestId !== undefined) this.state.modelSaveReceipt = { requestId, success: error === null };
     // Saving and refreshing are different outcomes: never replay or describe an
     // acknowledged write as failed because its following read was unavailable.
-    if (wrote) {
-      try { await this.deps.onModelCatalogChanged?.(); }
-      catch (cause) { warnings.push(t("settings.host.savedRefreshFailed", { detail: String(cause) })); }
-    }
-    try { await this.refreshState(error, status, warnings.length ? warnings : null); }
-    catch (cause) {
-      this.state = { ...this.state, error, status,
-        warnings: [...warnings, t("settings.host.savedRefreshFailed", { detail: String(cause) })] };
-      this.postState();
+    try {
+      await this.refreshAfterWrite(visit, error, status, warnings.length ? warnings : null);
+      if (wrote) await this.deps.onModelCatalogChanged?.();
+    } catch (cause) {
+      this.publishFeedback(visit, {
+        warnings: [...(this.state.warnings ?? []), t("settings.host.savedRefreshFailed", { detail: String(cause) })],
+      });
     }
   }
 
   private async handleTrustProject(projectRoot: string): Promise<void> {
-    if (this.projectTrustPending) return;
-    const epoch = this.connectorEpoch;
+    if (this.state.connectorTrustPending) return;
+    const epoch = this.visitEpoch;
     if (this.state.connectorProject?.root !== projectRoot
       || this.state.connectorProject.trusted
       || this.state.capabilities.connectorCapabilities?.trustProject !== true) {
-      this.state = { ...this.state, error: t("settings.host.trustChanged") };
-      this.postState();
-      return;
+      return this.publishFeedback(epoch, { error: t("settings.host.trustChanged") });
     }
-    this.projectTrustPending = true;
     this.state = { ...this.state, connectorTrustPending: true };
     this.postState();
     try {
       const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return;
       if (!context.workspaceRoot || this.state.connectorProject?.root !== projectRoot) {
         throw new Error(t("settings.host.selectionChanged"));
       }
       const response = await this.deps.messenger.sendTrustProject(projectRoot);
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return;
       if (!response.success) throw new Error(response.error ?? t("settings.host.trustFailed"));
       const result = parseProjectTrustPayload(response.payload);
       if (!result.trusted || result.projectRoot !== projectRoot || result.error) {
         throw new ConnectorProtocolError();
       }
-      this.state = { ...this.state, error: null, status: t("settings.host.trusted") };
+      this.publishFeedback(epoch, { error: null, status: t("settings.host.trusted") });
       await this.refreshConnectors(true);
     } catch (error) {
-      if (epoch === this.connectorEpoch) {
-        this.state = { ...this.state, error: String(error) };
-      }
+      this.publishFeedback(epoch, { error: String(error) });
     } finally {
-      this.projectTrustPending = false;
-      if (epoch === this.connectorEpoch) {
-        this.state = { ...this.state, connectorTrustPending: false };
+      // endVisit/invalidateServe already released the old visit's lock.
+      if (epoch === this.visitEpoch) {
+        this.state.connectorTrustPending = false;
         this.postState();
       }
     }
@@ -1344,28 +1275,18 @@ export class SettingsPanel implements vscode.Disposable {
     requestId: string,
     trustProject: boolean,
   ): Promise<void> {
-    const epoch = this.connectorEpoch;
-    const failed = (error: string): void => {
-      if (epoch !== this.connectorEpoch) return;
-      const receipt: SettingsConnectorReceipt = {
-        configSaved: false,
-        connectionStarted: false,
-        error,
-        name: input.name,
-        requestId,
-      };
-      this.state = {
-        ...this.state,
-        connectorReceipt: receipt,
-        error,
-        status: t("settings.host.addFailed"),
-      };
-      this.postState();
-      void this.refreshState(error, t("settings.host.addFailed"), null, receipt);
+    const epoch = this.visitEpoch;
+    const settle = (receipt: SettingsConnectorReceipt, status: string): void => {
+      this.state.connectorReceipt = receipt;
+      this.publishFeedback(epoch, { error: receipt.configSaved ? null : receipt.error, status });
+      if (this.route === "connectors" && this.state.ready) void this.refreshConnectors(true);
     };
+    const failed = (error: string): void => settle({
+      configSaved: false, connectionStarted: false, error, name: input.name, requestId,
+    }, t("settings.host.addFailed"));
     try {
       const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return failed(t("settings.host.selectionSuperseded"));
       if (trustProject && (input.scope !== "workspace" || !context.workspaceRoot
         || this.state.connectorProject?.trusted !== false
         || this.state.capabilities.connectorCapabilities?.trustProject !== true)) {
@@ -1385,7 +1306,6 @@ export class SettingsPanel implements vscode.Disposable {
         ...(trustProject ? { trustProject: true } : {}),
         url: input.url,
       });
-      if (epoch !== this.connectorEpoch) return;
       if (!response.success) {
         failed(response.error ?? t("settings.host.addUnavailable"));
         return;
@@ -1408,14 +1328,7 @@ export class SettingsPanel implements vscode.Disposable {
       const status = connectionStarted
         ? t("settings.host.addStarted")
         : t("settings.host.addNotStarted", { detail: postSaveError ? ` ${postSaveError}` : "" });
-      this.state = {
-        ...this.state,
-        connectorReceipt: receipt,
-        error: null,
-        status,
-      };
-      this.postState();
-      void this.refreshState(null, status, null, receipt);
+      settle(receipt, status);
     } catch (error) {
       failed(String(error));
     }
@@ -1443,7 +1356,6 @@ export class SettingsPanel implements vscode.Disposable {
     }
     const entry = this.connectorReloads.begin(configKey, requestId);
     if (!entry) return;
-    const epoch = this.connectorEpoch;
     if (this.state.selectedConnector === configKey) {
       this.connectorToolsReadSequence += 1;
       this.connectorToolsRequested = undefined;
@@ -1452,20 +1364,19 @@ export class SettingsPanel implements vscode.Disposable {
     this.publishConnectorReloads();
     try {
       const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch || !this.connectorReloads.active(entry)) return;
+      if (!this.connectorReloads.active(entry)) return;
       const response = await this.deps.messenger.sendReloadConnector(configKey, context);
-      if (epoch !== this.connectorEpoch || !this.connectorReloads.active(entry)) return;
+      if (!this.connectorReloads.active(entry)) return;
       if (!response.success) {
         this.connectorReloads.finish(entry, "failed", response.error ?? t("settings.host.reloadRejected"), "rejected");
       } else {
         this.connectorReloads.accept(entry, response.payload, this.connectorReadSequence, Date.now());
       }
     } catch (error) {
-      if (epoch !== this.connectorEpoch) return;
+      if (!this.connectorReloads.active(entry)) return;
       const incompatible = error instanceof ConnectorProtocolError;
       this.connectorReloads.finish(entry, "unknown", incompatible ? t("connector.protocolMismatch") : t("settings.host.reloadUnknown", { detail: String(error) }), incompatible ? "incompatible" : "connection-lost");
     }
-    if (epoch !== this.connectorEpoch) return;
     this.publishConnectorReloads();
     // Never turn a read failure into another Reload. A read started before the
     // acknowledgement cannot settle this receipt, even if it finishes later.
@@ -1477,10 +1388,10 @@ export class SettingsPanel implements vscode.Disposable {
     configKey: string,
     requestId: string,
   ): Promise<void> {
-    const epoch = this.connectorEpoch;
+    const epoch = this.visitEpoch;
     try {
       const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return;
       const response = action === "removeConnector"
         ? await this.deps.messenger.sendRemoveConnector(configKey, context)
         : action === "loginConnector"
@@ -1488,19 +1399,22 @@ export class SettingsPanel implements vscode.Disposable {
             : action === "cancelLoginConnector"
               ? await this.deps.messenger.sendCancelLoginConnector(configKey, context)
               : await this.deps.messenger.sendLogoutConnector(configKey, context);
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return;
       this.state = { ...this.state, connectorLogin: { configKey, requestId, phase: response.success && action === "loginConnector" ? "authorizing" : "settled" } };
-      this.state = { ...this.state, error: response.success ? null : response.error ?? t("settings.host.operationFailed"), status: response.success ? action === "loginConnector" ? t("settings.host.authorizing") : t("settings.host.updated") : null };
-      this.postState();
+      this.publishFeedback(epoch, {
+        error: response.success ? null : response.error ?? t("settings.host.operationFailed"),
+        status: response.success ? t(action === "loginConnector" ? "settings.host.authorizing" : "settings.host.updated") : null,
+      });
       await this.refreshConnectors(true);
     } catch (error) {
-      if (epoch !== this.connectorEpoch) return;
-      this.state = { ...this.state, connectorLogin: { configKey, requestId, phase: "settled" }, error: String(error) };
-      this.postState();
+      if (epoch !== this.visitEpoch) return;
+      this.state.connectorLogin = { configKey, requestId, phase: "settled" };
+      this.publishFeedback(epoch, { error: String(error) });
     }
   }
 
   private async handleRemoveModel(modelId: string): Promise<void> {
+    const visit = this.visitEpoch;
     let buildPreferenceCleared = false;
     const report = async (
       error: string | null,
@@ -1508,28 +1422,15 @@ export class SettingsPanel implements vscode.Disposable {
       warnings: string[],
       success: boolean,
     ) => {
-      const modelRemovalReceipt = { modelId, success, warnings };
-      // Publish the authoritative operation result before an auxiliary catalog reload.
-      // The form can stop its spinner even if that later read is slow or fails.
-      this.state = {
-        ...this.state,
-        error,
-        modelRemovalReceipt,
-        status,
-        warnings,
-      };
-      this.postState();
+      this.state.modelRemovalReceipt = { modelId, success, warnings };
       try {
-        await this.refreshState(error, status, warnings, null, modelRemovalReceipt);
+        await this.refreshAfterWrite(visit, error, status, warnings);
         if (success) await this.deps.onModelCatalogChanged?.();
       } catch (refreshError) {
-        // Catalog reads cannot revoke either a successful or rejected delete receipt.
         const detail = refreshError instanceof Error ? refreshError.message : String(refreshError);
-        this.state = {
-          ...this.state,
+        this.publishFeedback(visit, {
           warnings: [...(this.state.warnings ?? []), `${t("settings.host.modelsLoadFailed")} ${detail}`],
-        };
-        this.postState();
+        });
       }
     };
     const failed = async (error: unknown) => {
@@ -1550,14 +1451,8 @@ export class SettingsPanel implements vscode.Disposable {
       // so a remembered Build choice cannot point to an ID that no longer exists.
       buildPreferenceCleared =
         (await this.deps.clearBuildModelPreference?.(modelId)) === true;
-      this.state = {
-        ...this.state,
-        error: null,
-        modelRemovalReceipt: null,
-        status: t("settings.host.removing", { name: modelId }),
-        warnings: null,
-      };
-      this.postState();
+      this.state.modelRemovalReceipt = null;
+      this.publishFeedback(visit, { error: null, status: t("settings.host.removing", { name: modelId }), warnings: null });
       const response = await this.deps.messenger.sendRemoveModel(modelId);
       if (!response.success) {
         await failed(response.error ?? t("settings.host.removeFailed"));
@@ -1584,14 +1479,13 @@ export class SettingsPanel implements vscode.Disposable {
     value: string,
     defaultModelId?: string,
   ): Promise<void> {
+    const visit = this.visitEpoch;
     try {
       const capabilities = this.buildCapabilities(
         await this.deps.ensureInitialized(),
       );
       if (!capabilities.setProviderKey) {
-        await this.refreshState(
-          t("settings.host.keyStorageUnavailable"),
-        );
+        await this.refreshAfterWrite(visit, t("settings.host.keyStorageUnavailable"));
         return;
       }
       const response = await this.deps.messenger.sendSetProviderKey(
@@ -1599,7 +1493,7 @@ export class SettingsPanel implements vscode.Disposable {
         value,
       );
       if (!response.success) {
-        await this.refreshState(response.error ?? t("settings.host.keyStoreFailed"));
+        await this.refreshAfterWrite(visit, response.error ?? t("settings.host.keyStoreFailed"));
         return;
       }
       const warnings: string[] = [];
@@ -1610,25 +1504,24 @@ export class SettingsPanel implements vscode.Disposable {
       }
       try { await this.deps.onModelCatalogChanged?.(); }
       catch (error) { warnings.push(t("settings.host.savedRefreshFailed", { detail: String(error) })); }
-      await this.refreshState(defaultError, t("settings.host.savedKey"), warnings);
+      await this.refreshAfterWrite(visit, defaultError, t("settings.host.savedKey"), warnings);
     } catch (error) {
-      await this.refreshState(String(error), null);
+      await this.refreshAfterWrite(visit, String(error));
     }
   }
 
   private async handleWebSearchChange(intent: Extract<SettingsIntent, { type: "setWebSearchRouting" | "saveSearchKey" | "clearSearchKey" }>): Promise<void> {
-    if (this.route !== "tools" || this.savingSearchSettings) return;
-    this.savingSearchSettings = true;
-    const epoch = this.connectorEpoch;
+    if (this.route !== "tools" || this.state.webSearchReceipt?.phase === "saving") return;
+    const epoch = this.visitEpoch;
     const requestId = intent.messageId;
     this.state = { ...this.state, webSearchReceipt: { requestId, phase: "saving" }, error: null, status: null };
     this.postState();
     let error: string | null = null;
     try {
       const initialized = await this.deps.ensureInitialized();
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) throw new Error(t("settings.host.selectionSuperseded"));
       const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) throw new Error(t("settings.host.selectionSuperseded"));
       if (!this.buildCapabilities(initialized).webSearchSettings) throw new Error(t("searchSettings.unsupported"));
       const response = await (async () => {
         if (intent.type === "setWebSearchRouting") {
@@ -1647,22 +1540,13 @@ export class SettingsPanel implements vscode.Disposable {
     } catch (cause) {
       error = (cause instanceof Error && cause.message.trim()) || t("searchSettings.saveFailed");
     } finally {
-      this.savingSearchSettings = false;
-      if (epoch === this.connectorEpoch) {
-        const current = this.state.webSearch;
-        const webSearch = !error && current && intent.type === "setWebSearchRouting"
-          ? { ...current, order: intent.data.backends, usingDefaults: false }
-          : current;
-        this.state = {
-          ...this.state,
-          webSearch,
-          webSearchReceipt: { requestId, phase: error ? "failed" : "saved" },
-          error,
-          status: error ? null : t("searchSettings.saved"),
-        };
-        this.postState();
-        if (this.route === "tools") await this.refreshWebSearch(error);
+      const current = this.state.webSearch;
+      if (epoch === this.visitEpoch && !error && current && intent.type === "setWebSearchRouting") {
+        this.state.webSearch = { ...current, order: intent.data.backends, usingDefaults: false };
       }
+      this.state.webSearchReceipt = { requestId, phase: error ? "failed" : "saved" };
+      this.publishFeedback(epoch, { error, status: error ? null : t("searchSettings.saved") });
+      if (this.route === "tools" && this.state.ready) await this.refreshWebSearch(this.state.error);
     }
   }
 
@@ -1692,8 +1576,6 @@ export class SettingsPanel implements vscode.Disposable {
     error: string | null = null,
     status: string | null = null,
     warnings: string[] | null = null,
-    connectorReceipt: SettingsConnectorReceipt | null = null,
-    modelRemovalReceipt: SettingsModelRemovalReceipt | null = null,
   ): Promise<void> {
     if (this.route === "tools") {
       await this.refreshWebSearch(error);
@@ -1704,7 +1586,7 @@ export class SettingsPanel implements vscode.Disposable {
       return;
     }
     if (this.route === "connectors") {
-      this.state = { ...this.state, error: error ?? this.state.error, status: status ?? this.state.status, connectorReceipt: connectorReceipt ?? this.state.connectorReceipt };
+      this.state = { ...this.state, error: error ?? this.state.error, status: status ?? this.state.status };
       this.postState();
       await this.refreshConnectors(true);
       return;
@@ -1726,7 +1608,6 @@ export class SettingsPanel implements vscode.Disposable {
         extensionVersion: this.deps.extensionVersion,
         // A failed read has no snapshot: leave the last catalog and all its metadata together.
         ...snapshot,
-        modelRemovalReceipt,
         providerKeys: providerKeysResult.providerKeys,
         ready: true,
         route: this.route,
@@ -1736,10 +1617,10 @@ export class SettingsPanel implements vscode.Disposable {
       };
     } catch (cause) {
       if (viewEpoch !== this.viewEpoch) return;
-      const hasOutcome = status !== null || modelRemovalReceipt !== null;
+      const hasOutcome = status !== null || error !== null;
       const detail = cause instanceof Error ? cause.message : String(cause);
       this.state = { ...this.state, ready: false, error: hasOutcome ? error : error ?? String(cause), status,
-        warnings: hasOutcome ? [...(warnings ?? []), `${t("settings.host.modelsLoadFailed")} ${detail}`] : warnings, modelRemovalReceipt };
+        warnings: hasOutcome ? [...(warnings ?? []), `${t("settings.host.modelsLoadFailed")} ${detail}`] : warnings };
     }
     this.postState();
   }
@@ -1748,11 +1629,13 @@ export class SettingsPanel implements vscode.Disposable {
     error: string | null = null,
     status: string | null = null,
   ): Promise<void> {
+    const visit = this.visitEpoch;
     const initializeResult = await this.deps.ensureInitialized();
     const capabilities = this.buildCapabilities(initializeResult);
     const providerKeysResult = capabilities.listProviderKeys
       ? await this.fetchProviderKeys(this.state.providerKeys)
       : { error: null, providerKeys: [] };
+    if (visit !== this.visitEpoch) return;
     this.state = {
       ...this.state,
       capabilities,
@@ -1833,21 +1716,21 @@ export class SettingsPanel implements vscode.Disposable {
   }
 
   private async refreshConnectorSnapshot(): Promise<void> {
-    const epoch = this.connectorEpoch;
+    const epoch = this.visitEpoch;
     try {
       const initialized = await this.deps.ensureInitialized();
       const capabilities = this.buildCapabilities(initialized);
-      if (epoch !== this.connectorEpoch || this.route !== "connectors") return;
+      if (epoch !== this.visitEpoch || this.route !== "connectors") return;
       if (!capabilities.connectorCapabilities?.list) {
         this.state = { ...this.state, capabilities, ready: true };
         this.postState();
         return;
       }
       const context = await this.connectorContext();
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return;
       const read = ++this.connectorReadSequence;
       const response = await this.deps.messenger.sendListConnectors(context);
-      if (epoch !== this.connectorEpoch || read !== this.connectorReadSequence) return;
+      if (epoch !== this.visitEpoch || read !== this.connectorReadSequence) return;
       if (!response.success) throw new Error(response.error ?? t("settings.host.connectorsLoadFailed"));
       const parsed = parseConnectorsPayload(response.payload);
       const previous = this.state.connectors?.find((entry) => entry.configKey === this.state.selectedConnector);
@@ -1881,7 +1764,7 @@ export class SettingsPanel implements vscode.Disposable {
       this.postState();
       if (selected?.state === "connected" && !waiting) void this.loadConnectorTools(selected.configKey);
     } catch (error) {
-      if (epoch !== this.connectorEpoch) return;
+      if (epoch !== this.visitEpoch) return;
       // A failed list is not evidence that recovery failed. Keep its receipt.
       this.state = { ...this.state, error: String(error) };
       this.postState();
@@ -1890,7 +1773,7 @@ export class SettingsPanel implements vscode.Disposable {
 
   private async loadConnectorTools(configKey: string, force = false): Promise<void> {
     const connector = this.state.connectors?.find((entry) => entry.configKey === configKey);
-    const epoch = this.connectorEpoch;
+    const epoch = this.visitEpoch;
     const click = this.state.connectorReloads?.[configKey];
     if (!connector || connector.state !== "connected" || click?.phase === "pending" || click?.phase === "accepted") {
       this.state = { ...this.state, connectorTools: [], connectorToolsIdentity: null };
@@ -1901,7 +1784,7 @@ export class SettingsPanel implements vscode.Disposable {
     if (!force && identity === this.connectorToolsRequested) return;
     this.connectorToolsRequested = identity;
     const read = ++this.connectorToolsReadSequence;
-    const current = (): boolean => epoch === this.connectorEpoch && read === this.connectorToolsReadSequence && this.state.selectedConnector === configKey;
+    const current = (): boolean => epoch === this.visitEpoch && read === this.connectorToolsReadSequence && this.state.selectedConnector === configKey;
     try {
       if (connector.compatibilityError) throw new Error(connector.compatibilityError);
       const context = await this.connectorContext();

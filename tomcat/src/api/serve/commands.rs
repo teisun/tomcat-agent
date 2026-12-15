@@ -2435,8 +2435,7 @@ pub(crate) async fn handle_command(
                 headers,
                 oauth,
                 env,
-                cwd: None,
-                tool_filter: ToolFilter::default(),
+                ..Default::default()
             };
             let use_workspace = matches!(scope, ConnectorScope::Workspace);
             let workspace_root = connector_context_workspace_root(&context)?;
