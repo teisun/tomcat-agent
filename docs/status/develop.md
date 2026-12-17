@@ -1,12 +1,18 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-17 18:12 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-17 19:28 +0800 | ACTIVE | develop | - |
 
-### 主模型 Token 用量、Multica 回传与计划路径（CLI 0.2.28 / EXT 0.2.47，未发布）
+### 发版：CLI 0.2.29 / EXT 0.2.48
+
+- **范围**：以已发布的 `ext-v0.2.44` 为基线，[0.2.48 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0248) 汇总原版 Multica 接入、主模型用量与计划路径修复。平台 VSIX 内置 CLI `0.2.29`，纯扩展需更新外部 CLI。旧共享服务请等任务结束后再由用户重启。
+- **验收**：升版前 Intel Mac 上 Rust 专项 66 项、扩展与 GUI 1996 项通过。隔离 Multica 0.16.0 Daemon、临时 PostgreSQL 和本地模型验证同一会话两单分别入账 240、47，Tomcat 累计 287。安装版 VS Code 的计划路径断言改为对比真实文件，消除 `/tmp` 与 `/private/tmp` 的误报；旁观、续聊、引用、原地修订和重开复测通过。
+- **已知问题**：Intel Mac 全仓门禁的 PLAN 文案断言和工具目录文档检查仍失败，Windows CI 同样复现，Ubuntu 另有内置 Playwright 初始化失败，上一提交已有相同失败。未改这些无关项，未测覆盖率。
+
+### 开发记录：主模型 Token 用量、Multica 回传与计划路径（CLI 0.2.28 / EXT 0.2.47）
 
 - **DONE**：Tomcat 按主模型实际请求记录本轮和会话累计。普通窗口、旁观窗口和 CLI 读取同一份统计，Multica 只收到当次提问的用量。VS Code 在读取、预览和刷新时统一展开 `~/`，避免把计划文件误当成工作区相对路径。扩展内置 CLI 同步到 `0.2.28`。
 - **INTERFACE**：VS Code 点击 `Ctx`，交互式 CLI 输入 `/usage`。`get_state` 和 `session_settled` 增加可选 `usage` 快照；仅 `tomcat compat kiro acp` 在 `PromptResponse.usage` 中按普通输入、输出、缓存读写分项返回，标准 ACP 不变。原版 Multica 仍通过 `/multica` 或 `tomcat multica` 接入，见[接入指南](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。
-- **BLOCKED**：macOS Intel 和 Apple Silicon 的专项检查已加入手动 CI，尚未实测。Windows 隔离验收不代表公司 Desktop 或真实账单验证。升级后需排空任务，由用户重启共享服务；原版宿主取消时不等待共享服务清理完成。
+- **BLOCKED**：macOS Intel 专项结果见上，Apple Silicon 专项已加入手动 CI，尚未实测。Windows 隔离验收不代表公司 Desktop 或真实账单验证。升级后需排空任务，由用户重启共享服务；原版宿主取消时不等待共享服务清理完成。
 - **验证范围**：升版前 Windows x64 开发构建通过 ACP 37 项及安装版计划引用、原地修订和重开。原版 Multica 0.16.1 Daemon 配合本地模型、隔离服务和 PostgreSQL，同一聊天两轮分别入账 240、47，接口与数据库一致，累计 287 未重复上报。上游单独的 Go 归属用例未能在 Windows 启动临时 `kiro-cli` 脚本。本次升版提交只检查版本和 Git 差异，不重跑测试、不测覆盖率、不重新打包。
 - **此前原生对照**：原生包 Go 测试把思考标题、Shell 摘要两种辅助请求误判为缺项目上下文；原样失败，在临时 Go 测试 overlay 仅分流这两种请求后通过，未改包。
 - **此前全仓门禁（本次未重跑）**：`gate-fast` 首轮 Clippy 问题已修复并单独复测。库测试 3649 通过、13 忽略、2 失败：角色配置用例单独复测通过；`src/core/prompts/tests/load_test.rs:639` 的 PLAN 文案断言复测仍失败，基线 `e03558f7` 的技能文案已缺少目标句。集成并行 399/400，`tool_catalog_doc` 检出工具目录文档与渲染结果不一致；串行 112/112（含兼容入口），全仓门禁未通过。未改无关提示词、工具目录或断言。

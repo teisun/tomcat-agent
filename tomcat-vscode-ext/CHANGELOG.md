@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.48
+
+- On macOS and Windows x64, use Tomcat with stock Multica Desktop’s built-in Kiro runtime. Submit `/multica` by itself in a local VS Code chat or run `tomcat multica`. This opt-in setting can affect existing Kiro bindings across workspaces under your login. It does not replace `kiro-cli`. Check it with `tomcat multica status` or undo it with `tomcat multica disable`. Follow any prompts to stop the local daemon and fully quit and reopen Multica.
+- The setting persists across sign-ins. On Windows, before first use and after signing in again, open Tomcat in VS Code or run `tomcat serve start` in a separate PowerShell window before opening Multica from Start. On macOS, keep the Tomcat login item enabled.
+- Click **Ctx** in chat or enter `/usage` in the interactive CLI to compare main-model tokens for the last turn and the session. Observers see the same totals. Cache reads and writes are already included in input. Multica’s Kiro runtime receives only the current turn’s usage, so continuing a conversation does not count earlier turns again.
+- Opening, quoting and refreshing a plan now resolve home-directory paths such as `~/` and `$HOME/` to the same plan file instead of looking under the workspace.
+- Platform-specific packages bundle CLI 0.2.29. If you use the pure extension, update your external CLI to 0.2.29. Let active tasks finish before restarting a shared service that still uses an older CLI.
+
 ## 0.2.44
 
 - If setup of the built-in Playwright connector was interrupted, choose **Reload** in **Settings → Connectors**. Tomcat now verifies a private installation before using it, so you don’t need to clear the `npx` cache or edit the default command. **Preparing…** has a separate 120-second allowance. Setup and repair require Node.js 20+ and npm and may need network access. You still need a browser. Custom MCP commands are unchanged.

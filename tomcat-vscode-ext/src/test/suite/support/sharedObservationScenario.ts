@@ -282,8 +282,10 @@ export async function assertSharedObservationFlow(
     const filePath = resolvePlanPath(displayPath);
     assert.ok(filePath && process.env.HOME);
     const planPath = vscode.Uri.file(filePath).fsPath;
-    const expected = vscode.Uri.file(path.join(process.env.HOME, ".tomcat", "plans", `${planId}.plan.md`)).fsPath;
-    assert.equal(planPath, expected);
+    // macOS may report the fixture's /tmp HOME as /private/tmp. Compare the
+    // existing files, but pass the original paths to the preview and tools.
+    const expected = await fs.realpath(path.join(process.env.HOME, ".tomcat", "plans", `${planId}.plan.md`));
+    assert.equal(await fs.realpath(planPath), expected);
     assert.ok((await fs.readFile(expected, "utf8")).includes("Implement before testing."));
     await host.close();
     await api.__testing.focusWebview();
@@ -317,7 +319,8 @@ export async function assertSharedObservationFlow(
       await until(() => !!getQuote(), "selection synchronized to draft");
       const quote = getQuote();
       assert.ok(quote?.type === "reference" && quote.kind === "selection");
-      assert.equal(quote.path, expected);
+      assert.ok(path.isAbsolute(quote.path));
+      assert.equal(await fs.realpath(quote.path), expected);
       assert.equal(quote.text?.trim(), "Implement before testing.");
       readPlan.body = sseToolCall("read-plan", "read", JSON.stringify({ path: quote.path })).body;
       revisePlan.body = sseToolCall("revise-plan", "edit", JSON.stringify({ path: quote.path, edits: [{ old_content: "Implement before testing.", new_content: "Test before implementation." }] })).body;
