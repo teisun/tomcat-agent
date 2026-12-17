@@ -3,7 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
-import { openExtensionGuide } from "../src/extension";
+import { multicaAction, openExtensionGuide } from "../src/extension";
+import { setLocale, t } from "../src/shared/i18n";
 
 vi.mock("node:fs/promises", async importOriginal => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
@@ -33,9 +34,62 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setLocale("en");
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   native.reset();
   await fs.rm(root, { recursive: true, force: true });
+});
+
+describe("Multica local command", () => {
+  it("waits for installation, coalesces submissions, and shows the CLI summary", async () => {
+    vi.stubEnv("HOME", root);
+    const history: Parameters<typeof multicaAction>[1] = [];
+    const run = vi.fn().mockResolvedValue({stdout:"saved\nstep 1"});
+    let finish!: () => void;
+    const installation = new Promise<void>(resolve => { finish = resolve; });
+    const enable = multicaAction(context(), history, installation, run, "darwin");
+    const first = enable(); await enable();
+    expect(run).not.toHaveBeenCalled();
+    finish(); await first;
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(path.join(root,".local/bin/tomcat"), ["multica"], expect.objectContaining({timeout:10_000}));
+    expect(history).toEqual([{severity:"info",message:"saved",actions:[t("host.multica.steps")]}]);
+    run.mockRejectedValueOnce({stderr:"conflict\nsecond line"}).mockRejectedValueOnce({killed:true});
+    await enable(); await enable();
+    expect(history.slice(1).map(item=>item.message)).toEqual(["conflict",t("host.multica.check")]);
+  });
+  it("runs the Windows user executable directly with the VS Code locale and no console", async () => {
+    const home = path.join(root, "中文 user & 100%");
+    vi.stubEnv("HOME", undefined);
+    vi.stubEnv("USERPROFILE", home);
+    setLocale("zh-CN");
+    const history: Parameters<typeof multicaAction>[1] = [];
+    const run = vi.fn().mockResolvedValue({ stdout: "设置已保存\r\n下一步\r\n" });
+    await multicaAction(context(), history, Promise.resolve(), run, "win32")();
+    expect(run).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledWith(path.join(home, ".local", "bin", "tomcat.exe"), ["multica"], expect.objectContaining({
+      windowsHide: true, env: expect.objectContaining({ TOMCAT__UI__LANGUAGE: "zh-CN" }),
+    }));
+    expect(run.mock.calls[0][2].shell).toBeUndefined();
+    expect(history).toEqual([{severity: "info", message: "设置已保存", actions: ["查看步骤"]}]);
+  });
+  it.each(["darwin", "win32"] as const)("does not configure a remote %s extension host", async (platform) => {
+    const run = vi.fn();
+    const old = vscode.env.remoteName;
+    try {
+      Object.assign(vscode.env, {remoteName:"ssh-remote"});
+      await multicaAction(context(), [], Promise.resolve(), run, platform)();
+      expect(run).not.toHaveBeenCalled();
+    } finally { Object.assign(vscode.env, {remoteName:old}); }
+  });
+  it.each([["zh-CN", "README.zh.md"], ["en", "readme.md"]] as const)("selects the offline %s steps", async (locale, file) => {
+    setLocale(locale);
+    await fs.writeFile(path.join(root,file),"# guide\n\n## Multica (macOS / Windows)\nsteps");
+    await openExtensionGuide(context(), "multica");
+    expect((open.mock.calls[0][0] as vscode.Uri).fsPath).toBe(path.join(root,file));
+    expect(show.mock.calls[0][1].selection.start.line).toBe(2);
+  });
 });
 
 describe("installed extension guide", () => {

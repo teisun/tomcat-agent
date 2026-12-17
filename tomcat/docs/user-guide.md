@@ -41,11 +41,20 @@ GitHub Release
    -> configure a model in Tomcat Settings, then chat (no terminal init required)
 ```
 
-The platform extension automatically installs/updates the shared default entry at `~/.local/bin/tomcat` (`tomcat.exe` on Windows), then uses that entry. The bundled file is installation material only. Standalone installations use the same location; every platform-extension activation can replace it, including newer or same-version development builds, with no maintenance-off switch. Multica discovers it through existing PATH/login-shell lookup; open a fresh terminal/desktop application after PATH changes.
+The platform extension automatically installs/updates the shared default entry at `~/.local/bin/tomcat` (`tomcat.exe` on Windows), then uses that entry. The bundled file is installation material only. Standalone installations use the same location; every platform-extension activation can replace it, including newer or same-version development builds, with no maintenance-off switch. Multica builds with native Tomcat support discover it through existing PATH/login-shell lookup; open a fresh terminal/desktop application after PATH changes.
 
 For package selection, overrides, uninstall behavior and the offline-capable **View Logs** link below the Settings version information, see:
 
 - [`tomcat-vscode-ext/README.md`](../../tomcat-vscode-ext/README.md)
+
+### Stock Multica Desktop (macOS / Windows x64)
+
+Check company policy, sign in to Multica and configure a Tomcat model. With `~/.local/bin/tomcat` (`tomcat.exe` on Windows) installed, run `tomcat multica` or submit `/multica` alone in local VS Code Tomcat chat. No second confirmation. This changes existing built-in Kiro bindings, potentially across workspaces under this login, without replacing terminal `kiro-cli`.
+
+- **Windows**: the user setting survives a reboot. Before first use or after signing in again, open Tomcat in VS Code or run `tomcat serve start` in a separate PowerShell window. Open Multica from Start, not an old terminal. If it still uses old settings, save your work, sign out of Windows and sign back in.
+- **Switch**: if both Desktop and the daemon are stopped, just open Multica. If either was running when you switched (unless macOS reports the setting is active), pause dispatch, wait for local tasks to finish, then choose Multica in the Windows system tray or macOS menu bar → **Stop Local Daemon** → wait for **Stopped** → **Quit Multica** → reopen. If only the daemon is running, open Desktop first. Skip stopping if already stopped. Choose **Start Local Daemon** if needed. Closing the window or restarting just the daemon is not enough. Do not use Tomcat's `/restart`.
+- **Check**: `tomcat multica status` checks the saved setting and launcher on Windows; macOS also checks running processes' startup environments. Under Runtimes check this machine's built-in Kiro for Tomcat models, then verify with a non-sensitive test task. macOS may announce a background item. It restores `MULTICA_KIRO_PATH` at login and exits. Disabling it under Login Items prevents restoration. If Multica starts first it may use real Kiro or find no runtime. Check before dispatching; re-enable and reopen if prompted.
+- **Undo**: pause dispatch, finish tasks and review bindings. Run `tomcat multica disable` and reopen if prompted. Closing or uninstalling the extension does not undo this. See the [integration notes](architecture/tomcat-acp-host-integrations/multica-kiro-compat.md).
 
 ### VS Code startup and browser-tool troubleshooting
 

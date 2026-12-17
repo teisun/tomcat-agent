@@ -3043,6 +3043,19 @@ describe("serve connection readiness", () => {
     }
   });
 
+  it("dispatches Multica locally without starting or restarting serve", async () => {
+    const initialize = vi.fn(async () => ({}));
+    const provider = createProvider(initialize);
+    const enableMultica = vi.fn().mockResolvedValue(undefined);
+    const restartServe = vi.fn();
+    Object.assign((provider as any).deps, { enableMultica, restartServe });
+    await provider.dispatchTestIntent({ type: "enableMultica", messageId: "multica" });
+    expect(enableMultica).toHaveBeenCalledOnce();
+    expect(restartServe).not.toHaveBeenCalled();
+    expect(initialize).not.toHaveBeenCalled();
+    provider.dispose();
+  });
+
   it("validates the restart intent and invokes the existing restart owner without waiting for initialize", async () => {
     const initialize = vi.fn(async () => ({}));
     const provider = createProvider(initialize);

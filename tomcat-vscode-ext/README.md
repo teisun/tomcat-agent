@@ -49,13 +49,31 @@ Standalone or development installation ─────────┴─> ~/.loc
 - Every activation of a platform package installs or aligns this user-level entry with its bundled program, including replacing a newer standalone/development build or a different build with the same version. Identical content is left unchanged. There is **no automatic-maintenance switch** in the UI or configuration.
 - Activation makes the UI and logs available without waiting; the first runtime CLI operation waits for the installation attempt and executable selection. Maintenance has a 30-second timeout, does not ask for confirmation, show installation notifications, or open Output automatically.
 - Installation copies the program and ensures the user PATH; it does not configure models, copy credentials/sessions, or restart running services. PATH failure is logged as a nonzero/partial result: VS Code may still use the absolute user-level path, but external discovery is not yet established.
-- Open a fresh terminal or desktop application after PATH changes. Existing processes keep their old environment. Multica uses its existing PATH/login-shell discovery, without an automatically injected `MULTICA_TOMCAT_PATH`.
+- Open a fresh terminal or desktop application after PATH changes. Existing processes keep their old environment. Multica builds with native Tomcat support use their existing PATH/login-shell discovery, without an automatically injected `MULTICA_TOMCAT_PATH`.
 - Closing VS Code or uninstalling the extension leaves the user-level CLI installed. A pure extension has no installation material and logs that maintenance was skipped; an existing CLI is still required.
-- To keep using a development build, leave it in the build directory and explicitly set `tomcat.path` for VS Code or `MULTICA_TOMCAT_PATH` for Multica. These select a runtime; they do not disable maintenance of the standard entry. Different VS Code hosts should use matching extension versions, or each activation may replace the entry with that host's bundled build.
+- To keep using a development build, leave it in the build directory and explicitly set `tomcat.path` for VS Code or `MULTICA_TOMCAT_PATH` for Multica builds with native Tomcat support. These select a runtime; they do not disable maintenance of the standard entry. Different VS Code hosts should use matching extension versions, or each activation may replace the entry with that host's bundled build.
 
 For installation diagnostics, open **Tomcat Settings → General → View Logs**, below the version information at the lower left (alongside versions in the narrow layout). This opens the existing **Tomcat** Output channel, even while installation is pending or the CLI/service is unavailable. It preserves raw CLI output and exit details; it does not add cross-restart log history.
 
 **Updating the file does not update a running backend.** Existing connections are not deliberately interrupted, and incompatible service versions still fail the existing version check. Choose when to use `/restart` or **Restart Shared Service (Stops All Tasks)**; maintenance never does that for you.
+
+## Multica on macOS and Windows x64
+
+For stock Multica Desktop's built-in Kiro, sign in to Multica, configure a Tomcat model and check company policy first. Installation alone does not opt you in. On the computer running Multica, submit `/multica` by itself in a local VS Code Tomcat chat or run `tomcat multica` in a separate terminal. No confirmation or model request is needed.
+
+**Windows**: your user setting survives a reboot. Before first use and after signing in again, open Tomcat in VS Code or run `tomcat serve start` in a separate PowerShell window. This starts the existing shared service without stopping running tasks. Open Multica from Start, not from an old terminal.
+
+**If Multica was running when you switched** (unless macOS reports it is already active), follow these steps manually. If both Desktop and the local daemon (the background task runner) were stopped, just open Multica.
+
+1. Pause dispatch and wait for local Multica tasks to finish. If only the daemon is running, open Multica first.
+2. In the Windows system tray or macOS menu bar, click Multica → **Stop Local Daemon**. Wait for **Stopped**. Skip if already stopped.
+3. Choose **Quit Multica**, then reopen it from Start on Windows or the usual icon on macOS. Choose **Start Local Daemon** if it did not start. Closing the window, restarting only the daemon or using Tomcat's `/restart` is not sufficient.
+
+`tomcat multica status` checks the saved setting and launcher on Windows. On macOS it also checks the startup environment of running processes. Under Runtimes, select this computer's built-in Kiro, check the Tomcat models and verify execution with a non-sensitive test before dispatching work. Existing Kiro bindings may switch across workspaces under this login. Terminal `kiro-cli` is unchanged.
+
+macOS may show a background item notification. The item restores `MULTICA_KIRO_PATH` at login and exits. Disabling it in Login Items prevents restoration. If macOS restores Multica first, Kiro may run instead or be unavailable. Check `status`, re-enable if needed and follow the prompt.
+
+**To undo**, pause dispatch, finish tasks, check bindings and run `tomcat multica disable`; reopen if prompted. Uninstalling the extension does not undo this setting.
 
 ## Model services, costs and data
 

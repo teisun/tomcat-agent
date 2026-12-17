@@ -1,15 +1,13 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-15 15:26 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-17 10:09 +0800 | ACTIVE | develop | - |
 
-### 原版 Multica：Kiro ACP 兼容入口（CLI 0.2.26 / EXT 0.2.45，未发布）
+### 原版 Multica：macOS / Windows 内置 Kiro 接入（CLI 0.2.27 / EXT 0.2.46，未发布）
 
-- **版本**：已合并 `origin/develop` 的 `829f238e`，以远端已打标签的 CLI `0.2.25`、扩展 `0.2.44` 为基线各升一个补丁版本。平台包内置 CLI `0.2.26`。以下验收记录来自同步前的开发构建，本次按要求不重跑测试，未测覆盖率。
-
-- **DONE**：[接入指南及实测记录](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。v0.13.0 / v0.15.1 的官方 Go 后端、隔离 API 测试路由、真实 daemon 和 Profile 均使用构建目录 CLI，覆盖探测、指定模型与 `xhigh`、同 ID 续接、后台写入期间取消、再次执行和切回。macOS x86_64 + 本地模型，未验证公司环境、付费模型、其他平台或 worktree 回收先后。
-- **INTERFACE**：`tomcat compat kiro acp` 复用共享服务握手、私有 Skills 和原生命令。探测和选模复用原生模型视图的 `key_present` 和档位，不再为每次 prompt 单独读盘预检。仅 `session/load` 翻译会话记录缺失错误。设置失败后拦截本连接 prompt；需要人工确认的工具操作拒绝，普通问答仍可由 Native 观察端回答。原生适配包、PR 与 Multica 两工作区不改动。无需新增 SQL。
-- **BLOCKED**：原版宿主没有清理确认。正常结束和取消时，原版 Multica 均立即请求强制终止 CLI 进程组，不等共享服务异步清理完成。需要确认停工再回收目录时使用原生 Adapter。
-- **整改验收**：`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo build --bin tomcat` 通过。Serve / CLI / ACP 单测分别通过 286 / 147 / 9 项，Serve 另有 3 项忽略。ACP 串行集成首轮 41/43；隔离测试密钥、区分热加载目录不符与冷加载跨项目错误后，受影响的 3 项全部复测通过。两版宿主实测只列 `local/a`、`local/b`，首轮与续接均收到 `wire-b` + `xhigh`，各自会话 ID 不变；取消后写进程退出、文件停止增长，再次执行和回退成功。
+- **DONE**：普通成员可通过本地 VS Code 的 `/multica` 或 `tomcat multica` 启用接入，无需管理员创建 Profile。专用入口调用用户级 `tomcat compat kiro`，不修改 PATH 或终端的 `kiro-cli`，不自动重启服务。扩展内置 CLI 版本同步到 `0.2.27`。
+- **INTERFACE**：`tomcat multica status` 只读检查，`tomcat multica disable` 撤销自有设置。macOS 通过 LaunchAgent 在登录时恢复 `MULTICA_KIRO_PATH` 并可核对进程启动环境；Windows 通过用户环境变量指向原生 EXE，只检查已保存设置和入口。同一用户的多个工作区可能随内置 Kiro 一起切换。见[接入指南](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。
+- **BLOCKED**：Windows x64 已交叉编译，注册表、重新登录和接单待真机验证；首次或重新登录后需先打开 VS Code 中的 Tomcat 或运行 `tomcat serve start`。macOS 未实测重启后登录项与 Desktop 的启动顺序。公司正式环境未派单。原版宿主取消时不等待共享服务清理完成。
+- **验证范围**：升级前的开发构建在 macOS Intel 隔离环境使用原版 0.13.0 服务端与 0.16.0 Daemon，验证内置 Kiro 注册、模型筛选、指定模型与 `xhigh`、任务完成、取消和恢复默认查找。本次只做版本一致性与 Git 差异检查，按要求不跑测试，未测覆盖率，未重新打包。
 - **此前原生对照**：原生包 Go 测试把思考标题、Shell 摘要两种辅助请求误判为缺项目上下文；原样失败，在临时 Go 测试 overlay 仅分流这两种请求后通过，未改包。
 - **此前全仓门禁（本次未重跑）**：`gate-fast` 首轮 Clippy 问题已修复并单独复测。库测试 3649 通过、13 忽略、2 失败：角色配置用例单独复测通过；`src/core/prompts/tests/load_test.rs:639` 的 PLAN 文案断言复测仍失败，基线 `e03558f7` 的技能文案已缺少目标句。集成并行 399/400，`tool_catalog_doc` 检出工具目录文档与渲染结果不一致；串行 112/112（含兼容入口），全仓门禁未通过。未改无关提示词、工具目录或断言。
 

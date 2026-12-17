@@ -62,6 +62,64 @@ fn cmd() -> Command {
     c
 }
 
+#[test]
+fn multica_status_is_read_only_and_never_treats_a_temporary_home_as_a_login_session() {
+    let home = tempfile::tempdir().unwrap();
+    let result = isolated_cmd(home.path())
+        .env("TOMCAT_AGENT_ACTIVE", "1")
+        .args(["multica", "status"])
+        .assert()
+        .failure();
+    let stderr = String::from_utf8_lossy(&result.get_output().stderr);
+    assert!(
+        stderr.contains("macOS") && stderr.contains("Windows"),
+        "{stderr}"
+    );
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn multica_native_launcher_routes_only_to_the_user_cli_and_preserves_exit_status() {
+    let root = tempfile::Builder::new()
+        .prefix("中文 & %TEMP% ")
+        .tempdir()
+        .unwrap();
+    let home = root.path();
+    let cli = home.join(".local/bin/tomcat.exe");
+    let entry = home.join(".tomcat/integrations/multica/kiro-acp-test.exe");
+    fs::create_dir_all(cli.parent().unwrap()).unwrap();
+    fs::create_dir_all(entry.parent().unwrap()).unwrap();
+    fs::copy(common::serve::cargo_bin_path(), &cli).unwrap();
+    fs::write(
+        &entry,
+        include_bytes!(concat!(env!("OUT_DIR"), "/kiro-acp.exe")),
+    )
+    .unwrap();
+    let launch = |args: &[&str]| {
+        common::serve::isolated_serve_command_with_binary(home, &entry)
+            .current_dir(home)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let version = launch(&["--version"]);
+    assert!(version.status.success(), "{version:?}");
+    assert!(String::from_utf8_lossy(&version.stdout).starts_with("tomcat-compat-kiro "));
+    let help = launch(&[
+        "acp",
+        "--trust-all-tools",
+        "--skills-dir",
+        r"C:\中文 a & b\",
+        "--help",
+    ]);
+    assert!(help.status.success(), "{help:?}");
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--trust-all-tools"));
+    let invalid = launch(&["acp", "--unsupported"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("--unsupported"));
+}
+
 fn serve_models_inventory(root: &Path) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
     fn visit(
         root: &Path,

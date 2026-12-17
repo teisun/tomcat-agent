@@ -104,6 +104,22 @@ fn assert_help(home: &Path, language: &str, args: &[&str]) -> String {
 }
 
 #[test]
+fn multica_help_localizes_actions_without_enabling_anything() {
+    for (language, expected) in [("en", "restored at login"), ("zh-CN", "登录时恢复")] {
+        let home = tempfile::tempdir().unwrap();
+        let result = command(home.path(), language)
+            .args(["multica", "--help"])
+            .assert()
+            .success();
+        let text = normalized(std::str::from_utf8(&result.get_output().stdout).unwrap());
+        for token in [expected, "status", "disable", "Kiro", "macOS", "Windows"] {
+            assert!(text.contains(token), "{text}");
+        }
+        assert!(entries(home.path()).is_empty());
+    }
+}
+
+#[test]
 fn help_and_parse_errors_preserve_tokens_without_creating_runtime_files() {
     for language in ["en", "zh-CN"] {
         for args in [&["--help"][..], &["acp", "--help"][..]] {

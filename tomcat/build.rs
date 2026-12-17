@@ -39,6 +39,40 @@ fn collect_files(dir: &Path, relative: &str, files: &mut Vec<(String, PathBuf)>)
     }
 }
 
+// Windows cannot exec a shebang. Ship a small, std-only argv forwarder inside the
+// CLI so standalone installs and platform VSIXes use exactly the same entry point.
+fn build_multica_launcher(out: &Path) {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    let source = "src/infra/platform/multica/launcher.rs";
+    println!("cargo:rerun-if-changed={source}");
+    let mut rustc = std::process::Command::new(std::env::var_os("RUSTC").expect("rustc"));
+    rustc
+        .arg(source)
+        .arg("--target")
+        .arg(std::env::var_os("TARGET").expect("target"));
+    if let Some(linker) = std::env::var_os("RUSTC_LINKER") {
+        rustc
+            .arg("-C")
+            .arg(format!("linker={}", linker.to_string_lossy()));
+    }
+    let flags = std::env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    let status = rustc
+        .args(flags.split('\x1f').filter(|s| !s.is_empty()))
+        .args([
+            "--edition=2021",
+            "-Copt-level=z",
+            "-Cpanic=abort",
+            "-Cstrip=symbols",
+            "-o",
+        ])
+        .arg(out.join("kiro-acp.exe"))
+        .status()
+        .expect("compile Multica launcher");
+    assert!(status.success(), "Multica launcher build failed");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let manifest_dir =
@@ -61,5 +95,6 @@ fn main() {
     }
     table.push_str("];\n");
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    build_multica_launcher(&out_dir);
     std::fs::write(out_dir.join("builtin_skills.rs"), table).expect("write builtin_skills.rs");
 }

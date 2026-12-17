@@ -33,7 +33,7 @@ export function buildSlashMenuSections(commands: readonly SharedSlashCommand[], 
 
 export function visibleSlashRows(sections: SlashMenuSection[], expandedGroups: ReadonlySet<string>): SlashMenuRow[] {
   return sections.flatMap((section) => {
-    const collapse = section.items.length > COLLAPSED_GROUP_LIMIT + 1 && !expandedGroups.has(section.id);
+    const collapse = section.id !== "terminal" && section.items.length > COLLAPSED_GROUP_LIMIT + 1 && !expandedGroups.has(section.id);
     const rows: SlashMenuRow[] = (collapse ? section.items.slice(0,COLLAPSED_GROUP_LIMIT) : section.items).map((item) => ({type:"item",id:item.id,item,groupId:section.id}));
     if (collapse) rows.push({type:"more",id:`more:${section.id}`,count:section.items.length-COLLAPSED_GROUP_LIMIT,groupId:section.id,title:section.title});
     return rows;

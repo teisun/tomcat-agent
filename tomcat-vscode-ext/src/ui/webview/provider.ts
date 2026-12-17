@@ -174,6 +174,7 @@ export interface TomcatWebviewProviderDeps {
   openSettings?(route?:import('../../shared/settingsProtocol').SettingsRoute, role?:import('../../shared/settingsProtocol').SubagentRole):void;
   reconnectServe?(): Promise<void>;
   restartServe?(): Promise<void>;
+  enableMultica?(): Promise<void>;
   showConnectionLogs?(): void;
   /** Surface a post-handshake bootstrap failure in the extension host's Output channel/UI. */
   reportBootstrapFailure?(error: Error): void;
@@ -2846,6 +2847,9 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         if (this.peekState().connectionStatus === "degraded") await this.retryBootstrap();
         // A rejected reconnect returns the supervisor to its fatal state, which this panel renders.
         else await this.deps.reconnectServe?.().catch(() => undefined);
+        return;
+      case "enableMultica":
+        await this.deps.enableMultica?.();
         return;
       case "restartSharedService":
         // As with reconnect, the supervisor publishes a failed restart to this panel.

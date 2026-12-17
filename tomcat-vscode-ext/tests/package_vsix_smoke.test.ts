@@ -173,6 +173,11 @@ describe("VSIX packaging", () => {
         expect(vsixManifest).toContain(`<DisplayName>${sourceMetadata.displayName}</DisplayName>`);
         for (const localeFile of ["readme.md", "README.zh.md"]) {
           const readme = await readText(`extension/${localeFile}`);
+          expect(readme).toMatch(/^## Multica .*Windows/m);
+          expect(readme).toContain("tomcat serve start");
+          for (const token of ["/multica", "tomcat multica status", "tomcat multica disable", "MULTICA_KIRO_PATH"]) {
+            expect(readme).toContain(token);
+          }
           expect(readme).toContain(`code --install-extension ${EXTENSION_ID}`);
           expect(readme).toContain("https://raw.githubusercontent.com/teisun/tomcat-agent/main/assets/tomcat-agent-box.png");
           expect(readme).toContain("https://github.com/teisun/tomcat-agent/blob/main/tomcat-vscode-ext/README.zh.md");

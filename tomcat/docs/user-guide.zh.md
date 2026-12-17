@@ -41,11 +41,20 @@ GitHub Release
    -> 在 Tomcat 设置里配置模型，然后开始聊（不必去终端跑 init）
 ```
 
-平台扩展会自动安装/更新统一默认入口 `~/.local/bin/tomcat`（Windows 为 `tomcat.exe`），再使用这个入口；包内文件只作安装素材。独立安装也使用同一位置，每次平台扩展激活都可能把它换回包内程序，包括更新的或同版本的开发构建，没有关闭维护的开关。Multica 沿用 PATH/登录 shell 发现；PATH 变化后请重新打开终端或桌面应用。
+平台扩展会自动安装/更新统一默认入口 `~/.local/bin/tomcat`（Windows 为 `tomcat.exe`），再使用这个入口；包内文件只作安装素材。独立安装也使用同一位置，每次平台扩展激活都可能把它换回包内程序，包括更新的或同版本的开发构建，没有关闭维护的开关。原生支持 Tomcat 的 Multica 沿用 PATH/登录 shell 发现；PATH 变化后请重新打开终端或桌面应用。
 
 扩展包选择、显式覆盖、卸载边界，以及设置页版本信息下方、断线也能用的**查看日志**入口，统一看：
 
 - [`tomcat-vscode-ext/README.zh.md`](../../tomcat-vscode-ext/README.zh.md)
+
+### 原版 Multica Desktop（macOS / Windows x64）
+
+确认公司允许、已登录 Multica、已配置 Tomcat 模型。使用已安装的 `~/.local/bin/tomcat`（Windows 为 `tomcat.exe`），直接执行 `tomcat multica`，或在本机 VS Code 的 Tomcat 聊天框单独提交 `/multica`。无需确认。内置 Kiro 的现有绑定会一起切换，可能影响同账号多个工作区；不替换终端的 `kiro-cli`。
+
+- **Windows**：设置保存在当前用户环境中，重启后不必重配。首次使用或重新登录后，先在 VS Code 打开 Tomcat，或在独立 PowerShell 运行 `tomcat serve start`，再从「开始」菜单打开 Multica。不要从旧终端启动。若仍未切换，保存工作后注销并重新登录 Windows。
+- **切换**：两者都没开就直接打开。若切换时正在运行（macOS 提示已生效时除外），先停派、等本机任务结束，在 Windows 系统托盘或 macOS 顶部菜单栏点 Multica →「停止本地 Daemon」→ 等「已停止」→「退出 Multica」→ 重新打开。若只有 Daemon 在运行，先打开客户端；已停止就跳过停止。若未自动上线，选「启动本地 Daemon」。仅关窗口或仅重启 Daemon 不够，不要用 `/restart`。
+- **确认**：`tomcat multica status` 在 Windows 只检查已保存的设置和入口；macOS 还检查运行中进程的启动环境。在「运行时」核对本机内置 Kiro 的 Tomcat 模型，用无敏感内容的小任务确认实际执行。macOS 可能提示「已添加后台项目」；该项目每次登录恢复 `MULTICA_KIRO_PATH` 后退出。在「登录项」中关闭它会阻止恢复。若 Multica 启动得更早，可能仍用真 Kiro 或找不到运行时，派单前先检查、必要时重新启用并按提示重开。
+- **撤销**：停派、等任务结束并检查绑定，运行 `tomcat multica disable`，按提示重开。关闭或卸载插件不会撤销。更多细节见[接入说明](architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。
 
 ### VS Code 首启与浏览器工具排障
 

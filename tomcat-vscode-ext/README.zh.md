@@ -49,13 +49,31 @@ Windows 上下载 `tomcat-vscode-ext-<版本>-win32-x64.vsix`，传入完整路�
 - 平台包每次激活都会把用户级入口与包内程序对齐；允许覆盖更新的独立/开发构建，也会识别同版本不同内容。内容相同则不写。界面和配置文件里都**没有自动维护开关**。
 - 激活不等安装，界面与日志先可用；第一次运行 CLI 前等待本次安装尝试和选路。维护有 30 秒超时，不弹确认、安装通知，也不主动打开输出面板。
 - 安装只复制程序并确保用户 PATH，不配置模型、不复制凭据或会话、不重启服务。PATH 失败会按非零退出/部分完成记录；VS Code 仍可能使用用户级绝对路径，但不能据此认定外部发现已经成功。
-- PATH 修改后请重新打开终端或桌面应用；已有进程仍保留旧环境。Multica 沿用现有 PATH/登录 shell 发现，不自动注入 `MULTICA_TOMCAT_PATH`。
+- PATH 修改后请重新打开终端或桌面应用；已有进程仍保留旧环境。原生支持 Tomcat 的 Multica 沿用现有 PATH/登录 shell 发现，不自动注入 `MULTICA_TOMCAT_PATH`。
 - 关闭 VS Code 或卸载扩展会保留用户级 CLI。纯扩展包没有安装素材，会记录跳过维护，仍需已有 CLI。
-- 持续使用开发构建时，让程序留在构建目录，用 `tomcat.path` 指定 VS Code、用 `MULTICA_TOMCAT_PATH` 指定 Multica。它们只选择运行程序，不关闭标准入口的维护。多个 VS Code 宿主应统一扩展版本，否则激活时可能互相换回各自携带的构建。
+- 持续使用开发构建时，让程序留在构建目录，用 `tomcat.path` 指定 VS Code、用 `MULTICA_TOMCAT_PATH` 指定原生支持 Tomcat 的 Multica。它们只选择运行程序，不关闭标准入口的维护。多个 VS Code 宿主应统一扩展版本，否则激活时可能互相换回各自携带的构建。
 
 排查安装问题：打开 **Tomcat 设置 → 通用**，点击左下角版本信息下面的**查看日志**（窄屏时与版本信息并排）。它直接打开已有 **Tomcat** 输出通道，安装尚未结束、CLI 不可用或服务断线时也能查看原始输出和退出信息；不新增跨重启日志历史。
 
 **更新文件不等于更新运行中的后台。** 安装不主动断开已有连接，服务版本不兼容仍由既有检查报错。需要切换后台时由你择机执行 `/restart` 或“重启共享服务（停止所有任务）”，维护不会替你重启。
+
+## Multica 接入（macOS / Windows x64）
+
+适用于原版 Multica Desktop 的内置 Kiro。先登录 Multica、在 Tomcat 配好模型，确认公司允许使用。**安装插件不会自动启用**。在运行 Multica 的电脑上，向本地 VS Code 的 Tomcat 聊天框单独提交 `/multica`，或在独立终端运行 `tomcat multica`。无二次确认，不调用模型。
+
+**Windows**：设置随当前用户保留，重启后不用重新配置。首次使用或重新登录后，先在 VS Code 打开 Tomcat，或在独立 PowerShell 运行 `tomcat serve start`。这是启动已有的共享服务，不会停止正在运行的任务。请从「开始」菜单打开 Multica，不要从旧终端启动。
+
+**切换时若 Multica 已运行**（macOS 提示已生效时除外），请手动操作。客户端和本地 Daemon（接任务的守护程序）都没运行时，直接打开 Multica 即可。
+
+1. 暂停派单，等本机 Multica 任务结束。若仅 Daemon 在运行，先打开 Multica。
+2. 点 Windows 系统托盘或 macOS 顶部菜单栏的 Multica 图标 →「停止本地 Daemon」，等显示「已停止」。已停止则跳过。
+3. 选「退出 Multica」，从「开始」菜单或 Mac 原图标重新打开。若未自动上线，选「启动本地 Daemon」。仅关窗口、仅重启 Daemon 或使用 Tomcat 的 `/restart` 都不能完成切换。
+
+`tomcat multica status` 在 Windows 上只检查已保存的设置和入口；macOS 还会检查运行中的启动环境。到「运行时」选择本机内置 Kiro，核对 Tomcat 模型；正式派单前用无敏感内容的小任务确认执行者。原有 Kiro 绑定也会切换，可能影响同账号的其他工作区。终端里的 `kiro-cli` 不变。
+
+macOS 可能提示「已添加后台项目」。它在登录时恢复 `MULTICA_KIRO_PATH` 后退出。若在「登录项」关闭它则不再自动恢复；若系统抢先打开 Multica，可能仍用真 Kiro 或找不到运行时。请先检查 `status`，必要时重新启用并按提示重开。
+
+**撤销**：先停派、等待任务结束并检查绑定，执行 `tomcat multica disable` 后按提示重开。卸载插件不会撤销。
 
 ## 模型服务、费用与数据
 

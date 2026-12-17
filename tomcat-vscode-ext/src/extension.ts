@@ -1,10 +1,10 @@
 import * as fs from "node:fs/promises";
 import { editorSearchPath } from "./serveClient/editorSearchPath";
 import * as path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileOptionsWithStringEncoding } from "node:child_process";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
-import { normalizeLocale, setLocale, subscribeLocale, t, type MessageKey } from "./shared/i18n";
+import { getLocale, normalizeLocale, setLocale, subscribeLocale, t, type MessageKey } from "./shared/i18n";
 
 import {
   TOMCAT_ADD_FILE_TO_CHAT_COMMAND,
@@ -33,6 +33,7 @@ import {
 } from "./constants";
 import {
   resolveTomcatExecutable,
+  userExecutablePath,
   type ResolvedTomcatExecutable,
 } from "./config/resolveTomcatExecutable";
 import { installUserCli } from "./config/installUserCli";
@@ -559,9 +560,11 @@ async function ensureBundledExecutable(
 
 export async function openExtensionGuide(
   context: vscode.ExtensionContext,
+  section?: "multica",
 ): Promise<void> {
   // vsce normalizes the published README to readme.md; source checkouts keep README.md.
-  let guidePath = path.join(context.extensionPath, "readme.md");
+  const chinese = section === "multica" && getLocale() === "zh-CN";
+  let guidePath = path.join(context.extensionPath, chinese ? "README.zh.md" : "readme.md");
   try {
     await fs.access(guidePath);
   } catch (error) {
@@ -569,7 +572,53 @@ export async function openExtensionGuide(
     guidePath = path.join(context.extensionPath, "README.md");
   }
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(guidePath));
+  if (section === "multica") {
+    const line = document.getText().split(/\r?\n/).findIndex(text => text.startsWith("## Multica "));
+    if (line >= 0) {
+      await vscode.window.showTextDocument(document, { preview: true, selection: new vscode.Range(line, 0, line, 0) });
+      return;
+    }
+  }
   await vscode.window.showTextDocument(document, { preview: true });
+}
+
+/** One in-flight CLI call per window; dismissing a notification never gates the next command. */
+export function multicaAction(
+  context: vscode.ExtensionContext,
+  history: PromptRecord[],
+  installation: Promise<void>,
+  run: (file: string, args: string[], options: ExecFileOptionsWithStringEncoding) => Promise<{ stdout: string }> = execFileAsync,
+  platform = process.platform,
+): () => Promise<void> {
+  let busy = false;
+  return async () => {
+    if (busy) return;
+    if (vscode.env.remoteName || (platform !== "darwin" && platform !== "win32")) {
+      void showWarningMessage(history, t("host.multica.local"));
+      return;
+    }
+    busy = true;
+    try {
+      await installation;
+      const file = userExecutablePath(platform, process.env);
+      if (!file || !path.isAbsolute(file)) throw new Error("Missing user CLI");
+      const { stdout } = await run(file, ["multica"], {
+        timeout: platform === "win32" ? 30_000 : 10_000,
+        windowsHide: true, encoding: "utf8", env: { ...process.env, TOMCAT__UI__LANGUAGE: getLocale() },
+      });
+      const summary = stdout.split(/\r?\n/, 1)[0].trim();
+      if (!summary) throw new Error("Missing CLI result");
+      void showPromptMessage(history, "info", summary, ["host.multica.steps"])
+        .then(action => action === "host.multica.steps" ? openExtensionGuide(context, "multica") : undefined)
+        .catch(() => showWarningMessage(history, t("host.multica.check")));
+    } catch (error) {
+      const { killed, stderr } = error as { killed?: boolean; stderr?: string };
+      const detail = stderr?.split(/\r?\n/, 1)[0].trim();
+      void showWarningMessage(history, killed ? t("host.multica.check") : detail || t("host.multica.unavailable"));
+    } finally {
+      busy = false;
+    }
+  };
 }
 
 async function resolveExecutable(): Promise<ResolvedTomcatExecutable> {
@@ -854,6 +903,7 @@ export async function activate(
     openSettings: (route,role) => settingsPanel.reveal(route ?? "general",role),
     reconnectServe: async () => { await runtimeReady; await supervisor.reconnect(); },
     restartServe: async () => { await vscode.commands.executeCommand(TOMCAT_RESTART_COMMAND); },
+    enableMultica: multicaAction(context, promptHistory, installation),
     showConnectionLogs: () => output.show(true),
     refreshPlanPreview: (planId, path, state) =>
       planPreviewProvider.refreshFromServeEvent(planId, path, state),

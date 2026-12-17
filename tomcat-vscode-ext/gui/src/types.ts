@@ -564,7 +564,7 @@ export type HostToWebviewFrame =
 export type WebviewIntent =
   | Extract<import('../../src/ui/webview/protocol').WebviewIntent,{type:'stopBackground'|'viewChild'|'closeChild'|'olderChild'}>
   | Extract<import("../../src/ui/webview/protocol").WebviewIntent, { type: "pong" }>
-  | Extract<import("../../src/ui/webview/protocol").WebviewIntent, { type: "retryConnection" | "restartSharedService" | "viewConnectionLogs" | "openFolder" }>
+  | Extract<import("../../src/ui/webview/protocol").WebviewIntent, { type: "retryConnection" | "restartSharedService" | "enableMultica" | "viewConnectionLogs" | "openFolder" }>
   | { messageId: string; type: "deleteSession"; data: { sessionId: string } }
   | { messageId: string; type: "setSessionPinned"; data: { sessionId: string; pinned: boolean } }
   | Extract<import("../../src/ui/webview/protocol").WebviewIntent, { type: "queueAction" }>

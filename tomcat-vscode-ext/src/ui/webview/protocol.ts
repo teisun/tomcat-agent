@@ -865,6 +865,7 @@ export type WebviewIntent =
   | { messageId: string; type: "openFolder" }
   | { messageId: string; type: "retryConnection" }
   | { messageId: string; type: "restartSharedService" }
+  | { messageId: string; type: "enableMultica" }
   | { messageId: string; type: "viewConnectionLogs" }
   | {
       messageId: string;
@@ -1351,6 +1352,8 @@ export function isWebviewIntent(value: unknown): value is WebviewIntent {
       );
     case "openPlanFile":
       return isRecord(value.data) && isString(value.data.path);
+    case "enableMultica":
+      return value.data === undefined;
     case "openFolder":
     case "retryConnection":
     case "restartSharedService":

@@ -9,6 +9,11 @@ import {
 } from "../protocol";
 
 describe("shared slash intents", () => {
+  it("accepts only the parameterless Multica intent", () => {
+    const intent = {type:"enableMultica",messageId:"local"};
+    expect(isWebviewIntent(intent)).toBe(true);
+    expect(isWebviewIntent({...intent,data:{args:["disable"]}})).toBe(false);
+  });
   it.each([{text:"/reload",sessionId:"s1"},{text:"/install './p' agent",sessionId:null},{text:"/reload"}])("accepts a text-only command shape: %j", (data) => {
     expect(isWebviewIntent({type:"runSlashCommand",messageId:"slash-1",data})).toBe(true);
   });

@@ -10,6 +10,7 @@ pub(crate) mod init_model_wizard;
 mod localization;
 mod model_cmd;
 mod models_toml;
+mod multica_cmd;
 mod package_cmd;
 mod pathrules_cmd;
 mod plugin_cmd;
@@ -60,6 +61,14 @@ pub(crate) use plugin_cmd::{
 };
 
 #[derive(Subcommand, Debug)]
+pub enum MulticaSub {
+    /// 只读检查本机设置；macOS 还会检查运行中 Multica 的启动环境
+    Status,
+    /// 撤销 Tomcat 管理的 Multica 设置，恢复默认查找
+    Disable,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum CompatSub {
     /// 使用 Multica 的 Kiro 协议接入 Tomcat
     #[command(subcommand, version)]
@@ -103,6 +112,11 @@ pub enum Commands {
         /// 同时将用户命令目录加入 PATH
         #[arg(long)]
         add_to_path: bool,
+    },
+    /// 让本机 Multica 的内置 Kiro 使用 Tomcat（macOS 和 Windows，登录时恢复，可能影响多个工作区）
+    Multica {
+        #[command(subcommand)]
+        sub: Option<MulticaSub>,
     },
     /// 检测运行环境、QuickJS 资源与配置合法性，输出修复建议
     Doctor,
@@ -525,6 +539,7 @@ fn nested_agent_invocation_active() -> bool {
 fn nested_invocation_mutates_state(cmd: &Commands) -> bool {
     match cmd {
         Commands::Init | Commands::SelfInstall { .. } => true,
+        Commands::Multica { sub } => !matches!(sub, Some(MulticaSub::Status)),
         Commands::Doctor => false,
         Commands::Config { sub } => !matches!(sub, ConfigSub::Get { .. }),
         Commands::Session { sub } => matches!(
@@ -614,6 +629,7 @@ pub fn run_cli() -> Result<(), AppError> {
         Some(Commands::SelfInstall { add_to_path }) => {
             return self_install_cmd::run_self_install(*add_to_path);
         }
+        Some(Commands::Multica { sub }) => return multica_cmd::run(sub.as_ref()),
         Some(Commands::Doctor) => return run_doctor(),
         _ => {}
     }
@@ -697,6 +713,7 @@ pub fn run_cli() -> Result<(), AppError> {
     match cmd {
         Commands::Init => unreachable!("init handled before config load"),
         Commands::SelfInstall { .. } => unreachable!("self-install handled before config load"),
+        Commands::Multica { .. } => unreachable!("multica handled before config load"),
         Commands::Doctor => unreachable!("doctor handled before config load"),
         Commands::Config { sub } => run_config(sub, &cfg),
         Commands::Session { sub } => run_session(sub, &cfg),

@@ -362,14 +362,14 @@ fn ensure_bash_profile_sources_profile_and_bashrc(home: &Path) -> bool {
 
 /// 生产代码使用的用户环境变量子键；测试传临时子键。
 #[cfg(windows)]
-const USER_ENVIRONMENT_KEY: &str = "Environment";
+pub(super) const USER_ENVIRONMENT_KEY: &str = "Environment";
 
 #[cfg(windows)]
-const ERROR_FILE_NOT_FOUND_HRESULT: i32 = 0x8007_0002_u32 as i32;
+pub(super) const ERROR_FILE_NOT_FOUND_HRESULT: i32 = 0x8007_0002_u32 as i32;
 
 /// `dirs::home_dir` 在 Windows 读系统登记的用户目录，不看 HOME/USERPROFILE。
 #[cfg(windows)]
-fn is_system_user_home(home: &Path) -> bool {
+pub(super) fn is_system_user_home(home: &Path) -> bool {
     let canonical = |path: &Path| canonicalize(path).ok();
     dirs::home_dir()
         .and_then(|system| canonical(&system))
@@ -450,7 +450,7 @@ fn add_to_user_path(subkey: &str, entry: &str) -> windows_registry::Result<bool>
 
 /// 通知资源管理器等程序重新读取环境变量，之后新开的终端才能看到新 PATH；失败不影响结果。
 #[cfg(windows)]
-fn broadcast_environment_change() {
+pub(super) fn broadcast_environment_change() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
     };

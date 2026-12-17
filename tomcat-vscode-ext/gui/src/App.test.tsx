@@ -658,6 +658,30 @@ describe("shared slash submission and command waiting", () => {
     await act(async () => { fireEvent.paste(screen.getByTestId("composer-input"), {clipboardData:{getData:()=>text}}); });
     fireEvent.click(screen.getByTestId("send-button"));
   };
+  it("completes /multica without executing and submits one local intent", async () => {
+    const { postMessage } = mount(undefined, "en"); await ready();
+    await act(async () => { fireEvent.paste(screen.getByTestId("composer-input"), {clipboardData:{getData:()=>"/mul"}}); });
+    const option = screen.getByRole("option", {name:/\/multica/});
+    await act(async () => { fireEvent.mouseDown(option); fireEvent.click(option); });
+    expect(screen.getByTestId("composer-input").textContent).toBe("/multica ");
+    expect(postMessage.mock.calls.some(([m]) => m.type === "enableMultica")).toBe(false);
+    fireEvent.click(screen.getByTestId("send-button"));
+    const messages = postMessage.mock.calls.map(([m])=>m);
+    expect(messages.filter(m => m.type === "enableMultica")).toHaveLength(1);
+    expect(messages[messages.findIndex(m => m.type === "enableMultica")-1]).toMatchObject({type:"syncComposerDraft", data:{text:""}});
+    expect(messages.some(m => ["prompt","queueAction","restartSharedService","runSlashCommand"].includes(m.type))).toBe(false);
+  });
+  it.each(["/multica", "/multica now"])("only intercepts exact local text: %s", async text => {
+    const { postMessage } = mount(); await ready(); await submit(text);
+    expect(postMessage.mock.calls.some(([m])=>m.type === "enableMultica")).toBe(text === "/multica");
+    expect(postMessage.mock.calls.some(([m])=>m.type === "prompt")).toBe(text !== "/multica");
+  });
+  it("does not switch Multica when an attachment is present", async () => {
+    const {postMessage} = mount();
+    await ready({pendingAttachments:[{id:"image",label:"image.png",blobSha:"a".repeat(64),filename:"image.png",kind:"image",mimeType:"image/png",bytes:10}]});
+    await submit("/multica");
+    expect(postMessage.mock.calls.some(([m])=>m.type === "enableMultica")).toBe(false);
+  });
   it("offers restart only as text completion until Send is clicked", async () => {
     const { postMessage } = mount(undefined, "en"); await ready();
     await act(async () => { fireEvent.paste(screen.getByTestId("composer-input"), { clipboardData: { getData: () => "/" } }); });
@@ -728,6 +752,7 @@ describe("shared slash submission and command waiting", () => {
     const menu = screen.getByTestId("slash-command-menu");
     expect(within(menu).getByText("/reload")).toBeTruthy();
     expect(within(menu).queryByText("/restart")).toBeNull();
+    expect(within(menu).queryByText("/multica")).toBeNull();
   });
   it.each(["/reload", "/install './folder with space' agent"])("routes plain leading command without a transcript user message: %s", async (text) => {
     const {postMessage} = mount(); await ready(); await submit(text);

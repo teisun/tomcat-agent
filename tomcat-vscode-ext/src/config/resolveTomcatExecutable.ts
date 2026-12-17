@@ -131,7 +131,7 @@ async function lookupOnLoginShellPath(
   return undefined;
 }
 
-function userExecutablePath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | undefined {
+export function userExecutablePath(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string | undefined {
   const home = env.HOME ?? env.USERPROFILE;
   return home ? path.join(home, ".local", "bin", platform === "win32" ? "tomcat.exe" : TOMCAT_EXECUTABLE_NAME) : undefined;
 }

@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildSlashMenuSections, matchSlashCommand } from "./slashMenu";
+import { buildSlashMenuSections, matchSlashCommand, visibleSlashRows } from "./slashMenu";
 import { reconcileSessionSnapshot, reconcileStateSnapshot } from "./stateReconcile";
 import type { WebviewSessionSnapshot, WebviewStateSnapshot } from "./types";
 const commands = ["reload", "install", "uninstall"].map((name) => ({name, usage:`/${name}`, summary:name}));
 
 describe("slash menu and dispatch", () => {
+  it("keeps all five terminal commands visible", () => {
+    const local = ["restart", "multica"].map(name => ({name,usage:`/${name}`, summary:name}));
+    const rows = visibleSlashRows(buildSlashMenuSections([...commands, ...local]), new Set());
+    expect(rows.map(row => row.id)).toEqual(["terminal:reload", "terminal:install", "terminal:uninstall", "terminal:restart", "terminal:multica"]);
+  });
   it("keeps the Terminal section and backend order for legacy services", () => {
     const sections = buildSlashMenuSections(commands);
     expect(sections.map((section) => section.title)).toEqual(["Terminal"]);

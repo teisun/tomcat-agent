@@ -9,6 +9,7 @@ mod environment;
 mod executable;
 mod fs;
 pub(crate) mod local_socket;
+pub(crate) mod multica;
 mod paths;
 #[cfg(windows)]
 mod private_acl;

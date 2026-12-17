@@ -1,15 +1,31 @@
 # 用原版 Multica 调用 Tomcat
 
 ```text
-Multica 自定义运行时（类型 kiro）
-  → tomcat compat kiro acp → 本机 Tomcat 共享服务
+本机内置 Kiro（用户启用）→ kiro-acp ─┐
+管理员自定义运行时（类型 kiro）───────┴→ tomcat compat kiro acp → 本机 Tomcat 共享服务
                                ├─ 模型探测：只读，不开会话
                                └─ 任务：新建或恢复 → 设置模型和档位 → 执行
 ```
 
 这是一条独立于 [原生接入包](./multica-tomcat-acp-integration/README.md) 的路径。无需安装或登录 Kiro，不应用 Multica 补丁，不改表结构。保存配置、执行任务仍会写入 Multica 现有表。界面可显示 Tomcat，协议、监控和技能目录按 Kiro 归类。此模式不实现完整 Kiro CLI，不承诺执行中插话。
 
-## 1. 配置执行机
+## 1. 配置执行机：两种方式选一种
+
+### 原版 Desktop 的内置 Kiro（macOS / Windows x64，普通成员）
+
+先登录工作区，确认公司允许、Tomcat 模型可用，检查现有 Kiro 绑定并暂停派单。提交 `/multica` 或执行 `tomcat multica`，不弹确认。`MULTICA_KIRO_PATH` 只接收可执行路径。专用入口给用户级 Tomcat 增加 `compat kiro` 前缀，不改 PATH、`kiro-cli` 或管理员配置。同一登录环境下其他工作区也可能受影响，不能在同一个内置 Kiro 中同时调度两个后端。
+
+- **macOS**：`~/.tomcat/integrations/multica/kiro-acp` 通过 `exec` 调用 CLI。当前 GUI 登录域通过 `launchctl setenv MULTICA_KIRO_PATH` 选中它，以后由 `~/Library/LaunchAgents/com.tomcat.multica.plist` 每次登录恢复一次。
+- **Windows**：CLI 将内嵌的原生 `kiro-acp-<SHA256>.exe` 写入同一专用目录，设置 `HKCU\Environment` 中的 `MULTICA_KIRO_PATH` 并通知资源管理器。当前用户下次登录无需重配，无管理员权限要求。不走 `cmd.exe`：入口按自身位置定位 `.local\bin\tomcat.exe`，保留参数、标准流和退出码，去除 `=C:` 等隐藏盘符条目，不驻留、不处理协议。用户 CLI 更新无需替换入口。
+- **Windows 冷启动**：原版 0.16.0 的 `server/pkg/agent/proc_windows.go` 用 Job 管理进程树，可能不允许从任务中独立拉起共享服务。首次使用或重新登录后，先在 VS Code 打开 Tomcat 或从独立 PowerShell 运行 `tomcat serve start`，再从「开始」菜单打开 Multica。此命令幂等，不是 `restart`。本接入不会自动启动、重启服务或添加开机任务。
+
+`tomcat multica status` 只读检查入口和已保存设置，macOS 还会核对当前登录域、原版 Desktop 主程序及其 Daemon 的启动环境，**不是任务执行证明**。若 Windows 切换时已在运行，或 macOS 提示旧设置，等任务结束后按[操作指南](../../user-guide.zh.md)停止本地 Daemon、完全退出并重开客户端，必要时启动本地 Daemon。到「运行时」核对本机 Kiro 的模型，用无敏感任务核实执行者。停派、完成任务并处理原绑定后，用 `tomcat multica disable` 撤销，再按提示重开。没有安装真 Kiro 时，恢复默认不代表仍有 Kiro 可用。
+
+**以下端到端验证仅覆盖 macOS Intel**，临时登录项在 GUI 域恢复测试变量，通过独立的 `open` 启动测试应用，设置前、恢复后、清理后分别为无值、匹配、无值，未继承终端专用对照变量。不是实际重启测试。若关闭登录项或系统先恢复 Multica，可能漏发现或误用真 Kiro，正式派单前需检查。
+
+在独立 HOME、具名 profile、专用健康端口、临时 PostgreSQL 和本地模型下，用 v0.13.0 源码服务端（`35b54a374`）普通成员和 Desktop 0.16.0 内置 Daemon（`122478446`）验证：测试启动器给子进程传入专用入口，内置 `kiro` 私有注册，无自定义 Profile，版本 `tomcat-compat-kiro 0.2.26`。只列出有凭据的两个模型，显式 B + `xhigh` 的任务完成，长任务取消后确认写进程退出、文件停增。启用时同名 Kiro 替身调用为零，去掉变量重开隔离 Daemon 后恢复调用。此处验证的是原版 Daemon 路由，不在正式账号执行启用或撤销，不涉及公司任务。复测时使用单独的环境和启动参数，不能仅靠临时 HOME 隔离 `launchctl`。
+
+### 独立自定义 Profile（管理员）
 
 1. 在 daemon 所在机器、同一操作系统账号下准备包含此功能的 Tomcat 构建，保存可用的模型和凭据。使用绝对路径检查 `tomcat compat kiro --version` 和 `tomcat compat kiro acp --help`。本次开发构建自报 `0.2.24`；同版本号的旧安装不一定有此命令。若已有共享服务无法回显兼容设置，先排空工作，再由维护者升级服务；CLI 不会自动重启。
 2. 确保 Multica daemon 已在目标工作区上线，且满足原版的内置运行时探测要求。创建自定义 Profile 不会自动安装软件，也不能替代 daemon 首次注册。验证环境使用独立的内置版本探测夹具，未验证空白机器只装 Tomcat 能否启动 daemon。

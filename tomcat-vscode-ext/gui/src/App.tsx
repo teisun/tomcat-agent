@@ -1255,7 +1255,7 @@ function submitPrompt(
   onSubmitted: (pending: PendingComposerSubmission) => void,
   slashNames: readonly string[],
   hasAttachments: boolean,
-  onRestart: () => void,
+  onLocalCommand: (type: "restartSharedService" | "enableMultica") => void,
   captured?: { draft: ComposerDraft; attachmentIds: string[] },
 ): void {
   const draft = captured?.draft ?? composer?.getDraft() ?? EMPTY_DRAFT;
@@ -1263,9 +1263,10 @@ function submitPrompt(
     return;
   }
   const plainCommand = !hasAttachments && draft.segments.every((segment) => segment.type === "text");
-  if (plainCommand && !captured?.attachmentIds.length && draft.text.trim() === "/restart") {
+  const command = draft.text.trim();
+  if (plainCommand && !captured?.attachmentIds.length && (command === "/restart" || command === "/multica")) {
     composer?.clear();
-    onRestart(); // Sync the cleared draft before the host disconnects, never enqueue a prompt.
+    onLocalCommand(command === "/restart" ? "restartSharedService" : "enableMultica");
     return;
   }
   if (plainCommand && matchSlashCommand(draft.text, slashNames)) {
@@ -2599,9 +2600,9 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
       flushComposerDraft();
       const submit = (captured?: { draft: ComposerDraft; attachmentIds: string[] }) => submitPrompt(vscodeApi, composerRef.current, sessionId, true, pending => {
         pendingComposerSubmissionRef.current.set(pending.messageId, { ...pending, revision: sessionId ? localDraftRevisionsRef.current.get(sessionId) ?? 0 : 0 });
-      }, state.slashCommands?.map(c => c.name) ?? [], (activeSession?.pendingAttachments.length ?? 0) > 0 || !!(sessionId && composerWorkRegistryRef.current.pendingCount(sessionId)), () => {
+      }, state.slashCommands?.map(c => c.name) ?? [], (activeSession?.pendingAttachments.length ?? 0) > 0 || !!(sessionId && composerWorkRegistryRef.current.pendingCount(sessionId)), type => {
         flushComposerDraft(sessionId);
-        postIntent(vscodeApi, "restartSharedService");
+        postIntent(vscodeApi, type);
       }, captured);
       const cutoff = sessionId ? composerWorkRegistryRef.current.cutoff(sessionId) : 0;
       const ids = sessionId ? composerWorkRegistryRef.current.pendingIds(sessionId, cutoff) : [];
@@ -2909,7 +2910,11 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
         <div className="tc-footer__composer" data-testid="composer-area">
           <div className="tc-main-composer" hidden={!!queueEditingItem} data-testid="main-composer-draft">
             <ComposerSurface {...composerProps} canPrompt={composerProps.canPrompt && !queueEditingItem} ref={composerRef}
-              slashCommands={[...(state.slashCommands ?? []), { name: "restart", usage: "/restart", summary: t("host.action.restartSharedService") }]} />
+              slashCommands={[
+                ...(state.slashCommands ?? []),
+                { name: "restart", usage: "/restart", summary: t("host.action.restartSharedService") },
+                { name: "multica", usage: "/multica", summary: t("slash.multicaSummary") },
+              ]} />
           </div>
           {queueEditingItem && activeSession ? <QueuedMessageEditor
             key={`${activeSession.sessionId}:${queueEditingItem.userMessageId}`}
