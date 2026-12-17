@@ -412,10 +412,10 @@ overview: Updated overview.
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "tomcat-plan-home-"));
     tempDirs.push(dir);
     const previousHome = process.env.HOME;
-    // os.homedir() reads USERPROFILE on Windows and HOME elsewhere.
+    // Tomcat honors the isolated HOME even when Windows has a different USERPROFILE.
     const previousUserProfile = process.env.USERPROFILE;
     process.env.HOME = dir;
-    process.env.USERPROFILE = dir;
+    process.env.USERPROFILE = path.join(dir, "different-profile");
     try {
       const planPath = path.join(dir, "demo.plan.md");
       await fs.writeFile(
@@ -430,6 +430,10 @@ goal: Home-expanded plan
       const cache = new Map<string, { mtimeMs: number; overview?: string; title?: string }>();
       const metadata = await readPlanMetadata("~/demo.plan.md", cache);
       expect(metadata).toEqual({ title: "Home-expanded plan" });
+      expect(cache.has(planPath)).toBe(true);
+      expect(await readPlanMetadata("$HOME/demo.plan.md", cache)).toMatchObject(metadata);
+      expect(await readPlanMetadata("demo.plan.md", cache)).toEqual({});
+      expect(await readPlanMetadata("~/missing.plan.md", cache)).toEqual({});
     } finally {
       for (const [key, value] of [["HOME", previousHome], ["USERPROFILE", previousUserProfile]] as const) {
         if (value === undefined) {
@@ -2704,6 +2708,26 @@ describe("plan preview auto-open after review", () => {
         handleServeEvent(event: Record<string, unknown>): Promise<void>;
       }
     ).handleServeEvent(event);
+
+  it("uses the same absolute path for manual and automatic preview fallback; rejects relative plans", async () => {
+    const openWith = vi.fn().mockRejectedValue(new Error("no preview"));
+    const showFile = vi.fn().mockResolvedValue(undefined);
+    const error = vi.spyOn(vscode.window, "showErrorMessage").mockResolvedValue(undefined);
+    const provider = makeProvider(openWith, showFile);
+    const home = path.join(os.tmpdir(), "测试 home");
+    vi.stubEnv("HOME", home);
+    try {
+      for (const file of ["demo.plan.md", "~/demo.plan.md"]) {
+        await provider.dispatchTestIntent({ type: "openPlanFile", messageId: file, data: { path: file } });
+        await emit(provider, { path: file, planId: "p", sessionId: "s1", type: "plan.create" });
+        await emit(provider, { planId: "p", sessionId: "s1", type: "plan.review" });
+      }
+      expect(error).toHaveBeenCalledTimes(1);
+      const expected = path.join(home, "demo.plan.md");
+      expect(openWith.mock.calls).toEqual([[expected, "tomcat.planPreview"], [expected, "tomcat.planPreview"]]);
+      expect(showFile.mock.calls).toEqual([[expected], [expected]]);
+    } finally { vi.unstubAllEnvs(); error.mockRestore(); provider.dispose(); }
+  });
 
   it("records plan.create and opens once when plan.review arrives", async () => {
     const openWith = vi.fn().mockResolvedValue(undefined);

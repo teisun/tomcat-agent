@@ -1,4 +1,4 @@
-import * as os from "node:os";
+import { expandHomePath } from "../../shared/homePath";
 import * as path from "node:path";
 
 import * as vscode from "vscode";
@@ -63,13 +63,8 @@ function normalizePath(value: string): string {
 }
 
 function resolveCandidatePath(value: string, relativeBase?: string): string {
-  const trimmed = value.trim();
-  if (path.isAbsolute(trimmed)) {
-    return path.normalize(trimmed);
-  }
-  if (trimmed.startsWith("~/")) {
-    return path.join(os.homedir(), trimmed.slice(2));
-  }
+  const trimmed = expandHomePath(value.trim());
+  if (path.isAbsolute(trimmed)) return path.normalize(trimmed);
   if (relativeBase) {
     return path.resolve(relativeBase, trimmed);
   }

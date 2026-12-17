@@ -11,6 +11,10 @@ export function sseDelta(content: string): ScriptedPart {
 export function sseFinish(reason: string): ScriptedPart {
   return { body: `data: ${JSON.stringify({ choices: [{ finish_reason: reason }] })}\n\n` };
 }
+export function sseUsage(input: number, output: number, read: number): ScriptedPart {
+  const usage = { prompt_tokens: input, completion_tokens: output, total_tokens: input + output, prompt_tokens_details: { cached_tokens: read } };
+  return { body: `data: ${JSON.stringify({ choices: [], usage })}\n\n` };
+}
 export function sseDone(): ScriptedPart { return { body: "data: [DONE]\n\n" }; }
 export function sseToolCall(id: string, name: string, argsJson: string): ScriptedPart {
   return { body: `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name, arguments: argsJson } }] } }] })}\n\n` };

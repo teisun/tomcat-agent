@@ -37,7 +37,20 @@ fn background_explorer_finishes_inside_original_acp_prompt() {
     let server = common::serve::spawn_routed_openai_stream_server(move |req| {
         let msgs = &req["messages"];
         let system = msgs[0]["content"].as_str().unwrap_or_default();
-        let answer = |s: &str| response(vec![sse_delta(s), sse_finish("stop"), sse_done()]);
+        let answer = |s: &str| {
+            response(vec![
+                sse_delta(s),
+                sse_finish("stop"),
+                common::serve::ScriptedPart {
+                    delay_ms: 0,
+                    body: format!(
+                        "data: {}\n\n",
+                        json!({"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}})
+                    ),
+                },
+                sse_done(),
+            ])
+        };
         if system.starts_with("You are an Explorer subagent") {
             let start = std::time::Instant::now();
             while !gate.load(Ordering::Acquire) && start.elapsed() < WAIT {
@@ -76,6 +89,10 @@ fn background_explorer_finishes_inside_original_acp_prompt() {
     release.store(true, Ordering::Release);
     let frames = host.recv_until(WAIT, |f| f["id"] == "investigation");
     assert_eq!(ok(&frames)["stopReason"], "end_turn");
+    assert!(
+        ok(&frames).get("usage").is_none(),
+        "standard ACP does not opt into Kiro metering"
+    );
     assert!(text(&frames, "agent_message_chunk").contains("Combined findings"));
     let updates: Vec<_> = frames.iter().map(|f| &f["params"]["update"]).collect();
     assert!(updates

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isPreviewRewindResponse, rewindErrorDetail } from "../../shared/messageEditProtocol";
 import { layoutInsetStyle } from "./layoutInsets";
 import { withOccurrence } from "../../shared/composerOccurrences";
+import { resolvePlanPath } from "../../shared/homePath";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -412,6 +413,7 @@ function shouldReconcileSessionState(event: ServeEvent): boolean {
   return (
     event.type === "agent_start" ||
     event.type === "agent_end" ||
+    event.type === "agent_idle" ||
     event.type === "agent_interrupted" ||
     event.type === "turn_end" ||
     event.type === "plan.complete" ||
@@ -440,19 +442,6 @@ type PlanMetadataCacheEntry = {
   title?: string;
 };
 
-function expandHomePath(filePath: string): string {
-  if (filePath === "~") {
-    return os.homedir();
-  }
-  if (filePath.startsWith("~/")) {
-    return path.join(os.homedir(), filePath.slice(2));
-  }
-  if (filePath.startsWith("$HOME/")) {
-    return path.join(os.homedir(), filePath.slice("$HOME/".length));
-  }
-  return filePath;
-}
-
 export function parsePlanFrontmatter(
   text: string,
 ): Pick<WebviewPlanFileCard, "overview" | "title"> {
@@ -471,23 +460,24 @@ export async function readPlanMetadata(
   filePath: string,
   cache: Map<string, PlanMetadataCacheEntry>,
 ): Promise<Pick<WebviewPlanFileCard, "overview" | "title">> {
-  const resolvedPath = expandHomePath(filePath);
+  const resolvedPath = resolvePlanPath(filePath);
+  if (!resolvedPath) return {};
   try {
     const stat = await fs.promises.stat(resolvedPath);
-    const cached = cache.get(filePath);
+    const cached = cache.get(resolvedPath);
     if (cached && cached.mtimeMs === stat.mtimeMs) {
       return cached;
     }
 
     const text = await fs.promises.readFile(resolvedPath, "utf8");
     const metadata = parsePlanFrontmatter(text);
-    cache.set(filePath, {
+    cache.set(resolvedPath, {
       ...metadata,
       mtimeMs: stat.mtimeMs,
     });
     return metadata;
   } catch {
-    cache.delete(filePath);
+    cache.delete(resolvedPath);
     return {};
   }
 }
@@ -3023,12 +3013,17 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         }
         return;
       }
-      case "openPlanFile":
+      case "openPlanFile": {
+        const resolved = resolvePlanPath(intent.data.path);
+        if (!resolved) {
+          await vscode.window.showErrorMessage(t("host.planPathInvalid", { path: intent.data.path }));
+          return;
+        }
         try {
-          await this.deps.ide.openWith(intent.data.path, "tomcat.planPreview");
+          await this.deps.ide.openWith(resolved, "tomcat.planPreview");
         } catch (error) {
           try {
-            await this.deps.ide.showFile(intent.data.path);
+            await this.deps.ide.showFile(resolved);
           } catch {
             const sessionId = this.peekState().activeSessionId;
             if (sessionId) {
@@ -3042,6 +3037,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           }
         }
         return;
+      }
       case "answerQuestion": {
         const pending = this.pendingQuestions.get(
           `${intent.data.sessionId}\0${intent.data.requestId}`,
@@ -3184,7 +3180,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
   private async maybeAutoOpenPlanPreview(event: ServeEvent): Promise<void> {
     if (event.type === "plan.create") {
       const planId = "planId" in event && typeof event.planId === "string" ? event.planId : "";
-      const path = "path" in event && typeof event.path === "string" ? event.path : "";
+      const path = "path" in event && typeof event.path === "string" ? resolvePlanPath(event.path) : undefined;
       if (planId && path && !this.autoOpenedPlanPaths.has(path)) {
         this.pendingPlanOpenByPlanId.set(planId, path);
       }

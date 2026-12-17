@@ -301,6 +301,13 @@ pub(super) async fn run_request_once(
     // 先发 MessageEnd，调用方仅需补 partial assistant 落盘与 make_aborted。
     let outcome = stream_handler::run_chat_stream(agent, req, attempt, max_attempts).await;
     agent.main_request_failed = outcome.is_err();
+    // Count each attempt before retry/error handling can discard the result.
+    agent.main_usage.record(
+        outcome
+            .as_ref()
+            .ok()
+            .and_then(|stream| stream.usage.as_ref()),
+    );
     let outcome = outcome?;
     let super::types::StreamOutcome {
         ref content_buf,

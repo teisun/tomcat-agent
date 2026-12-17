@@ -80,6 +80,7 @@ impl AgentLoop {
             silent_reply_allowed: false,
             last_reply_silent: false,
             main_request_failed: false,
+            main_usage: Default::default(),
         }
     }
 
@@ -267,6 +268,7 @@ impl AgentLoop {
             silent_reply_allowed: false,
             last_reply_silent: false,
             main_request_failed: false,
+            main_usage: Default::default(),
         }
     }
 

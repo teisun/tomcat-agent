@@ -34,3 +34,67 @@ mod session_files_test;
 mod session_job_test;
 mod stdin_test;
 mod writer_test;
+
+fn seed_main_usage(slot: &SessionSlot) {
+    let mut state = slot.turn_state.lock();
+    let context = &mut state.as_mut().unwrap().context_state;
+    context.session_obs.usage = Some(crate::core::llm::UsageSnapshot {
+        session: crate::SessionTokenUsage {
+            input_tokens: 240,
+            output_tokens: 47,
+        },
+        last_turn: Some(crate::core::llm::TurnUsage {
+            input: 40,
+            output: 7,
+            cache_read: None,
+            cache_write: None,
+            complete: true,
+        }),
+    });
+    slot.ctx
+        .session_runtime
+        .session
+        .persist_context_observability(context)
+        .unwrap();
+}
+
+fn usage_sample() -> crate::StreamEvent {
+    crate::StreamEvent::Usage {
+        prompt_tokens: 25,
+        completion_tokens: 5,
+        total_tokens: Some(30),
+        cache_read_tokens: None,
+        cache_write_tokens: None,
+        reasoning_tokens: None,
+        text_tokens: None,
+    }
+}
+
+async fn wait_for_turn_idle(slot: &SessionSlot) {
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while slot.is_busy() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+async fn assert_main_usage(slot: &SessionSlot, expected_turn: u64, total: u64) {
+    wait_for_turn_idle(slot).await;
+    let snapshot = slot
+        .ctx
+        .session_runtime
+        .session
+        .current_session_entry()
+        .unwrap()
+        .unwrap()
+        .usage()
+        .unwrap();
+    let turn = snapshot.last_turn.expect("missing measured turn");
+    assert_eq!(turn.input + turn.output, expected_turn);
+    assert_eq!(
+        snapshot.session.input_tokens + snapshot.session.output_tokens,
+        total
+    );
+}

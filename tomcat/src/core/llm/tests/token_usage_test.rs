@@ -14,3 +14,28 @@ fn session_token_usage_add() {
     assert_eq!(u.input_tokens, 15);
     assert_eq!(u.output_tokens, 35);
 }
+
+#[test]
+fn main_usage_missing_attempt_does_not_hide_retry_or_invent_cache_writes() {
+    use super::super::{RunUsage, TokenUsage};
+    let mut run = RunUsage::default();
+    run.record(None);
+    run.record(Some(&TokenUsage {
+        prompt_tokens: 40,
+        completion_tokens: 7,
+        cache_read_tokens: Some(10),
+        ..Default::default()
+    }));
+    let turn = run.measured.unwrap();
+    assert_eq!(
+        (turn.input, turn.output, turn.cache_read),
+        (40, 7, Some(10))
+    );
+    assert_eq!(turn.cache_write, None);
+    assert!(!turn.complete);
+    let mut zero = RunUsage::default();
+    zero.record(Some(&TokenUsage::default()));
+    assert!(zero.measured.unwrap().complete);
+    zero.record(None);
+    assert!(!zero.measured.unwrap().complete);
+}

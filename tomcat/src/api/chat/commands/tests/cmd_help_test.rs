@@ -12,6 +12,7 @@ fn help_text_renders_each_shared_command_once() {
         assert!(help.contains(&command.summary));
     }
     assert_eq!(help.matches("/install").count(), 1);
+    assert_eq!(help.matches("/usage").count(), 1);
 }
 
 #[test]

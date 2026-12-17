@@ -39,6 +39,7 @@ pub enum ChatCommand {
     },
     /// `/help`.
     Help,
+    Usage,
     /// `/compact`：主动创建一个持久化上下文摘要。
     Compact,
     /// `/thinking minimal|summary|full|toggle`：切换 CliTurnRenderer 的显示档位。
@@ -128,6 +129,7 @@ pub fn parse_chat_command(line: &str) -> ChatCommand {
             | "/thinking"
             | "/effort"
             | "/context"
+            | "/usage"
             | "/model"
             | "/ckpt"
             | "/restore"
@@ -155,6 +157,10 @@ pub fn parse_chat_command(line: &str) -> ChatCommand {
         "/thinking" => cmd_thinking::parse_args(tokens),
         "/effort" => cmd_effort::parse_args(tokens),
         "/context" => cmd_context::parse_args(tokens),
+        "/usage" if tokens.len() == 1 => ChatCommand::Usage,
+        "/usage" => ChatCommand::UsageError {
+            message: tr("slash.usage.args", &[]),
+        },
         "/model" => cmd_model::parse_args(tokens),
         "/ckpt" => parse_ckpt_args(tokens),
         "/restore" => parse_restore_args(tokens),
@@ -177,6 +183,13 @@ pub(crate) async fn dispatch_chat_command(
         ChatCommand::NotACommand(line) => super::cmd_command::shortcut(ctx, line),
         ChatCommand::Command(line) => super::cmd_command::run(ctx, line),
         ChatCommand::Help => cmd_help::run(),
+        ChatCommand::Usage => {
+            eprintln!(
+                "{}",
+                super::cmd_usage::render(context_state.session_obs.usage)
+            );
+            ChatCommandOutcome::Handled
+        }
         ChatCommand::Compact => cmd_compact::run(ctx, context_state, system_text).await,
         ChatCommand::UsageError { message } => {
             println!("{}\n\n{}", message, cmd_help::help_text());

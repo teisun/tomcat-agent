@@ -21,6 +21,8 @@ use crate::core::connector::mcp::{config::McpServerConfig, manager::SessionMcpCo
 
 pub(super) struct PendingPrompt {
     request_id: String,
+    accepted: bool,
+    report_usage: bool,
     pub completion: Option<oneshot::Sender<acp::Result<acp::PromptResponse>>>,
     pub error: Option<String>,
     cancellation: tokio_util::sync::CancellationToken,
@@ -48,6 +50,21 @@ impl Replies {
     }
 
     pub fn response(&self, frame: ResponseFrame) {
+        // Set this in writer order, not when the prompt future eventually wakes.
+        if frame.success
+            && frame
+                .payload
+                .as_ref()
+                .is_some_and(|p| p["accepted"] == true)
+        {
+            if let (Some(session), Some(id)) = (&frame.session_id, &frame.id) {
+                if let Some(prompt) = self.prompts.lock().get_mut(session) {
+                    if prompt.request_id == *id {
+                        prompt.accepted = true;
+                    }
+                }
+            }
+        }
         let sender = frame
             .id
             .as_ref()
@@ -62,6 +79,12 @@ impl Replies {
             return;
         };
         let mut pending = self.prompts.lock();
+        if !pending
+            .get(session_id)
+            .is_some_and(|prompt| prompt.accepted)
+        {
+            return;
+        }
         if event["type"] == "session_settled" {
             if let Some(prompt) = pending.get_mut(session_id) {
                 let Some(completion) = prompt.completion.take() else {
@@ -108,7 +131,13 @@ impl Replies {
                         Err(error)
                     }
                 };
-                let _ = completion.send(result);
+                let _ = completion.send(result.map(|response| {
+                    if prompt.report_usage {
+                        response.usage(kiro::prompt_usage(event))
+                    } else {
+                        response
+                    }
+                }));
             }
         } else if matches!(event["type"].as_str(), Some("agent_end" | "llm_error")) {
             if let (Some(prompt), Some(error)) = (
@@ -483,6 +512,8 @@ impl Adapter {
                 Entry::Vacant(entry) => {
                     entry.insert(PendingPrompt {
                         request_id: id.clone(),
+                        accepted: false,
+                        report_usage: kiro.is_some(),
                         completion: Some(completion),
                         cancellation: cancellation.clone(),
                         error: None,

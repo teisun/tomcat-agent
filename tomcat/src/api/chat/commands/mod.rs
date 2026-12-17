@@ -16,6 +16,7 @@ mod cmd_restore;
 mod cmd_skill;
 mod cmd_thinking;
 mod cmd_uninstall;
+mod cmd_usage;
 mod parse;
 mod shared;
 

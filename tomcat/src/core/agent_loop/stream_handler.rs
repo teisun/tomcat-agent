@@ -459,6 +459,11 @@ pub(super) async fn run_chat_stream(
                     summary = %summary,
                     source_chain = %source_chain,
                 );
+                // An error has no StreamOutcome. Keep the last reported sample;
+                // request_retry still marks the failed attempt incomplete.
+                if let Some(sample) = &usage {
+                    agent.main_usage.record(Some(sample));
+                }
                 return Err(classify_error(e));
             }
         }
@@ -536,6 +541,9 @@ pub(super) async fn run_chat_stream(
             assistant_message_id: assistant_message_id.clone(),
         });
         agent.clear_pending_assistant_entry_id();
+        if let Some(sample) = &usage {
+            agent.main_usage.record(Some(sample));
+        }
         return Err(loop_err);
     }
 

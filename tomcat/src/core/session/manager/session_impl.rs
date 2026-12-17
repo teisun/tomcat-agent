@@ -886,6 +886,7 @@ impl SessionManager {
             model_override: None,
             input_tokens: None,
             output_tokens: None,
+            last_turn_usage: None,
             compaction_count: None,
             compaction_tokens_freed: None,
             tool_result_chars_persisted: None,
@@ -1149,6 +1150,11 @@ impl SessionManager {
     pub fn persist_context_observability(&self, state: &ContextState) -> Result<(), AppError> {
         let key = self.current_session_key();
         self.update_session(key, |e| {
+            if let Some(usage) = state.session_obs.usage {
+                e.input_tokens = Some(usage.session.input_tokens);
+                e.output_tokens = Some(usage.session.output_tokens);
+                e.last_turn_usage = usage.last_turn;
+            }
             e.compaction_count = Some(state.session_obs.compaction_count);
             e.compaction_tokens_freed = Some(state.session_obs.compaction_tokens_freed as u64);
             e.tool_result_chars_persisted =

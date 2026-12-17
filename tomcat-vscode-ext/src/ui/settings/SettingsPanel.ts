@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import * as os from "node:os";
+import { expandHomePath } from "../../shared/homePath";
 import path from "node:path";
 
 import * as vscode from "vscode";
@@ -910,10 +910,7 @@ export class SettingsPanel implements vscode.Disposable {
         : undefined;
     const visit = this.visitEpoch;
     const rawConfigPath = connector?.configPathRaw ?? scopedConfigPath?.raw;
-    const configPath =
-      rawConfigPath && rawConfigPath.startsWith("~")
-        ? path.join(os.homedir(), rawConfigPath.slice(2))
-        : rawConfigPath;
+    const configPath = rawConfigPath && expandHomePath(rawConfigPath);
     if (!configPath) {
       await this.refreshState(t("settings.host.configUnavailable"));
       return;

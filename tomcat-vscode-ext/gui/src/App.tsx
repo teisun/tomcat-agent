@@ -2549,6 +2549,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
     contextSearchTruncated: contextSearch.truncated,
     contextWindowValue: activeSessionContextWindow,
     contextLabel: buildContextLabel(activeSession?.contextRatio, t),
+    usage: activeSession?.usage,
     modelCapabilities: activeModelCapabilities,
     modeValue: currentModeValue(activeSession?.agentMode),
     modelValue: activeSession?.model ?? "",

@@ -249,6 +249,27 @@ jobs:
         run: |
           set -euo pipefail
           npm run test:integration -- tests/gen_wire_home_isolation.test.ts 2>&1 | tee "../.agents/acceptance/cli-discovery/${{ matrix.target }}/schema-home-isolation.log"
+      - name: Check token usage and plan paths on both native macOS architectures
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          {
+            (
+              cd ../tomcat
+              cargo test --locked --lib -- main_usage serve_retry_copies serve_retry_rejects_a_stale \
+                serve_resume_after_truncated rewind_and_resend_keeps closed_child_batch_wakes \
+                serve_compact_persists_boundary serve_restore_checkpoint_transcript_only \
+                prompt_failure_test cmd_help_test usage_command_is_local persist_context_observability
+              cargo test --locked --test cli_tests test_model_switch_keeps_ctx_metrics_continuous_across_turns
+              cargo test --locked --test serve_schema_fixture
+              cargo test --locked --test acp_stdio_e2e --test acp_observer_e2e -- --test-threads=1
+            )
+            npm run check:wire
+            npx vitest run src/ide/tests/vscode_ide.test.ts src/ui/planPreview/tests/PlanPreviewEditorProvider.test.ts \
+              src/ui/webview/tests/provider.test.ts src/ui/webview/tests/state.test.ts
+            npm --prefix gui run test -- src/components/Composer.test.tsx src/stateReconcile.test.ts
+            npm run test:integration -- tests/external_session_observation.test.ts
+          } 2>&1 | tee "../.agents/acceptance/cli-discovery/${{ matrix.target }}/usage-plan.log"
       - name: Build fixed Multica and Tomcat-owned path observer in a disposable source copy
         run: node --import tsx scripts/multicaCliDiscovery.ts ../.agents/multica-source "../.agents/acceptance/cli-discovery/${{ matrix.target }}"
       - name: Build real native CLI and extension

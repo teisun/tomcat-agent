@@ -2884,6 +2884,7 @@ export class WebviewStateStore {
     }
     session.sessionTodos = payload.sessionTodos ?? session.sessionTodos;
     if (payload.backgroundTasks) session.backgroundTasks = mergeTasks(session.backgroundTasks, payload.backgroundTasks);
+    if (payload.usage !== undefined) session.usage = payload.usage;
     if (payload.contextRatio !== undefined) {
       session.contextRatio = payload.contextRatio ?? null;
     }

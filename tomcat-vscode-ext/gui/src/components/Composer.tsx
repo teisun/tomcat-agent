@@ -46,6 +46,7 @@ import { InvocationNode, instructionFromAttrs } from "./InvocationNode";
 import { withOccurrence } from "../../../src/shared/composerOccurrences";
 import { ModelPicker, type ModelPickerModel } from "./ModelPicker";
 import { useT } from "../i18n/LocaleProvider";
+import { TokenUsage } from "./TokenUsage";
 import type { MessageKey, Translator } from "../../../src/shared/i18n";
 
 function formatPlanStatus(planState: WebviewPlanFileState | null | undefined, t: Translator): string | null {
@@ -491,6 +492,7 @@ export interface ComposerProps {
   contextSearchTruncated: boolean;
   contextWindowValue?: number | null;
   contextLabel: string;
+  usage?: import("../../../src/serveClient/wire").UsageSnapshot | null;
   modelCapabilities?: string[] | undefined;
   modeValue: "chat" | "plan";
   modelValue: string;
@@ -547,6 +549,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   contextSearchTruncated,
   contextWindowValue,
   contextLabel,
+  usage,
   modelCapabilities,
   modeValue,
   modelValue,
@@ -1284,9 +1287,11 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             />
           </div>
 
-          <span className="tc-composer__context" data-testid={testId("context-ratio")}>
-            {contextLabel}
-          </span>
+          {usage ? (
+            <TokenUsage key={sessionId} usage={usage} label={contextLabel} testId={testId("context-ratio")} />
+          ) : (
+            <span className="tc-composer__context" data-testid={testId("context-ratio")}>{contextLabel}</span>
+          )}
 
           <button
             aria-label={showStop ? t(stopping ? "composer.stopping" : "composer.stop") : submitName}

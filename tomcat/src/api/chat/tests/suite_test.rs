@@ -643,7 +643,7 @@ async fn working_messages_keep_compacted_history_and_current_input_at_tail() {
         });
     let outcome = crate::api::chat::run_loop::run_chat_turn_with_message_and_snapshot(
         &ctx,
-        Some(crate::ChatMessage::user("current user input")),
+        crate::api::chat::TurnInput::new(crate::ChatMessage::user("current user input")),
         &mut snapshot,
         &mut state,
         CancellationToken::new(),
@@ -959,7 +959,7 @@ async fn preheat_regression_persisted_prompt_and_signal_share_one_order() {
     ctx.session_runtime.follow_up_queue.lock().push(signal);
     let result = crate::api::chat::run_loop::run_chat_turn_with_message_and_snapshot(
         &ctx,
-        Some(prompt),
+        crate::api::chat::TurnInput::new(prompt),
         &mut snapshot,
         &mut state,
         CancellationToken::new(),
@@ -1057,7 +1057,7 @@ async fn request_prefix_is_byte_identical_across_turns() {
         }
         let outcome = crate::api::chat::run_loop::run_chat_turn_with_message_and_snapshot(
             &ctx,
-            Some(crate::ChatMessage::user(input)),
+            crate::api::chat::TurnInput::new(crate::ChatMessage::user(input)),
             &mut snapshot,
             &mut state,
             CancellationToken::new(),
@@ -1199,6 +1199,7 @@ fn effective_model_uses_session_override() {
         model_override: Some("gpt-5.2".to_string()),
         input_tokens: None,
         output_tokens: None,
+        last_turn_usage: None,
         compaction_count: None,
         compaction_tokens_freed: None,
         tool_result_chars_persisted: None,
@@ -1228,6 +1229,7 @@ fn effective_model_uses_global_when_no_override() {
         model_override: None,
         input_tokens: None,
         output_tokens: None,
+        last_turn_usage: None,
         compaction_count: None,
         compaction_tokens_freed: None,
         tool_result_chars_persisted: None,
@@ -2141,7 +2143,7 @@ async fn chat_turn_rehydrates_fallback_context_before_appending_input() {
 
     let outcome = crate::api::chat::run_loop::run_chat_turn_with_message_and_snapshot(
         &ctx,
-        Some(crate::ChatMessage::user("继续")),
+        crate::api::chat::TurnInput::new(crate::ChatMessage::user("继续")),
         &mut snapshot,
         &mut state,
         CancellationToken::new(),
@@ -2206,7 +2208,7 @@ async fn chat_turn_with_unrecoverable_fallback_fails_before_any_append_or_reques
 
     let outcome = crate::api::chat::run_loop::run_chat_turn_with_message_and_snapshot(
         &ctx,
-        Some(crate::ChatMessage::user("继续")),
+        crate::api::chat::TurnInput::new(crate::ChatMessage::user("继续")),
         &mut snapshot,
         &mut state,
         CancellationToken::new(),

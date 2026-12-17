@@ -21,6 +21,33 @@ fn normal_text_with_path_is_chat() {
 }
 
 #[test]
+fn usage_command_is_local_and_rejects_arguments() {
+    assert_eq!(parse_chat_command("/usage"), ChatCommand::Usage);
+    assert!(matches!(
+        parse_chat_command("/usage now"),
+        ChatCommand::UsageError { .. }
+    ));
+    assert_not_command("/Usage");
+    let view = super::super::cmd_usage::render(Some(crate::core::llm::UsageSnapshot {
+        session: crate::SessionTokenUsage {
+            input_tokens: 260,
+            output_tokens: 44,
+        },
+        last_turn: Some(crate::core::llm::TurnUsage {
+            input: 140,
+            output: 24,
+            cache_read: Some(10),
+            cache_write: None,
+            complete: false,
+        }),
+    }));
+    assert!(
+        view.contains("164") && view.contains("304") && view.contains('—'),
+        "{view}"
+    );
+}
+
+#[test]
 fn compact_command_parses_without_arguments_only() {
     assert_eq!(parse_chat_command("/compact"), ChatCommand::Compact);
     assert!(matches!(

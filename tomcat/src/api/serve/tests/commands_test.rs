@@ -4902,39 +4902,39 @@ async fn serve_retry_and_resume_with_queued_signal_keep_empty_reply_protection()
 #[serial(env_lock)]
 async fn serve_retry_copies_failed_prompt_forward_without_duplicating_model_input() {
     let _api_key = install_test_api_key();
-    let recovered_stream = vec![
-        Ok(StreamEvent::ContentDelta {
-            delta: "recovered".to_string(),
-        }),
-        Ok(StreamEvent::FinishReason {
-            reason: "stop".to_string(),
-        }),
-    ];
-    let (state, buffer, _temp, slot, requests) =
-        build_initialized_state_with_recorded_streams(vec![
-            vec![Err(crate::llm_http_status_error(
-                "mock",
-                503,
-                "temporary upstream outage",
-            ))],
-            vec![Err(crate::llm_http_status_error(
-                "mock",
-                503,
-                "temporary upstream outage",
-            ))],
-            vec![Err(crate::llm_http_status_error(
-                "mock",
-                503,
-                "temporary upstream outage",
-            ))],
-            vec![Err(crate::llm_http_status_error(
-                "mock",
-                503,
-                "temporary upstream outage",
-            ))],
-            recovered_stream,
-        ])
-        .await;
+    let mut recovered_stream = ok_text_stream("recovered");
+    recovered_stream.push(Ok(super::usage_sample()));
+    let failed_sample = StreamEvent::Usage {
+        prompt_tokens: 15,
+        completion_tokens: 2,
+        total_tokens: Some(17),
+        cache_read_tokens: None,
+        cache_write_tokens: None,
+        reasoning_tokens: None,
+        text_tokens: None,
+    };
+    // Pin the budget: otherwise a new retry default can consume the manual reply.
+    let temp = tempfile::tempdir().unwrap();
+    let mut cfg = serve_test_config(temp.path(), "http://127.0.0.1:1");
+    cfg.llm.agent_max_attempts = 4;
+    cfg.llm.agent_retry_base_delay_ms = 0;
+    let outage = || {
+        Err(crate::llm_http_status_error(
+            "mock",
+            503,
+            "temporary upstream outage",
+        ))
+    };
+    let (provider, requests) = RecordingMockLlm::new(vec![
+        vec![outage()],
+        vec![Ok(super::usage_sample()), outage()],
+        vec![outage()],
+        vec![Ok(failed_sample), outage()],
+        recovered_stream,
+    ]);
+    let (state, buffer, _temp, slot) =
+        build_initialized_state_with_provider(temp, cfg, Arc::new(provider)).await;
+    super::seed_main_usage(&slot);
 
     handle_command(
         Arc::clone(&state),
@@ -4972,6 +4972,26 @@ async fn serve_retry_copies_failed_prompt_forward_without_duplicating_model_inpu
         })
         .and_then(|entry| entry.id)
         .expect("failed user row has a durable transcript id");
+    super::wait_for_turn_idle(&slot).await;
+    let session = &slot.ctx.session_runtime.session;
+    let failed = session
+        .current_session_entry()
+        .unwrap()
+        .unwrap()
+        .usage()
+        .unwrap();
+    assert_eq!(
+        failed.session.input_tokens + failed.session.output_tokens,
+        334,
+        "failed sample survives recovery: {failed:?}"
+    );
+    let turn = failed.last_turn.unwrap();
+    assert_eq!(
+        (turn.input, turn.output),
+        (40, 7),
+        "both measured attempts count once"
+    );
+    assert!(!turn.complete);
     let transcript_before_retry = std::fs::read_to_string(
         slot.ctx
             .session_runtime
@@ -5008,6 +5028,7 @@ async fn serve_retry_copies_failed_prompt_forward_without_duplicating_model_inpu
         5,
         "four automatic attempts and one copy-forward retry request"
     );
+    super::assert_main_usage(&slot, 30, 364).await;
     let resumed_prompt_occurrences = recorded[4]
         .messages
         .iter()
@@ -5197,6 +5218,7 @@ async fn serve_retry_rejects_a_stale_anchor_without_mutating_the_transcript() {
     let (state, buffer, _temp, slot, requests) =
         build_initialized_state_with_recorded_streams(vec![ok_text_stream("must not run")]).await;
     let session = &slot.ctx.session_runtime.session;
+    super::seed_main_usage(&slot);
     let stale_id = session
         .try_append_message_to_session(
             &slot.session_id,
@@ -5235,6 +5257,7 @@ async fn serve_retry_rejects_a_stale_anchor_without_mutating_the_transcript() {
         }),
         "the service must report a stale Retry anchor rather than falling back to Resume"
     );
+    super::assert_main_usage(&slot, 47, 287).await;
     assert!(requests.0.lock().is_empty());
     assert_eq!(std::fs::read(transcript).unwrap(), before);
 }
@@ -5243,10 +5266,11 @@ async fn serve_retry_rejects_a_stale_anchor_without_mutating_the_transcript() {
 #[serial(env_lock)]
 async fn serve_resume_after_truncated_tool_turn_continues_from_tool_tail() {
     let _api_key = install_test_api_key();
-    let (state, buffer, _temp, slot, requests) = build_initialized_state_with_recorded_streams(
-        vec![ok_text_stream("resumed from placeholder")],
-    )
-    .await;
+    let mut reply = ok_text_stream("resumed from placeholder");
+    reply.push(Ok(super::usage_sample()));
+    let (state, buffer, _temp, slot, requests) =
+        build_initialized_state_with_recorded_streams(vec![reply]).await;
+    super::seed_main_usage(&slot);
     let session = &slot.ctx.session_runtime.session;
     session
         .try_append_message_to_session(
@@ -5334,6 +5358,7 @@ async fn serve_resume_after_truncated_tool_turn_continues_from_tool_tail() {
     })
     .await;
 
+    super::assert_main_usage(&slot, 77, 317).await;
     let recorded = requests.0.lock().clone();
     assert_eq!(recorded.len(), 1);
     let tail = recorded[0]
@@ -8352,6 +8377,7 @@ async fn serve_restore_checkpoint_transcript_only_reports_payload_and_supersedes
             restore_report: CheckpointRestoreReport::default(),
         }),
     );
+    super::seed_main_usage(&slot);
     let checkpoint_id_string = checkpoint_id.to_string();
 
     handle_command(
@@ -8412,6 +8438,7 @@ async fn serve_restore_checkpoint_transcript_only_reports_payload_and_supersedes
         .collect::<Vec<_>>();
     assert!(superseded_ids.contains(&superseded_user_id));
     assert!(superseded_ids.contains(&superseded_assistant_id));
+    super::assert_main_usage(&slot, 47, 287).await;
     let turn_state = slot.turn_state.lock();
     let runtime_messages = &turn_state
         .as_ref()
@@ -8594,6 +8621,7 @@ async fn serve_compact_persists_boundary_and_rehydrates_runtime_context() {
             false,
         )
         .unwrap();
+    super::seed_main_usage(&slot);
     let large_history = format!("historical detail {}", "x".repeat(32_000));
     append_history_message(&slot, "user", &large_history);
     append_history_message(&slot, "assistant", &large_history);
@@ -8678,6 +8706,11 @@ async fn serve_compact_persists_boundary_and_rehydrates_runtime_context() {
             line.get("id").and_then(serde_json::Value::as_str) == Some("state-after-compact")
         })
         .expect("get_state response after compact");
+    super::assert_main_usage(&slot, 47, 287).await;
+    assert_eq!(
+        state_response["payload"]["usage"]["session"],
+        serde_json::json!({"input_tokens":240,"output_tokens":47})
+    );
     let displayed_ratio = state_response["payload"]["contextUtilizationRatio"]
         .as_f64()
         .expect("compaction must refresh an already displayed waterline with its estimate");
@@ -8729,6 +8762,20 @@ async fn serve_compact_persists_boundary_and_rehydrates_runtime_context() {
             .any(|entry| entry.message["role"] == "assistant"
                 && entry.message["content"] == "the compacted session can continue"),
         "the successful follow-up body must actually reach the transcript"
+    );
+    let unmeasured = slot
+        .ctx
+        .session_runtime
+        .session
+        .current_session_entry()
+        .unwrap()
+        .unwrap()
+        .usage()
+        .unwrap();
+    assert!(unmeasured.last_turn.is_none());
+    assert_eq!(
+        unmeasured.session.input_tokens + unmeasured.session.output_tokens,
+        287
     );
     let completed = file_store::read_plan(&plan_path).unwrap();
     assert_eq!(

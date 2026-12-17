@@ -63,7 +63,8 @@ pub use resolver::{
 pub use speed::Speed;
 pub use system_prompt::{SystemPromptSnapshot, ToolSurface};
 pub use thinking_policy::ThinkingLevel;
-pub use token_usage::SessionTokenUsage;
+pub(crate) use token_usage::RunUsage;
+pub use token_usage::{SessionTokenUsage, TurnUsage, UsageSnapshot};
 #[allow(unused_imports)]
 pub use types::{
     ChatMessage, ChatMessageContent, ChatMessageContentPart, ChatMessageRole, ChatRequest,

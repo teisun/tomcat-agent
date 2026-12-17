@@ -50,7 +50,7 @@ use crate::api::chat::{
     drain_checkpoint_record_tasks, recover_context_state_after_failed_turn,
     spawn_completion_subscriber, ChatContext, ChatContextOverrides,
 };
-use crate::core::llm::{ChatMessage, LlmScene};
+use crate::core::llm::LlmScene;
 use crate::core::tools::primitive::BashTaskStatus;
 use crate::infra::{wire, ScopedEventEmitter};
 use crate::{
@@ -558,7 +558,7 @@ pub(crate) fn resume_pending_ask_question(state: &Arc<ServeState>, slot: &Arc<Se
             state,
             slot,
             None,
-            None,
+            crate::api::chat::TurnInput::RESUME,
             crate::api::serve::commands::TurnAck::Silent,
         )
         .await
@@ -851,7 +851,7 @@ pub(crate) async fn cleanup_session_slot(
 
 pub(crate) async fn run_slot_turn(
     slot: Arc<SessionSlot>,
-    input_message: Option<ChatMessage>,
+    input_message: crate::api::chat::TurnInput,
     turn_token: tokio_util::sync::CancellationToken,
 ) -> Result<crate::AgentRunOutcome, AppError> {
     let mut turn_state = TurnStateLease::acquire(Arc::clone(&slot))?;

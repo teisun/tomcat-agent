@@ -19,6 +19,7 @@ use tracing::warn;
 use crate::api::chat::commands::{
     checkpoint_kind_label, compact_session, restore_core, RestoreCoreReport,
 };
+use crate::api::chat::TurnInput;
 use crate::core::connector::mcp::config::{
     add_global_server, add_project_server, connector_config_key, global_mcp_path, project_mcp_path,
     McpConfigSource, McpOAuthConfig, McpServerConfig, ToolFilter,
@@ -427,7 +428,7 @@ pub(crate) async fn handle_command(
                 state,
                 slot,
                 id,
-                Some(input_message),
+                TurnInput::new(input_message),
                 TurnAck::Accepted,
                 turn_token,
             )
@@ -521,7 +522,14 @@ pub(crate) async fn handle_command(
                 rehydrate_slot_context_state(&slot)?;
             }
             release_attachment_leases(&slot, &params);
-            start_turn(state, slot, id, Some(input_message), TurnAck::Accepted).await?;
+            start_turn(
+                state,
+                slot,
+                id,
+                TurnInput::new(input_message),
+                TurnAck::Accepted,
+            )
+            .await?;
         }
         ServeCommand::FollowUp {
             id,
@@ -564,7 +572,14 @@ pub(crate) async fn handle_command(
                 )))?;
                 return Ok(());
             }
-            start_turn(state, slot, id, Some(input_message), TurnAck::Accepted).await?;
+            start_turn(
+                state,
+                slot,
+                id,
+                TurnInput::new(input_message),
+                TurnAck::Accepted,
+            )
+            .await?;
         }
         ServeCommand::Retry {
             id,
@@ -608,7 +623,7 @@ pub(crate) async fn handle_command(
                 )?;
                 return Ok(());
             }
-            start_turn(state, slot, id, None, TurnAck::Accepted).await?;
+            start_turn(state, slot, id, TurnInput::RESEND, TurnAck::Accepted).await?;
         }
         ServeCommand::Resume { id, session_id } => {
             let Some(slot) = resolve_slot_or_error(&state, id.clone(), session_id).await? else {
@@ -628,7 +643,7 @@ pub(crate) async fn handle_command(
                 )?;
                 return Ok(());
             }
-            start_turn(state, slot, id, None, TurnAck::Accepted).await?;
+            start_turn(state, slot, id, TurnInput::RESUME, TurnAck::Accepted).await?;
         }
         ServeCommand::NewSession { id, params } => {
             if params.detached {
@@ -1230,6 +1245,7 @@ pub(crate) async fn handle_command(
                     "sessionTodos": session_todos,
                     "backgroundTasks":slot.ctx.agent_registry.child_rows(&slot.session_id).into_iter().map(|r|r.wire()).chain(slot.ctx.session_runtime.bash_task_registry.background_rows()).collect::<Vec<_>>(),
                     "contextUtilizationRatio": context_utilization_ratio,
+                    "usage": entry.as_ref().and_then(|entry| entry.usage()),
                     "sessionKey": slot.ctx.session_runtime.session.current_session_key(),
                 })),
             )))?;
@@ -1446,7 +1462,7 @@ pub(crate) async fn handle_command(
                                 Arc::clone(&state),
                                 slot,
                                 id,
-                                Some(input_message),
+                                TurnInput::new(input_message),
                                 TurnAck::Payload(response_payload),
                             )
                             .await?;
@@ -3415,7 +3431,7 @@ pub(crate) async fn start_turn(
     state: Arc<ServeState>,
     slot: Arc<super::registry::SessionSlot>,
     id: Option<String>,
-    input_message: Option<ChatMessage>,
+    input_message: TurnInput,
     ack: TurnAck,
 ) -> Result<(), AppError> {
     start_turn_with_token(state, slot, id, input_message, ack, None).await
@@ -3425,7 +3441,7 @@ async fn start_turn_with_token(
     state: Arc<ServeState>,
     slot: Arc<super::registry::SessionSlot>,
     id: Option<String>,
-    input_message: Option<ChatMessage>,
+    input_message: TurnInput,
     ack: TurnAck,
     requested_token: Option<tokio_util::sync::CancellationToken>,
 ) -> Result<(), AppError> {
@@ -3462,7 +3478,7 @@ async fn start_turn_with_token(
             slot.auto_turns.fetch_add(1, Ordering::SeqCst);
             current.child_token()
         } else {
-            if input_message.is_some() {
+            if input_message.message.is_some() {
                 slot.auto_turns.store(0, Ordering::SeqCst);
             }
             requested_token.unwrap_or_else(|| state.lifetime.child_token())
@@ -3684,7 +3700,7 @@ async fn rearm_pending_question_after_transcript_change(
     if !crate::api::chat::has_resumable_tail_ask_question(&slot.ctx.session_runtime.session)? {
         return Ok(());
     }
-    start_turn(state, slot, None, None, TurnAck::Silent).await
+    start_turn(state, slot, None, TurnInput::RESUME, TurnAck::Silent).await
 }
 
 fn rollback_created_session(slot: &super::registry::SessionSlot) -> Result<(), AppError> {

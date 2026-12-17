@@ -146,6 +146,7 @@ export function reconcileSessionSnapshot(
     previous.deleting === next.deleting &&
     previous.agentMode === next.agentMode &&
     previous.contextRatio === next.contextRatio &&
+    deepEqual(previous.usage, next.usage) &&
     previous.hasMoreHistory === next.hasMoreHistory &&
     previous.historyLoading === next.historyLoading &&
     previous.model === next.model &&

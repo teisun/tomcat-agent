@@ -5,7 +5,8 @@ import * as vscode from "vscode";
 import type { TomcatExtensionApi } from "../../../extension";
 import { TEST_PATH_ENV, TEST_DEFAULT_CWD_ENV } from "../../../constants";
 import { startAcpTestHost } from "./acpTestHost";
-import { spawnScriptedOpenAiStreamServer, sseDelta, sseToolCall, sseFinish, sseDone } from "./scriptedModel";
+import { spawnScriptedOpenAiStreamServer, sseDelta, sseToolCall, sseFinish, sseDone, sseUsage } from "./scriptedModel";
+import { resolvePlanPath } from "../../../shared/homePath";
 import { SettingsFrameDriver } from "./workbenchFindDriver";
 import { translate } from "../../../shared/i18n";
 
@@ -42,16 +43,16 @@ export async function assertSharedObservationFlow(
   const resumedPromptHold = new Promise<void>(resolve => { releaseResumedPrompt = resolve; });
   const resumedPrompt = "Ask the fixture question. Continue in the same conversation after reconnecting, preserve the earlier discussion, and show this complete instruction before generating any reply.";
   const model = await spawnScriptedOpenAiStreamServer([
-    { parts: [sseDelta(prefix), { body: "", waitFor: hold }, sseToolCall("observer-shell", "bash", JSON.stringify({ command, cwd: "", foreground_wait_ms: 16000, run_in_background: false })), sseFinish("tool_calls"), sseDone()] },
-    { parts: [sseDelta("The tool completed. The task is finished."), sseFinish("stop"), sseDone()] },
+    { parts: [sseDelta(prefix), { body: "", waitFor: hold }, sseToolCall("observer-shell", "bash", JSON.stringify({ command, cwd: "", foreground_wait_ms: 16000, run_in_background: false })), sseFinish("tool_calls"), sseUsage(120, 30, 20), sseDone()] },
+    { parts: [sseDelta("The tool completed. The task is finished."), sseFinish("stop"), sseUsage(80, 10, 10), sseDone()] },
     { parts: [{ body: "", waitFor: resumedPromptHold }, sseToolCall("observer-question", "ask_question", JSON.stringify({ questions: [{ id: "observer-choice", prompt: "Choose a fixture option.", options: [{ id: "a", label: "Option A", recommended: true }, { id: "b", label: "Option B", recommended: false }] }] })), sseFinish("tool_calls"), sseDone()] },
     { parts: [sseDelta("The observer answered the question."), sseFinish("stop"), sseDone()] },
     { parts: [sseToolCall("cancelled-shell", "bash", JSON.stringify({ command: command.replaceAll("observer-tool", "cancelled-tool"), cwd: "", foreground_wait_ms: 16000, run_in_background: false })), sseFinish("tool_calls"), sseDone()] },
     { parts: [sseToolCall("create-plan", "create_plan", JSON.stringify({ goal: "Shared revision fixture", draft: "## Approach\nImplement before testing.", todos: [{ id: "implement", content: "Implement after agreement", status: "pending" }] })), sseFinish("tool_calls"), sseDone()] },
     { parts: [sseDelta("Plan ready for your revision."), sseFinish("stop"), sseDone()] },
-    { parts: [readPlan, sseFinish("tool_calls"), sseDone()] },
-    { parts: [revisePlan, sseFinish("tool_calls"), sseDone()] },
-    { parts: [sseDelta("Plan revised in place."), sseFinish("stop"), sseDone()] },
+    { parts: [readPlan, sseFinish("tool_calls"), sseUsage(10, 2, 5), sseDone()] },
+    { parts: [revisePlan, sseFinish("tool_calls"), sseUsage(10, 2, 5), sseDone()] },
+    { parts: [sseDelta("Plan revised in place."), sseFinish("stop"), sseUsage(20, 3, 0), sseDone()] },
   ], [], port);
   let host = startAcpTestHost(binary, cwd, process.env);
   let chat: SettingsFrameDriver | undefined;
@@ -188,6 +189,17 @@ export async function assertSharedObservationFlow(
     assert.ok(model.capturedNonTitleRequests()[1].includes("Test before implementing."), "the host model receives steering at the safe point");
     await until(() => !state().busy && state().timeline.some(item => item.type === "message" && item.text.includes("The task is finished.")), "tool and task completion");
     assert.ok(state().timeline.some(item => item.type === "tool" && item.toolCallId === "observer-shell" && item.status === "complete"));
+    await until(() => state().usage?.lastTurn?.input === 200 && state().usage?.session.output_tokens === 40, "observer receives both final samples");
+    await until(() => chat!.evaluate<boolean>(`!!document.querySelector('button[data-testid="context-ratio"]')`), "usage trigger available");
+    await chat.focusAndPress("context-ratio", "Enter");
+    for (const [width, height, size] of [[390, 844, "narrow"], [1440, 900, "desktop"]] as const) {
+      await chat.setViewport(width, height);
+      await until(() => chat!.evaluate<boolean>(`(() => {const p = document.querySelector('.tc-usage__panel'); if (!p) return false; const r = p.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && [...p.querySelectorAll('tbody tr:last-child td')].map(c => c.textContent).join('/') === '240/240';})()`), "usage totals and panel fit");
+      await chat.capture(path.join(artifacts, `usage-${size}.png`));
+    }
+    await chat.focusAndPress("context-ratio", "Escape");
+    await until(() => chat!.evaluate<boolean>(`document.activeElement?.matches('button[data-testid="context-ratio"][aria-expanded="false"]') === true`), "close details and keep focus");
+    assert.equal(state().access, "observe");
     // Reconnect the external host while VS Code stays on the original view.
     await host.close();
     host = startAcpTestHost(binary, cwd, process.env);
@@ -266,16 +278,19 @@ export async function assertSharedObservationFlow(
     await until(() => !state().busy, "plan is ready to revise");
     const created = api.__testing.getObservedEvents().find(event => event.type === "plan.create" && event.sessionId === sessionId);
     assert.ok(created?.type === "plan.create" && created.path && created.planId);
-    const planPath = created.path, planId = created.planId;
-    assert.ok((await fs.readFile(planPath, "utf8")).includes("Implement before testing."));
+    const displayPath = created.path, planId = created.planId;
+    const filePath = resolvePlanPath(displayPath);
+    assert.ok(filePath && process.env.HOME);
+    const planPath = vscode.Uri.file(filePath).fsPath;
+    const expected = vscode.Uri.file(path.join(process.env.HOME, ".tomcat", "plans", `${planId}.plan.md`)).fsPath;
+    assert.equal(planPath, expected);
+    assert.ok((await fs.readFile(expected, "utf8")).includes("Implement before testing."));
     await host.close();
     await api.__testing.focusWebview();
     await api.__testing.executeCommand("workbench.action.maximizeAuxiliaryBar");
     await chat.waitForSnapshot(snapshot => snapshot.viewport.width >= 1000, "chat restored after automatic plan preview");
     assert.equal(state().access, "observe", "disconnect does not itself transfer control");
     await sharedInputDom();
-    readPlan.body = sseToolCall("read-plan", "read", JSON.stringify({ path: planPath })).body;
-    revisePlan.body = sseToolCall("revise-plan", "edit", JSON.stringify({ path: planPath, edits: [{ old_content: "Implement before testing.", new_content: "Test before implementation." }] })).body;
     await chat.setViewport(1440, 900);
     await api.__testing.openPlanPreview(planPath);
     const preview = await SettingsFrameDriver.connectFromEnvironment(".tc-plan-preview__body");
@@ -298,15 +313,27 @@ export async function assertSharedObservationFlow(
       await until(() => preview.evaluate<boolean>("!!document.querySelector('[data-testid=\"plan-selection-add\"]')"), "plan quote action");
       await api.__testing.dispatchPlanPreviewDomAction(planPath, { kind: "clickSelectionAdd" });
       await until(() => chat!.evaluate<boolean>("!!document.querySelector('[data-testid=\"composer-reference-chip\"]')"), "plan quote reaches the same session");
+      const getQuote = () => state().composerDraft?.segments.find(segment => segment.type === "reference" && segment.kind === "selection");
+      await until(() => !!getQuote(), "selection synchronized to draft");
+      const quote = getQuote();
+      assert.ok(quote?.type === "reference" && quote.kind === "selection");
+      assert.equal(quote.path, expected);
+      assert.equal(quote.text?.trim(), "Implement before testing.");
+      readPlan.body = sseToolCall("read-plan", "read", JSON.stringify({ path: quote.path })).body;
+      revisePlan.body = sseToolCall("revise-plan", "edit", JSON.stringify({ path: quote.path, edits: [{ old_content: "Implement before testing.", new_content: "Test before implementation." }] })).body;
       await api.__testing.sendWebviewDomAction({ kind: "setInputValue", testId: "composer-input", value: " Change the quoted step: test first." });
       for (const [width, height, name] of [[1440, 900, "desktop"], [390, 844, "narrow"]] as const) {
         await api.__testing.executeCommand("workbench.action.maximizeAuxiliaryBar");
         await chat.setViewport(width, height);
         await sharedInputDom();
+        assert.equal(getQuote()?.type, "reference", "resizing must preserve the quote");
         await chat.capture(path.join(artifacts, `shared-plan-quote-${name}.png`));
       }
       await chat.click("send-button");
       await until(() => state().access === "control" && !state().busy && state().timeline.some(item => item.type === "message" && item.text.includes("Plan revised in place.")), "native revision finishes in the same session");
+      await until(() => state().usage?.lastTurn?.input === 40 && state().usage?.lastTurn?.output === 7 &&
+        state().usage?.session.input_tokens === 240 && state().usage?.session.output_tokens === 47,
+        "native idle refresh shows 47 new and 287 cumulative tokens");
       const revised = await fs.readFile(planPath, "utf8");
       assert.ok(revised.includes(`plan_id: ${planId}`) && revised.includes("Test before implementation."));
       assert.equal(state().agentMode, "plan", "revision must not start execution");
@@ -321,16 +348,31 @@ export async function assertSharedObservationFlow(
     const revisedPreview = await SettingsFrameDriver.connectFromEnvironment(".tc-plan-preview__body");
     try {
       await until(() => revisedPreview.evaluate<boolean>("document.body.innerText.includes('Test before implementation.')"), "preview refreshes the same plan file");
-      await revisedPreview.capture(path.join(artifacts, "shared-plan-revised.png"));
+      // At 390px the sidebars can squeeze the actual editor down to two pixels.
+      // Check the rendered preview, not the outer workbench size.
+      await api.__testing.executeCommand("workbench.action.closeSidebar");
+      await api.__testing.executeCommand("workbench.action.closeAuxiliaryBar");
+      for (const [width, height, size] of [[1440, 900, "desktop"], [390, 844, "narrow"]] as const) {
+        await revisedPreview.setViewport(width, height);
+        await revisedPreview.waitForSnapshot(({ viewport, text }) =>
+          (size === "desktop" ? viewport.width >= 1000 : viewport.width >= 300 && viewport.width <= 390)
+          && text.includes("Test before implementation."), `revised plan visible at ${size} width`);
+        await revisedPreview.capture(path.join(artifacts, `shared-plan-revised-${size}.png`));
+      }
+      await revisedPreview.setViewport(1440, 900);
     } finally { revisedPreview.close(); }
+    chat.close();
+    await api.__testing.focusWebview();
+    chat = await SettingsFrameDriver.connectFromEnvironment(".tc-shell", { visibleOnly: true });
     assert.equal(api.__testing.getWebviewState().activeSessionId, sessionId);
     assert.equal(model.capturedNonTitleRequests().length, 10);
     await assert.rejects(api.__testing.getSessionState(foreign.sessionId), /unknown_session/);
     assert.equal(api.__testing.getObservedEvents().some(event => event.sessionId === foreign.sessionId), false);
     await api.__testing.sendWebviewIntent({ messageId: "observe-return-own", type: "switchSession", data: { sessionId: ownId } });
     await until(() => chat!.evaluate<boolean>("document.querySelector('[data-testid=\"composer-input\"]')?.getAttribute('contenteditable') === 'true'"), "own session becomes writable again");
+    await until(() => chat!.evaluate<boolean>(`!document.querySelector('button[data-testid="context-ratio"]')`), "empty session does not inherit usage");
     assert.deepEqual(api.__testing.getObservedWebviewErrors(), []);
-    await fs.writeFile(path.join(artifacts, "observer-journey.json"), JSON.stringify({ sessionId, planId, planPath, ownId, foreignSessionId: foreign.sessionId, replacement, initialEffort, resumedEffort, ownThinking, manualEffort: "medium", modelCalls: model.capturedNonTitleRequests().length, assertions: ["same-project disk list", "foreign project hidden and unreadable", "mid-stream prefix", "webview reload without duplication", "new ACP load/prompt visible once before first reply", "remote prompt preserves local draft", "real running and completed tool", "shared input busy and idle", "Send queues and Send now steers", "Stop cancels the real shell", "observer answers non-recommended question without task control", "quote and revise the same plan without execution", "own session writable"] }, null, 2));
+    await fs.writeFile(path.join(artifacts, "observer-journey.json"), JSON.stringify({ sessionId, planId, planPath, displayPath, ownId, foreignSessionId: foreign.sessionId, replacement, initialEffort, resumedEffort, ownThinking, manualEffort: "medium", modelCalls: model.capturedNonTitleRequests().length, assertions: ["observer usage 240/240; keyboard opens and closes", "native usage 47/287; switch clears usage", "same-project disk list", "foreign project hidden and unreadable", "mid-stream prefix", "webview reload without duplication", "new ACP load/prompt visible once before first reply", "remote prompt preserves local draft", "real running and completed tool", "shared input busy and idle", "Send queues and Send now steers", "Stop cancels the real shell", "observer answers non-recommended question without task control", "quote and revise the same plan without execution", "own session writable"] }, null, 2));
   } finally {
     release();
     releaseResumedPrompt();

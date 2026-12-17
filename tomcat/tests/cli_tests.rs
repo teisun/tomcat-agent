@@ -7637,6 +7637,13 @@ async fn test_model_switch_keeps_ctx_metrics_continuous_across_turns() {
     );
 
     let payloads = metrics_payloads.lock().unwrap().clone();
+    let usage = state.session_obs.usage.expect("settled main-model usage");
+    let last = usage.last_turn.unwrap();
+    assert_eq!((last.input, last.output), (140, 24));
+    assert_eq!(
+        (usage.session.input_tokens, usage.session.output_tokens),
+        (260, 44)
+    );
     let second_turn_payloads = &payloads[payload_count_after_first..];
     assert!(
         !second_turn_payloads.is_empty(),

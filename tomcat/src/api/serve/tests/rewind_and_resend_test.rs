@@ -143,6 +143,7 @@ async fn rewind_and_resend_keeps_prefix_once_and_rejects_duplicate() {
     let _key = install_test_api_key();
     let (state, buffer, _temp, slot, requests) =
         build_initialized_state_with_recorded_streams(vec![vec![
+            Ok(super::usage_sample()),
             Ok(StreamEvent::ContentDelta {
                 delta: "new answer".into(),
             }),
@@ -158,6 +159,7 @@ async fn rewind_and_resend_keeps_prefix_once_and_rejects_duplicate() {
     session
         .append_message(json!({"role":"assistant","content":"prefix answer"}))
         .unwrap();
+    super::seed_main_usage(&slot);
     let target = session
         .append_message(json!({"role":"user","content":"DISCARDED_USER"}))
         .unwrap();
@@ -189,6 +191,7 @@ async fn rewind_and_resend_keeps_prefix_once_and_rejects_duplicate() {
     .unwrap();
     handle_command(state, command).await.unwrap();
     tokio::task::yield_now().await;
+    super::assert_main_usage(&slot, 30, 317).await;
     let requests = requests.0.lock();
     let texts = requests[0]
         .messages

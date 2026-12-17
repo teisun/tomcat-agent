@@ -380,6 +380,7 @@ export interface WebviewSessionSnapshot {
   commandPending?: boolean;
   composerDraft?: WebviewComposerDraft;
   contextRatio?: number | null;
+  usage?: import("../../src/serveClient/wire").UsageSnapshot | null;
   hasMoreHistory?: boolean;
   historyLoading?: boolean;
   model?: string | null;

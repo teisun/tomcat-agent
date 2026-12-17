@@ -253,6 +253,50 @@ fn rewrite_local_tail_chars_updates_estimate_and_post_usage() {
 }
 
 #[test]
+fn main_usage_survives_reload_without_readding_history_or_reusing_stale_values() {
+    use crate::core::llm::{RunUsage, TokenUsage, UsageSnapshot};
+    let dir = tempfile::tempdir().unwrap();
+    let mgr = SessionManager::new(dir.path().to_owned());
+    mgr.new_current_session(None).unwrap();
+    let load = || init_context_state(&mgr, &Default::default(), "system").unwrap();
+    let mut state = load();
+    assert!(state.session_obs.usage.is_none());
+    let sample = |prompt_tokens, completion_tokens| {
+        let mut run = RunUsage::default();
+        run.record(Some(&TokenUsage {
+            prompt_tokens,
+            completion_tokens,
+            ..Default::default()
+        }));
+        run
+    };
+    UsageSnapshot::settle(&mut state.session_obs.usage, sample(200, 40), true);
+    UsageSnapshot::settle(&mut state.session_obs.usage, sample(40, 7), true);
+    mgr.persist_context_observability(&state).unwrap();
+    mgr.persist_context_observability(&state).unwrap();
+    let before = load().session_obs.usage;
+    assert_eq!(before, state.session_obs.usage);
+    for (new, expected) in [(true, 30), (false, 77)] {
+        let mut view = before;
+        UsageSnapshot::settle(&mut view, sample(25, 5), new);
+        let usage = view.unwrap();
+        let turn = usage.last_turn.unwrap();
+        assert_eq!(turn.input + turn.output, expected);
+        assert_eq!(
+            usage.session.input_tokens + usage.session.output_tokens,
+            317
+        );
+    }
+    UsageSnapshot::settle(&mut state.session_obs.usage, RunUsage::default(), true);
+    mgr.persist_context_observability(&state).unwrap();
+    let after = load().session_obs.usage.unwrap();
+    assert_eq!(after.session, before.unwrap().session);
+    assert!(after.last_turn.is_none());
+    mgr.new_current_session(None).unwrap();
+    assert!(load().session_obs.usage.is_none());
+}
+
+#[test]
 fn persist_context_observability_writes_sessions_json() {
     let dir = temp_sessions_dir();
     let _ = std::fs::remove_dir_all(&dir);

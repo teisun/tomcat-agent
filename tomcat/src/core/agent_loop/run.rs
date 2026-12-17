@@ -149,6 +149,7 @@ impl AgentLoop {
             self.steering_queue.lock().open();
         }
         let mut messages = initial_messages;
+        self.main_usage = Default::default();
         self.start_idx = turn_start.min(messages.len());
         let outcome = self.run_inner(&mut messages).await;
         self.steering_queue.lock().close_and_clear();

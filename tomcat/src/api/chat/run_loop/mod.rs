@@ -676,8 +676,11 @@ pub async fn chat_loop(ctx: &ChatContext, resume: bool) -> Result<(), AppError> 
                 ))
             })?;
 
-        let input_message =
-            instruction_message.or_else(|| (!input.is_empty()).then(|| ChatMessage::user(&input)));
+        let input_message = if auto_drain {
+            TurnInput::RESUME
+        } else {
+            TurnInput::new(instruction_message.unwrap_or_else(|| ChatMessage::user(&input)))
+        };
         let outcome = run_chat_turn_with_message_and_snapshot(
             ctx,
             input_message,
@@ -757,9 +760,34 @@ pub async fn run_chat_turn(
     run_chat_turn_with_message(ctx, input_message, system_text, context_state, turn_token).await
 }
 
+/// Retry and rewind have already loaded the new user row from the transcript.
+/// They start fresh accounting without appending that row a second time.
+pub(crate) struct TurnInput {
+    pub(crate) message: Option<ChatMessage>,
+    starts_turn: bool,
+}
+
+impl TurnInput {
+    pub const RESUME: Self = Self {
+        message: None,
+        starts_turn: false,
+    };
+    pub const RESEND: Self = Self {
+        message: None,
+        starts_turn: true,
+    };
+
+    pub fn new(message: ChatMessage) -> Self {
+        Self {
+            message: Some(message),
+            starts_turn: true,
+        }
+    }
+}
+
 pub(crate) async fn run_chat_turn_with_message_and_snapshot(
     ctx: &ChatContext,
-    input_message: Option<ChatMessage>,
+    input_message: TurnInput,
     prompt_snapshot: &mut SystemPromptSnapshot,
     context_state: &mut crate::core::ContextState,
     turn_token: CancellationToken,
@@ -798,7 +826,7 @@ pub async fn run_chat_turn_with_message(
     let tool_definitions = build_tool_definitions(ctx).await;
     run_chat_turn_with_message_and_tool_definitions(
         ctx,
-        input_message,
+        input_message.map_or(TurnInput::RESUME, TurnInput::new),
         system_text,
         tool_definitions,
         context_state,
@@ -809,7 +837,10 @@ pub async fn run_chat_turn_with_message(
 
 async fn run_chat_turn_with_message_and_tool_definitions(
     ctx: &ChatContext,
-    input_message: Option<ChatMessage>,
+    TurnInput {
+        message: input_message,
+        starts_turn,
+    }: TurnInput,
     system_text: &str,
     tool_definitions: Vec<serde_json::Value>,
     context_state: &mut crate::core::ContextState,
@@ -930,6 +961,11 @@ async fn run_chat_turn_with_message_and_tool_definitions(
             &planned_messages,
         )
     }) {
+        if starts_turn {
+            if let Some(usage) = &mut context_state.session_obs.usage {
+                usage.last_turn = None;
+            }
+        }
         let _ = ctx
             .session_runtime
             .session
@@ -1198,6 +1234,12 @@ async fn run_chat_turn_with_message_and_tool_definitions(
             &mut next_state,
         );
     }
+    // Failure recovery may reload the previous snapshot. Apply only the run delta afterwards.
+    crate::core::llm::UsageSnapshot::settle(
+        &mut next_state.session_obs.usage,
+        agent_loop.main_usage,
+        starts_turn,
+    );
     *context_state = next_state;
 
     match &outcome {

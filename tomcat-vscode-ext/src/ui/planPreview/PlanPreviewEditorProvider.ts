@@ -27,6 +27,7 @@ import {
   type PlanPreviewStateSnapshot,
   type PlanToolbarStyle,
 } from "../../shared/planPreviewProtocol";
+import { resolvePlanPath } from "../../shared/homePath";
 import { classifyLink } from "../../shared/linkTarget";
 import { resolveWebviewEntryAssets } from "../guiAssets";
 import { parseModelCatalog } from "../webview/provider";
@@ -512,7 +513,9 @@ export class PlanPreviewEditorProvider
     if (!pathHint) {
       return null;
     }
-    const normalizedHint = normalizePlanPath(pathHint);
+    const resolved = resolvePlanPath(pathHint);
+    if (!resolved) return null;
+    const normalizedHint = normalizePlanPath(resolved);
     return (
       [...this.panels.entries()].find(
         ([, entry]) => entry.canonicalPath === normalizedHint,

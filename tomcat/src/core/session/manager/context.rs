@@ -862,17 +862,19 @@ pub(super) fn filter_turns_by_day(
     filter_messages_by_day(all_messages, today, min_turns)
 }
 
-fn observability_from_session(session: &SessionManager) -> Result<(u32, usize, usize), AppError> {
+fn observability_from_session(
+    session: &SessionManager,
+) -> Result<SessionContextObservation, AppError> {
     Ok(session
-        .get_session(session.current_session_key())?
-        .map(|e| {
-            (
-                e.compaction_count.unwrap_or(0),
-                e.compaction_tokens_freed.unwrap_or(0) as usize,
-                e.tool_result_chars_persisted.unwrap_or(0) as usize,
-            )
+        .current_session_entry()?
+        .map(|e| SessionContextObservation {
+            usage: e.usage(),
+            compaction_count: e.compaction_count.unwrap_or_default(),
+            compaction_tokens_freed: e.compaction_tokens_freed.unwrap_or_default() as usize,
+            tool_result_chars_persisted: e.tool_result_chars_persisted.unwrap_or_default() as usize,
+            ..Default::default()
         })
-        .unwrap_or((0, 0, 0)))
+        .unwrap_or_default())
 }
 
 fn empty_context_state(
@@ -909,13 +911,7 @@ pub fn init_context_state(
     let started = Instant::now();
     let token_budget = fallback_input_budget_tokens(config);
     let budget = compute_context_budget_chars_from_tokens(token_budget);
-    let (cc, ctf, trcp) = observability_from_session(session)?;
-    let session_obs = SessionContextObservation {
-        compaction_count: cc,
-        compaction_tokens_freed: ctf,
-        tool_result_chars_persisted: trcp,
-        ..Default::default()
-    };
+    let session_obs = observability_from_session(session)?;
 
     let path = match session.current_transcript_path()? {
         Some(p) => p,

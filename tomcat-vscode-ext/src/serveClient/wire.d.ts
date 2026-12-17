@@ -305,6 +305,7 @@ export type ServePlanEvent = {
   outcome: AgentIdleOutcome;
   sessionId: string;
   type: "session_settled";
+  usage?: UsageSnapshot | null;
 } | {
   idleNudges?: null | number;
   planId?: null | string;
@@ -429,6 +430,10 @@ export type SessionFileBlockedReason = "backup_missing" | "not_regular_file";
 
 export type SessionFileStatus = "added" | "modified" | "deleted";
 
+export interface SessionTokenUsage {
+  input_tokens: number;
+  output_tokens: number;
+}
 export type SetPlanModeAction = "enter" | "exit" | "build";
 
 export type Speed = "standard" | "fast";
@@ -480,8 +485,19 @@ export interface TurnFailure {
   kind: LlmFailureKind;
   phase?: LlmErrorStage | null;
 }
+export interface TurnUsage {
+  cacheRead?: null | number;
+  cacheWrite?: null | number;
+  complete: boolean;
+  input: number;
+  output: number;
+}
 export type UiLanguage = "auto" | "en" | "zh-CN";
 
+export interface UsageSnapshot {
+  lastTurn?: TurnUsage | null;
+  session: SessionTokenUsage;
+}
 export interface WorkerLimits {
   maxPerSession: number;
   maxTotal: number;

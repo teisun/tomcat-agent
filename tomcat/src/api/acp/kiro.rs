@@ -2,11 +2,28 @@
 //! No model switches, persisted sessions or MCP bootstraps during discovery.
 use super::{acp, decode, failed, invalid, Adapter, ServeCommand, UntypedMessage};
 use crate::core::llm::{list_model_views_with_prefs, ModelView, ThinkingLevel};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 const OPTIONS: &str = "_kiro.dev/commands/options";
 const EXECUTE: &str = "_kiro.dev/commands/execute";
 const MODEL_UNAVAILABLE: &str = "model_unavailable_check_service_catalog_and_credentials";
+
+/// Multica's four accounting buckets are disjoint. Reasoning is already in output.
+pub(super) fn prompt_usage(event: &Value) -> Option<acp::Usage> {
+    let turn = crate::core::llm::TurnUsage::deserialize(&event["usage"]["lastTurn"]).ok()?;
+    let input = turn
+        .input
+        .checked_sub(turn.cache_read.unwrap_or_default())?
+        .checked_sub(turn.cache_write.unwrap_or_default())?;
+    let total = turn.input.checked_add(turn.output)?;
+    i64::try_from(total).ok()?;
+    Some(
+        acp::Usage::new(total, input, turn.output)
+            .cached_read_tokens(turn.cache_read)
+            .cached_write_tokens(turn.cache_write),
+    )
+}
 
 pub(in crate::api::acp) enum Connection {
     Discovery { id: String, options: Option<Value> },

@@ -36,8 +36,14 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
                 && slot.auto_turns.load(std::sync::atomic::Ordering::SeqCst)
                     < crate::api::chat::AUTO_TURN_BUDGET;
             if can_wake && reports.ready() {
-                if let Err(error) =
-                    start_turn(controller, slot, None, None, TurnAck::ChildReports).await
+                if let Err(error) = start_turn(
+                    controller,
+                    slot,
+                    None,
+                    crate::api::chat::TurnInput::RESUME,
+                    TurnAck::ChildReports,
+                )
+                .await
                 {
                     tracing::warn!(%error, "could not start child report turn");
                 }
@@ -68,6 +74,20 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
             if owner != controller.connection_id {
                 continue;
             }
+            // A late interrupt may change the response, but cannot turn a failed
+            // admission (before the model ran) into a billable previous turn.
+            let usage = if matches!(outcome, crate::infra::events::AgentIdleOutcome::Failed) {
+                None
+            } else {
+                slot.ctx
+                    .session_runtime
+                    .session
+                    .current_session_entry()
+                    .inspect_err(|error| tracing::warn!(%error, "cannot read settled usage"))
+                    .ok()
+                    .flatten()
+                    .and_then(|entry| entry.usage())
+            };
             if slot.is_interrupted() {
                 outcome = crate::infra::events::AgentIdleOutcome::Interrupted;
             }
@@ -75,6 +95,7 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
                 session_id: slot.session_id.clone(),
                 outcome,
                 failure,
+                usage,
             };
             controller.emit_event(
                 &slot.session_id,

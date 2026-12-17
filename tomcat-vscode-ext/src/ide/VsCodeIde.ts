@@ -1,4 +1,4 @@
-import * as os from "node:os";
+import { expandHomePath } from "../shared/homePath";
 import * as path from "node:path";
 
 import * as vscode from "vscode";
@@ -192,13 +192,8 @@ export class VsCodeIde implements vscode.TextDocumentContentProvider, vscode.Dis
   }
 
   private resolveWorkspacePath(filePath: string): string {
-    if (path.isAbsolute(filePath)) {
-      return filePath;
-    }
-
-    if (filePath.startsWith("~/")) {
-      return path.join(os.homedir(), filePath.slice(2));
-    }
+    const expanded = expandHomePath(filePath);
+    if (path.isAbsolute(expanded)) return expanded;
 
     const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (workspaceRoot) {

@@ -200,6 +200,25 @@ function renderComposer({
   };
 }
 
+it("shows measured tokens independently of config rights and the live context ratio", () => {
+  const onSubmit = vi.fn();
+  const view = renderComposer({ canPrompt: false, contextLabel: "", onSubmit });
+  expect(screen.getByTestId("context-ratio").tagName).toBe("SPAN");
+  view.rerenderWith({ usage: { lastTurn: { input: 40, output: 7, complete: false, cacheRead: 10 }, session: { input_tokens: 240, output_tokens: 47 } } });
+  const trigger = screen.getByTestId("context-ratio");
+  trigger.focus();
+  fireEvent.click(trigger);
+  const panel = screen.getByRole("region", { name: "Main-model tokens" });
+  expect(panel.textContent).toContain("287");
+  expect(panel.textContent).toContain("cache read 10 · write —");
+  expect(panel.textContent).toContain("Only reported");
+  expect(Array.from(panel.querySelectorAll("tbody tr:last-child td"), cell => cell.textContent)).toEqual(["47", "287"]);
+  fireEvent.keyDown(trigger, { key: "Escape" });
+  expect(document.activeElement).toBe(trigger);
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
 describe("composer localization", () => {
   it("updates placeholder and chrome in place without losing draft, selection or mode terms", async () => {
     const f = renderComposer({ locale: "en", thinkingLevelValue: "xhigh", modeValue: "chat" });

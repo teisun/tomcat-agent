@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import { editorSearchPath } from "./serveClient/editorSearchPath";
+import { resolvePlanPath } from "./shared/homePath";
 import * as path from "node:path";
 import { execFile, type ExecFileOptionsWithStringEncoding } from "node:child_process";
 import { promisify } from "node:util";
@@ -1524,9 +1525,11 @@ export async function activate(
         await settingsPanel.__testingDispatchDomAction(action);
       },
       openPlanPreview: async (planPath) => {
+        const resolved = resolvePlanPath(planPath);
+        if (!resolved) throw new Error(t("host.planPathInvalid", { path: planPath }));
         await vscode.commands.executeCommand(
           "vscode.openWith",
-          vscode.Uri.file(planPath),
+          vscode.Uri.file(resolved),
           PLAN_PREVIEW_VIEW_TYPE,
         );
       },

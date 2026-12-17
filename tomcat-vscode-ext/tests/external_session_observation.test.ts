@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import * as vscode from "vscode";
 import { TomcatWebviewViewProvider } from "../src/ui/webview/provider";
 import { startAcpTestHost } from "../src/test/suite/support/acpTestHost";
+import { sseUsage } from "../src/test/suite/support/scriptedModel";
 import { TomcatMessenger } from "../src/serveClient/TomcatMessenger";
 import { initializeServe } from "../src/serveClient/initialize";
 import { SessionRouter } from "../src/serveClient/sessionRouter";
@@ -19,8 +20,8 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
   let releaseStop!: () => void;
   const stopHold = new Promise<void>(resolve => { releaseStop = resolve; });
   const model = await spawnScriptedOpenAiStreamServer([
-    { parts: [sseDelta(prefix), { body: "", waitFor: hold }, sseDelta(suffix), sseToolCall("todo", "todos", JSON.stringify({ ops: [{ kind: "upsert", id: "check", content: "Check input" }] })), sseFinish("tool_calls"), sseDone()] },
-    { parts: [sseDelta("Steering acknowledged."), sseFinish("stop"), sseDone()] },
+    { parts: [sseDelta(prefix), { body: "", waitFor: hold }, sseDelta(suffix), sseToolCall("todo", "todos", JSON.stringify({ ops: [{ kind: "upsert", id: "check", content: "Check input" }] })), sseFinish("tool_calls"), sseUsage(120, 30, 20), sseDone()] },
+    { parts: [sseDelta("Steering acknowledged."), sseFinish("stop"), sseUsage(80, 10, 10), sseDone()] },
     { parts: [sseDelta("Ready to stop."), { body: "", waitFor: stopHold }, sseFinish("stop"), sseDone()] },
   ]);
   const fixture = await setupServeFixture(model.baseUrl);
@@ -81,6 +82,11 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
     // Reopening after completion overlaps persisted history with the replayed tail.
     await open(reconnected);
     expect(assistant()).toEqual(completedMessages);
+    expect(await turn).not.toHaveProperty("usage"); // standard ACP
+    expect(store.snapshot().sessionViews[created.sessionId].usage).toEqual({
+      session: { input_tokens: 200, output_tokens: 40 },
+      lastTurn: { input: 200, output: 40, cacheRead: 30, complete: true },
+    });
     const after = await new SessionRouter(reconnected, () => fixture.workspacePath).listSessions("disk");
     expect(after.sessionKey).toBe(list.sessionKey);
     expect(after.sessions).toHaveLength(2);
@@ -96,6 +102,7 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
     await host.close();
     await open(reconnected);
     expect(store.snapshot().sessionViews[created.sessionId].access).toBe("control");
+    expect(store.snapshot().sessionViews[created.sessionId].usage).toEqual({ session: { input_tokens: 200, output_tokens: 40 } });
     await initializeHost(nextHost);
     await expect(nextHost.request("session/load", { sessionId: created.sessionId, cwd: fixture.workspacePath, mcpServers: [] })).resolves.toBeDefined();
     expect(model.capturedNonTitleRequests()).toHaveLength(3);

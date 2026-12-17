@@ -99,6 +99,65 @@ fn load(client: &mut ServeChild, id: &str, cwd: &std::path::Path) -> Vec<Value> 
 }
 
 #[test]
+fn kiro_usage_reports_only_this_prompt_and_keeps_cache_buckets_disjoint() {
+    use common::serve::ScriptedPart;
+    let samples: Vec<Vec<Value>> =
+        serde_json::from_str(include_str!("../fixtures/serve/kiro-usage.json")).unwrap();
+    let server = spawn_scripted_openai_stream_server_with_auto_title(
+        samples
+            .into_iter()
+            .map(|events| {
+                response(
+                    events
+                        .into_iter()
+                        .map(|event| ScriptedPart {
+                            delay_ms: 0,
+                            body: format!(
+                                "event: {}\ndata: {event}\n\n",
+                                event["type"].as_str().unwrap()
+                            ),
+                        })
+                        .collect(),
+                )
+            })
+            .collect(),
+    );
+    let fx = fixture(&server.base_url);
+    let models = fx.0.home_path.join(".tomcat/models.toml");
+    let mut config = std::fs::read_to_string(&models).unwrap();
+    config.push_str(&format!(r#"
+[[models]]
+id = "usage-fixture"
+api = "anthropic-messages"
+provider = "anthropic"
+api_key_env = "KIRO_FIXTURE_API_KEY"
+base_url = "{}"
+capabilities = {{ vision = false, files = false, tools = true, reasoning = false, web_search = false }}
+"#,server.base_url));
+    std::fs::write(models, config).unwrap();
+    let mut client = task(&fx);
+    let id = new_session(&mut client, &fx.0.workspace);
+    ok(&select(&mut client, &id, "usage-fixture"));
+    for (input, output, read, write, total) in [(165, 40, 30, 5, 240), (28, 7, 10, 2, 47)] {
+        let frames = turn(&mut client, &id);
+        assert_eq!(
+            ok(&frames)["usage"],
+            json!({"inputTokens":input,"outputTokens":output,
+            "cachedReadTokens":read,"cachedWriteTokens":write,"totalTokens":total})
+        );
+        assert_eq!(
+            frames
+                .iter()
+                .filter(|f| f["result"].get("usage").is_some())
+                .count(),
+            1
+        );
+    }
+    close(client);
+    assert_eq!(captured_non_title_requests(&server).len(), 3);
+}
+
+#[test]
 fn discovery_is_a_single_read_only_snapshot_and_cannot_change_standard_acp() {
     let server = spawn_scripted_openai_stream_server_with_auto_title(vec![]);
     let fx = fixture(&server.base_url);

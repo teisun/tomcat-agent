@@ -83,6 +83,15 @@ function review(id: string, summary = "Looks good") {
 }
 
 describe("stateReconcile", () => {
+  it("keeps a usage-only refresh isolated and reuses an identical snapshot", () => {
+    const previous = snapshot();
+    const usage = { session: { input_tokens: 200, output_tokens: 40 }, lastTurn: { input: 200, output: 40, complete: true } };
+    const next = mergeSessionViewSnapshot(previous, { sessionId: "s1", view: { ...previous.sessionViews.s1, usage } });
+    expect(next.sessionViews.s1.usage).toEqual(usage);
+    expect(next.sessionViews.s2).toBe(previous.sessionViews.s2);
+    expect(reconcileStateSnapshot(next, structuredClone(next))).toBe(next);
+  });
+
   it("updates and clears live attempts through full and session frames without changing the transcript", () => {
     for (const mode of ["full", "session"]) {
       let state = snapshot();

@@ -1367,6 +1367,8 @@ pub enum ServePlanEvent {
         outcome: crate::infra::events::AgentIdleOutcome,
         #[serde(skip_serializing_if = "Option::is_none")]
         failure: Option<crate::infra::events::TurnFailure>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        usage: Option<crate::core::llm::UsageSnapshot>,
     },
     #[serde(rename = "session.user_message")]
     SessionUserMessage {

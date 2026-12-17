@@ -3,6 +3,93 @@ use crate::infra::error::{LlmErrorStage, LlmFailureKind};
 use crate::infra::events::{AgentEvent, AgentIdleOutcome, TurnFailure, WireEvent};
 use serde_json::json;
 
+#[tokio::test]
+async fn main_usage_only_reports_the_accepted_kiro_prompt() {
+    for (kiro, outcome, turn, expected) in [
+        (
+            true,
+            "completed",
+            json!({"input":200,"output":40,"cacheRead":30,"cacheWrite":5,"complete":true}),
+            json!({"inputTokens":165,"outputTokens":40,"cachedReadTokens":30,"cachedWriteTokens":5,"totalTokens":240}),
+        ),
+        (
+            true,
+            "completed",
+            json!({"input":200,"output":40,"cacheRead":30,"complete":true}),
+            json!({"inputTokens":170,"outputTokens":40,"cachedReadTokens":30,"totalTokens":240}),
+        ),
+        (
+            true,
+            "interrupted",
+            json!({"input":40,"output":7,"cacheRead":10,"cacheWrite":2,"complete":false}),
+            json!({"inputTokens":28,"outputTokens":7,"cachedReadTokens":10,"cachedWriteTokens":2,"totalTokens":47}),
+        ),
+        (
+            true,
+            "completed",
+            json!({"input":0,"output":0,"complete":true}),
+            json!({"inputTokens":0,"outputTokens":0,"totalTokens":0}),
+        ),
+        // Malformed cache counters cannot produce a valid disjoint breakdown.
+        (
+            true,
+            "completed",
+            json!({"input":10,"output":2,"cacheRead":8,"cacheWrite":4,"complete":true}),
+            Value::Null,
+        ),
+        (true, "completed", Value::Null, Value::Null),
+        (
+            false,
+            "completed",
+            json!({"input":40,"output":7,"complete":true}),
+            Value::Null,
+        ),
+    ] {
+        let (input, _commands) = mpsc::unbounded_channel();
+        let replies = Replies::new(input);
+        let (completion, result) = oneshot::channel();
+        replies.prompts.lock().insert(
+            "s".into(),
+            PendingPrompt {
+                request_id: "B".into(),
+                accepted: false,
+                report_usage: kiro,
+                completion: Some(completion),
+                error: None,
+                cancellation: Default::default(),
+            },
+        );
+        let accepted = |id: &str| {
+            ResponseFrame::ok(
+                Some(id.into()),
+                Some("s".into()),
+                Some(json!({"accepted":true})),
+            )
+        };
+        replies.response(accepted("A"));
+        replies.event(&json!({"type":"session_settled", "sessionId":"s", "outcome":"failed"}));
+        assert!(replies.prompts.lock()["s"].completion.is_some());
+        replies.response(accepted("B"));
+        let event = json!({"type":"session_settled", "sessionId":"s", "outcome":outcome,
+            "usage":{"session":{"input_tokens":240,"output_tokens":47},"lastTurn":turn}});
+        replies.event(&event);
+        replies.event(&event);
+        let reply = serde_json::to_value(result.await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            reply["stopReason"],
+            if outcome == "completed" {
+                "end_turn"
+            } else {
+                "cancelled"
+            }
+        );
+        assert_eq!(
+            reply.get("usage"),
+            (!expected.is_null()).then_some(&expected)
+        );
+    }
+}
+
 async fn failed_prompt(failure: Option<TurnFailure>) -> Value {
     let (input, _commands) = mpsc::unbounded_channel();
     let replies = Replies::new(input);
@@ -11,6 +98,8 @@ async fn failed_prompt(failure: Option<TurnFailure>) -> Value {
         "s1".into(),
         PendingPrompt {
             request_id: "prompt-1".into(),
+            accepted: true,
+            report_usage: false,
             completion: Some(completion),
             error: None,
             cancellation: tokio_util::sync::CancellationToken::new(),

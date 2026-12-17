@@ -4707,6 +4707,16 @@
                 "enum": [
                   "session_settled"
                 ]
+              },
+              "usage": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/UsageSnapshot"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             }
           },
@@ -5826,6 +5836,26 @@
           }
         ]
       },
+      "SessionTokenUsage": {
+        "description": "会话级 Token 消耗汇总，由调用方在每次 LLM 调用后累加； 持久化到 SessionEntry.input_tokens / output_tokens 由上层完成。",
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "output_tokens"
+        ],
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        }
+      },
       "ToolDisplay": {
         "description": "工具执行成功后给 CLI/TUI 的结构化展示提示。",
         "oneOf": [
@@ -6099,6 +6129,68 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "TurnUsage": {
+        "description": "Inclusive counts: cache is part of input and reasoning is part of output.",
+        "type": "object",
+        "required": [
+          "complete",
+          "input",
+          "output"
+        ],
+        "properties": {
+          "cacheRead": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "cacheWrite": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "input": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "output": {
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        }
+      },
+      "UsageSnapshot": {
+        "description": "One absolute view for live consumers and restored sessions. Only a run delta can be applied here: replaying a snapshot is never an addition.",
+        "type": "object",
+        "required": [
+          "session"
+        ],
+        "properties": {
+          "lastTurn": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/TurnUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "$ref": "#/definitions/SessionTokenUsage"
           }
         }
       },

@@ -65,6 +65,8 @@ pub struct SessionEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_turn_usage: Option<crate::core::llm::TurnUsage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub compaction_count: Option<u32>,
     /// 与会话 `ContextState.session_obs.compaction_tokens_freed` 同步（估算 tok 累计）。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -81,6 +83,18 @@ pub struct SessionEntry {
     /// 会话标题：首条 user message 首行截断 ≤40 字符生成一次、持久化、永不覆盖。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+}
+
+impl SessionEntry {
+    pub(crate) fn usage(&self) -> Option<crate::core::llm::UsageSnapshot> {
+        Some(crate::core::llm::UsageSnapshot {
+            session: crate::SessionTokenUsage {
+                input_tokens: self.input_tokens?,
+                output_tokens: self.output_tokens?,
+            },
+            last_turn: self.last_turn_usage,
+        })
+    }
 }
 
 /// 从路径加载 SessionStore。缺失文件只返回内存中的空 store；现存空白或损坏文件

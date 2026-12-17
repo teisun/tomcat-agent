@@ -94,6 +94,62 @@ impl Write for SharedLogWriter {
 }
 
 #[tokio::test]
+async fn main_usage_counts_final_snapshot_once_per_request_and_resets_per_run() {
+    let sample = |prompt, output, read, write| {
+        Ok(StreamEvent::Usage {
+            prompt_tokens: prompt,
+            completion_tokens: output,
+            cache_read_tokens: Some(read),
+            cache_write_tokens: Some(write),
+            total_tokens: Some(prompt + output),
+            reasoning_tokens: Some(4),
+            text_tokens: Some(output - 4),
+        })
+    };
+    let reply = || {
+        vec![
+            Ok(StreamEvent::ContentDelta {
+                delta: "done".into(),
+            }),
+            Ok(StreamEvent::FinishReason {
+                reason: "stop".into(),
+            }),
+        ]
+    };
+    let mut final_reply = reply();
+    final_reply.push(sample(80, 10, 10, 0));
+    let mut agent = make_agent(vec![
+        vec![
+            sample(120, 5, 20, 5),
+            Ok(StreamEvent::ToolCallDelta {
+                index: 0,
+                id: Some("call-meter".into()),
+                name: Some("read".into()),
+                arguments_delta: Some(r#"{"path":"/tmp/metrics"}"#.into()),
+            }),
+            Ok(StreamEvent::FinishReason {
+                reason: "tool_calls".into(),
+            }),
+            sample(120, 30, 20, 5),
+            sample(120, 30, 20, 5),
+        ],
+        final_reply,
+        reply(),
+    ]);
+    agent.run(vec![ChatMessage::user("read")]).await.unwrap();
+    let measured = agent.main_usage.measured.unwrap();
+    assert_eq!((measured.input, measured.output), (200, 40));
+    assert_eq!(
+        (measured.cache_read, measured.cache_write),
+        (Some(30), Some(5))
+    );
+    assert!(measured.complete);
+    agent.run(vec![ChatMessage::user("next")]).await.unwrap();
+    assert!(agent.main_usage.measured.is_none());
+    assert!(agent.main_usage.missing);
+}
+
+#[tokio::test]
 async fn run_chat_stream_preserves_finish_reason_and_trailing_usage() {
     let stream = vec![
         Ok(StreamEvent::ContentDelta {

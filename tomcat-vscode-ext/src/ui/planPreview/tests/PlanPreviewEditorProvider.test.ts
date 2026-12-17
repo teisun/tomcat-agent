@@ -956,6 +956,28 @@ describe("PlanPreviewEditorProvider.refreshFromServeEvent", () => {
     );
   });
 
+  it("refreshes the existing panel from a home-relative path hint alone", async () => {
+    const planPath = await createTempPlanFile(PLAN_TEXT);
+    const provider = new PlanPreviewEditorProvider(makeDeps());
+    vi.stubEnv("HOME", path.dirname(planPath));
+    try {
+      const { panel } = await resolveEditor(provider, PLAN_TEXT, planPath);
+      await fsPromises.writeFile(planPath, PLAN_TEXT.replace("Body paragraph.", "Revised in place."));
+      await provider.refreshFromServeEvent(null, `~/${path.basename(planPath)}`);
+      expect(panel.webview.lastState()?.bodyMarkdown).toContain("Revised in place.");
+      if (process.platform === "win32") {
+        const hint = planPath.replace(/^[a-z]:/i, drive =>
+          drive === drive.toLowerCase() ? drive.toUpperCase() : drive.toLowerCase()).replaceAll("\\", "/");
+        await fsPromises.writeFile(planPath, PLAN_TEXT.replace("Body paragraph.", "Changed again."));
+        await provider.refreshFromServeEvent(null, hint);
+        expect(panel.webview.lastState()?.bodyMarkdown).toContain("Changed again.");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      provider.dispose();
+    }
+  });
+
   it("falls back to the canonicalized path hint when the event has no planId", async () => {
     const oldText = PLAN_TEXT.replace("Body paragraph.", "Old buffered paragraph.");
     const newText = PLAN_TEXT.replace("Body paragraph.", "Canonical refresh paragraph.");

@@ -14,6 +14,20 @@ import {
   WebviewStateStore,
 } from "../state";
 
+it("replaces rather than accumulates reported usage for the selected session", () => {
+  const store = new WebviewStateStore();
+  store.setActiveSession("s1");
+  const usage = { session: { input_tokens: 200, output_tokens: 40 }, lastTurn: { input: 200, output: 40, complete: true } };
+  const frame = { sessionId: "s1", busy: false, usage };
+  store.applySessionState(frame);
+  store.applySessionState(frame);
+  store.setActiveSession("s2");
+  expect(store.snapshot().sessionViews.s2.usage).toBeFalsy();
+  expect(store.snapshot().sessionViews.s1.usage).toEqual(usage);
+  store.applySessionState({ ...frame, usage: null });
+  expect(store.snapshot().sessionViews.s1.usage).toBeNull();
+});
+
 const backendEditNote = "第 2 段匹配到 3 处";
 const backendEditSummary = "1 个文件已落盘，1 个失败且未写入";
 

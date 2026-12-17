@@ -74,6 +74,8 @@ pub struct CompactionResult {
 /// 会话级可观测累计：与 [`crate::core::session::store::SessionEntry`] 在 user turn 末同步；**不**含瞬时 ratio/tokens。
 #[derive(Debug, Clone, Default)]
 pub struct SessionContextObservation {
+    /// Settled main-model consumption, independent of live context estimates.
+    pub usage: Option<crate::core::llm::UsageSnapshot>,
     /// 成功 apply boundary / L3 trim 等次数（与 `SessionEntry.compaction_count`）。
     pub compaction_count: u32,
     /// 估算释放的 tokens（L0+L2+L3；与 `SessionEntry.compaction_tokens_freed`）。

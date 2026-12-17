@@ -903,9 +903,23 @@ Tomcat 保存的凭据 --------> Tomcat 调用大模型（不从会话环境取 
 
 ## 4. 协议、数据与调用样例
 
-标准 ACP 与 Tomcat 本机协议分开：前者给宿主，后者只在 relay/扩展与 serve 之间。**§4.1 按当前工作树的 `tomcat/src/api/serve/service.rs`（`ConnectionHello` / `ServiceInfo`）和 `tomcat/src/api/acp/{mod,forwarder}.rs` 校正**，不再沿用旧草案的 `mode` / `env` / `drain_connection` 消息。原生命令的单一事实源仍为 `tomcat/src/api/serve/types.rs`，沿现有 schema/wire 流程维护；本次文档补充不新增协议字段、生成管线或产品行为。
+标准 ACP 与 Tomcat 本机协议分开：前者给宿主，后者只在 relay/扩展与 serve 之间。**§4.1 按当前工作树的 `tomcat/src/api/serve/service.rs`（`ConnectionHello` / `ServiceInfo`）和 `tomcat/src/api/acp/{mod,forwarder}.rs` 校正**，不再沿用旧草案的 `mode` / `env` / `drain_connection` 消息。原生命令的单一事实源仍为 `tomcat/src/api/serve/types.rs`，沿现有 schema/wire 流程维护。
 
 **说人话：**平台只听标准 ACP；服务怎么启动、怎么请某根连接先停手，是 Tomcat 自己内部的事。
+
+### 主模型用量与计划路径
+
+```text
+主模型实际请求 → 对话循环结算 → sessions.json
+  ├─ get_state.usage → 同会话控制端和旁观端读取绝对值
+  └─ session_settled.usage.lastTurn → 仅 Kiro 的本次 prompt 响应
+```
+
+`usage` 可缺省或为空。`session.{input_tokens,output_tokens}` 是已知累计，`lastTurn` 可缺省，包含 `input`、`output`、`complete` 和可选的 `cacheRead`、`cacheWrite`。输入含缓存，输出含推理。重放、切窗口和重连只读快照，不做加法。普通 ACP 不添加用量。Kiro 的互斥分项见[接入说明](tomcat-acp-host-integrations/multica-kiro-compat.md)。
+
+`agent_end` 可能早于持久化。扩展在 `agent_idle` 后重新读取 `get_state`，关联续答结束再更新。ACP 只接受本请求受理之后的 `session_settled`，不在首个 `agent_idle` 回传。实测只保存最近一轮与累计，不用上下文估算值、分页消息或压缩后历史反推。
+
+计划事件和历史记录保留 `~/…` 展示路径。扩展宿主读取、打开和刷新时由 `src/shared/homePath.ts` 统一展开，显式 `HOME` 优先。面板优先匹配计划 ID，再按已解析的路径比对；计划地址无效时不从当前工作目录猜测文件。正文中的相对链接仍相对计划文件解析。
 
 ### 4.1 本机握手与优雅离开
 

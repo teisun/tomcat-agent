@@ -4960,6 +4960,43 @@ span.tc-attachment-strip__preview-unavailable { cursor: default; }
   white-space: nowrap;
 }
 
+.tc-composer__context.tc-usage { overflow: visible; position: relative; }
+.tc-usage > button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 4px 0;
+  text-align: inherit;
+  width: 100%;
+}
+.tc-usage > button:is(:hover, [aria-expanded="true"]) { color: var(--vscode-foreground); }
+.tc-usage__panel {
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  bottom: calc(100% + 6px);
+  box-shadow: 0 4px 14px var(--vscode-widget-shadow);
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  max-height: 65vh;
+  overflow: auto;
+  padding: 10px 12px;
+  position: absolute;
+  right: 0;
+  text-align: left;
+  white-space: normal;
+  width: min(284px, 100vw - 88px);
+  z-index: 20;
+}
+.tc-usage__panel table { border-collapse: collapse; color: var(--vscode-foreground); margin-bottom: 6px; text-align: right; width: 100%; }
+.tc-usage__panel caption { font-weight: 600; padding-bottom: 6px; text-align: left; }
+.tc-usage__panel th { font-weight: normal; }
+.tc-usage__panel tbody th { text-align: left; }
+.tc-usage__panel tbody tr:last-child > * { border-top: 1px solid var(--vscode-panel-border); font-weight: 600; }
+
 .tc-composer__notices {
   align-items: center;
   display: flex;

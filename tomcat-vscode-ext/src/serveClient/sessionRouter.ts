@@ -12,6 +12,7 @@ import type {
   SessionFileBaselineResponse,
   SessionFilesRestoreResponse,
   SessionFilesKeepResponse,
+  UsageSnapshot,
 } from "./wire";
 
 export type SessionAccess = "control" | "observe";
@@ -50,6 +51,16 @@ export interface SessionListPayload {
   sessions: SessionSummary[];
 }
 
+function isUsageSnapshot(value: unknown): value is UsageSnapshot {
+  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!isRecord(value) || !isRecord(value.session)
+    || !count(value.session.input_tokens) || !count(value.session.output_tokens)) return false;
+  const turn = value.lastTurn;
+  return turn == null || (isRecord(turn) && count(turn.input) && count(turn.output)
+    && typeof turn.complete === "boolean" && (turn.cacheRead == null || count(turn.cacheRead))
+    && (turn.cacheWrite == null || count(turn.cacheWrite)));
+}
+
 export interface SessionStatePayload {
   backgroundTasks?: BackgroundTask[];
   /** Undefined for CLIs that predate the field; callers must not block on it. */
@@ -58,6 +69,7 @@ export interface SessionStatePayload {
   agentMode?: "chat" | "plan" | null;
   busy: boolean;
   contextRatio?: number | null;
+  usage?: UsageSnapshot | null;
   cwd?: string | null;
   interrupted?: boolean;
   model?: string | null;
@@ -341,6 +353,7 @@ export class SessionRouter {
 
     return {
       busy: payload.busy === true,
+      usage: isUsageSnapshot(payload.usage) ? payload.usage : null,
       contextRatio:
         typeof payload.contextUtilizationRatio === "number"
           ? payload.contextUtilizationRatio

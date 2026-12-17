@@ -188,5 +188,12 @@ pub(super) async fn run(
     commands::release_attachment_leases(&slot, &message.params);
     // No await between releasing the reservation and start_turn's CAS admission.
     drop(reservation);
-    commands::start_turn(state, slot, id, None, commands::TurnAck::Accepted).await
+    commands::start_turn(
+        state,
+        slot,
+        id,
+        crate::api::chat::TurnInput::RESEND,
+        commands::TurnAck::Accepted,
+    )
+    .await
 }

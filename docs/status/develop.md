@@ -1,13 +1,13 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-17 10:09 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-17 18:12 +0800 | ACTIVE | develop | - |
 
-### 原版 Multica：macOS / Windows 内置 Kiro 接入（CLI 0.2.27 / EXT 0.2.46，未发布）
+### 主模型 Token 用量、Multica 回传与计划路径（CLI 0.2.28 / EXT 0.2.47，未发布）
 
-- **DONE**：普通成员可通过本地 VS Code 的 `/multica` 或 `tomcat multica` 启用接入，无需管理员创建 Profile。专用入口调用用户级 `tomcat compat kiro`，不修改 PATH 或终端的 `kiro-cli`，不自动重启服务。扩展内置 CLI 版本同步到 `0.2.27`。
-- **INTERFACE**：`tomcat multica status` 只读检查，`tomcat multica disable` 撤销自有设置。macOS 通过 LaunchAgent 在登录时恢复 `MULTICA_KIRO_PATH` 并可核对进程启动环境；Windows 通过用户环境变量指向原生 EXE，只检查已保存设置和入口。同一用户的多个工作区可能随内置 Kiro 一起切换。见[接入指南](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。
-- **BLOCKED**：Windows x64 已交叉编译，注册表、重新登录和接单待真机验证；首次或重新登录后需先打开 VS Code 中的 Tomcat 或运行 `tomcat serve start`。macOS 未实测重启后登录项与 Desktop 的启动顺序。公司正式环境未派单。原版宿主取消时不等待共享服务清理完成。
-- **验证范围**：升级前的开发构建在 macOS Intel 隔离环境使用原版 0.13.0 服务端与 0.16.0 Daemon，验证内置 Kiro 注册、模型筛选、指定模型与 `xhigh`、任务完成、取消和恢复默认查找。本次只做版本一致性与 Git 差异检查，按要求不跑测试，未测覆盖率，未重新打包。
+- **DONE**：Tomcat 按主模型实际请求记录本轮和会话累计。普通窗口、旁观窗口和 CLI 读取同一份统计，Multica 只收到当次提问的用量。VS Code 在读取、预览和刷新时统一展开 `~/`，避免把计划文件误当成工作区相对路径。扩展内置 CLI 同步到 `0.2.28`。
+- **INTERFACE**：VS Code 点击 `Ctx`，交互式 CLI 输入 `/usage`。`get_state` 和 `session_settled` 增加可选 `usage` 快照；仅 `tomcat compat kiro acp` 在 `PromptResponse.usage` 中按普通输入、输出、缓存读写分项返回，标准 ACP 不变。原版 Multica 仍通过 `/multica` 或 `tomcat multica` 接入，见[接入指南](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。
+- **BLOCKED**：macOS Intel 和 Apple Silicon 的专项检查已加入手动 CI，尚未实测。Windows 隔离验收不代表公司 Desktop 或真实账单验证。升级后需排空任务，由用户重启共享服务；原版宿主取消时不等待共享服务清理完成。
+- **验证范围**：升版前 Windows x64 开发构建通过 ACP 37 项及安装版计划引用、原地修订和重开。原版 Multica 0.16.1 Daemon 配合本地模型、隔离服务和 PostgreSQL，同一聊天两轮分别入账 240、47，接口与数据库一致，累计 287 未重复上报。上游单独的 Go 归属用例未能在 Windows 启动临时 `kiro-cli` 脚本。本次升版提交只检查版本和 Git 差异，不重跑测试、不测覆盖率、不重新打包。
 - **此前原生对照**：原生包 Go 测试把思考标题、Shell 摘要两种辅助请求误判为缺项目上下文；原样失败，在临时 Go 测试 overlay 仅分流这两种请求后通过，未改包。
 - **此前全仓门禁（本次未重跑）**：`gate-fast` 首轮 Clippy 问题已修复并单独复测。库测试 3649 通过、13 忽略、2 失败：角色配置用例单独复测通过；`src/core/prompts/tests/load_test.rs:639` 的 PLAN 文案断言复测仍失败，基线 `e03558f7` 的技能文案已缺少目标句。集成并行 399/400，`tool_catalog_doc` 检出工具目录文档与渲染结果不一致；串行 112/112（含兼容入口），全仓门禁未通过。未改无关提示词、工具目录或断言。
 

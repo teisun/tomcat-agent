@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 
 import type { DiffPresentation } from "../../shared/diffPresentation";
 import { VsCodeIde } from "../VsCodeIde";
+import { resolvePlanPath } from "../../shared/homePath";
 import { setLocale, translate } from "../../shared/i18n";
 
 const __testing = (
@@ -51,6 +52,19 @@ describe("VsCodeIde session file diff", () => {
 });
 
 describe("VsCodeIde files", () => {
+  it("expands only full home prefixes and keeps native absolute paths", () => {
+    const home = path.resolve("workspace", "隔离 home");
+    vi.stubEnv("HOME", home);
+    try {
+      const expected = path.join(home, "计划 1.md");
+      for (const value of [expected, "~/计划 1.md", "$HOME/计划 1.md"]) expect(resolvePlanPath(value)).toBe(expected);
+      for (const value of ["~other/test", "$HOMELESS/test", "./test"]) expect(resolvePlanPath(value)).toBeUndefined();
+      if (process.platform === "win32") {
+        expect(resolvePlanPath("~\\计划 1.md")).toBe(expected);
+        for (const absolute of ["C:\\Plans\\Title.md", "\\\\server\\share\\Plan.md"]) expect(resolvePlanPath(absolute)).toBe(absolute);
+      }
+    } finally { vi.unstubAllEnvs(); }
+  });
   // `/workspace` has no drive letter on Windows, so anchor it like a real fsPath.
   const root = path.resolve("/workspace");
   beforeEach(() => {
@@ -58,6 +72,26 @@ describe("VsCodeIde files", () => {
     (vscode.workspace as { workspaceFolders?: Array<{ uri: vscode.Uri }> }).workspaceFolders = [
       { uri: vscode.Uri.file(root) },
     ];
+  });
+
+  it("distinguishes a home plan from same-name files in the workspace", async () => {
+    const ide = new VsCodeIde();
+    const home = path.resolve("isolated home");
+    const plan = path.join(".tomcat", "plans", "计划 1.md");
+    const expected = path.join(home, plan);
+    vi.stubEnv("HOME", home);
+    try {
+      __testing.registerFile(expected, "home plan");
+      __testing.registerFile(path.join(root, "~", plan), "literal tilde");
+      __testing.registerFile(path.join(root, plan), "workspace file");
+      await ide.showFile("~/.tomcat/plans/计划 1.md");
+      expect(vscode.window.activeTextEditor?.document.getText()).toBe("home plan");
+      await ide.showFile(plan);
+      expect(vscode.window.activeTextEditor?.document.getText()).toBe("workspace file");
+    } finally {
+      vi.unstubAllEnvs();
+      ide.dispose();
+    }
   });
 
   it("does not overwrite an existing inline breakpoint", async () => {

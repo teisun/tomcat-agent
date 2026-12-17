@@ -30,6 +30,7 @@ async fn closed_child_batch_wakes_once_after_maintenance_with_report_provenance(
     let _key = install_test_api_key();
     let (state, buffer, _work, slot, requests) =
         build_initialized_state_with_recorded_streams(vec![vec![
+            Ok(super::usage_sample()),
             Ok(StreamEvent::ContentDelta {
                 delta: "conclusion".into(),
             }),
@@ -38,6 +39,7 @@ async fn closed_child_batch_wakes_once_after_maintenance_with_report_provenance(
             }),
         ]])
         .await;
+    super::seed_main_usage(&slot);
     let reports = &slot.ctx.session_runtime.plan_runtime.child_reports;
     let batch = reports.batch().unwrap();
     let (release, wait) = tokio::sync::oneshot::channel::<()>();
@@ -79,6 +81,7 @@ async fn closed_child_batch_wakes_once_after_maintenance_with_report_provenance(
     })
     .await
     .unwrap();
+    super::assert_main_usage(&slot, 77, 317).await;
     let captured = requests.0.lock().clone();
     assert_eq!(captured.len(), 1);
     let signals: Vec<serde_json::Value> = captured[0]
@@ -160,7 +163,7 @@ async fn start_turn_writer_failure_releases_admission_without_starting_work() {
         state.clone(),
         slot.clone(),
         Some("closed-writer".into()),
-        None,
+        crate::api::chat::TurnInput::RESUME,
         super::super::commands::TurnAck::Accepted,
     )
     .await;
