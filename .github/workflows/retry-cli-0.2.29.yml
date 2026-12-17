@@ -1,0 +1,27 @@
+name: Retry CLI 0.2.29 macOS arm64 build
+on:
+  push:
+    tags: [retry-cli-0.2.29-50042528342]
+permissions:
+  actions: write
+jobs:
+  retry:
+    if: github.repository == 'teisun/tomcat-agent' && github.actor == 'teisun' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Requeue the unassigned job on the original release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api=repos/teisun/tomcat-agent/actions
+          gh api "$api/runs/50042528342" | jq -e '
+            .head_sha == "3a3ac9df129efcde645dfc56e0e74d27f999397f" and
+            .head_branch == "cli-v0.2.29" and .event == "push" and
+            .path == ".github/workflows/release-cli.yml" and
+            .run_attempt == 1 and .conclusion == "failure"'
+          gh api "$api/jobs/154268157656" | jq -e '
+            .run_id == 50042528342 and .name == "build aarch64-apple-darwin" and
+            .conclusion == "cancelled" and (.steps | length) == 0'
+          gh api --method POST "$api/jobs/154268157656/rerun"
