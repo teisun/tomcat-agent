@@ -35,6 +35,22 @@ describe("SessionRouter session access", () => {
   });
 });
 
+describe("SessionRouter usage", () => {
+  it("keeps token totals when cache counts are missing or invalid, without inventing a miss", async () => {
+    const messenger = { request: vi.fn() };
+    const router = new SessionRouter(messenger as never, () => undefined);
+    const totals = { input_tokens: 200, output_tokens: 40 };
+    const lastTurn = { input: 40, output: 7, complete: true, cacheRead: 10 };
+    for (const [read, observed] of [[undefined, undefined], [undefined, 100], [1.5, 80], [10, -1], [90, 80], [0, 201]]) {
+      const session = { ...totals, cache_read_tokens: read, cache_observed_input_tokens: observed };
+      messenger.request.mockResolvedValue({ success: true, payload: { sessionId: "s", usage: { session, lastTurn } } });
+      expect((await router.getState("s")).usage).toEqual({
+        session: { ...totals, cache_read_tokens: 0, cache_observed_input_tokens: 0 }, lastTurn,
+      });
+    }
+  });
+});
+
 describe("SessionRouter model readiness", () => {
   it("passes booleans through and leaves legacy or malformed values undefined", async () => {
     const messenger = { request: vi.fn() };

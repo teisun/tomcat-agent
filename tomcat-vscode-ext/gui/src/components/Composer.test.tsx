@@ -204,19 +204,39 @@ it("shows measured tokens independently of config rights and the live context ra
   const onSubmit = vi.fn();
   const view = renderComposer({ canPrompt: false, contextLabel: "", onSubmit });
   expect(screen.getByTestId("context-ratio").tagName).toBe("SPAN");
-  view.rerenderWith({ usage: { lastTurn: { input: 40, output: 7, complete: false, cacheRead: 10 }, session: { input_tokens: 240, output_tokens: 47 } } });
+  const lastTurn = { input: 40, output: 7, complete: false, cacheRead: 10 };
+  const session = { input_tokens: 240, output_tokens: 47, cache_read_tokens: 40, cache_observed_input_tokens: 240 };
+  view.rerenderWith({ usage: { lastTurn, session } });
   const trigger = screen.getByTestId("context-ratio");
   trigger.focus();
   fireEvent.click(trigger);
   const panel = screen.getByRole("region", { name: "Main-model tokens" });
   expect(panel.textContent).toContain("287");
-  expect(panel.textContent).toContain("cache read 10 · write —");
+  expect(panel.textContent).toContain("Session average cache hit rate 16.7%");
+  expect(panel.textContent).not.toMatch(/cache read|write/i);
   expect(panel.textContent).toContain("Only reported");
   expect(Array.from(panel.querySelectorAll("tbody tr:last-child td"), cell => cell.textContent)).toEqual(["47", "287"]);
+  view.rerenderWith({ usage: {
+    lastTurn: { ...lastTurn, cacheWrite: 5 },
+    session: { ...session, cache_read_tokens: 0, cache_observed_input_tokens: 0 },
+  } });
+  expect(panel.textContent).not.toMatch(/cache|write/i);
+  expect(panel.querySelectorAll(":scope > div:empty")).toHaveLength(0);
   fireEvent.keyDown(trigger, { key: "Escape" });
   expect(document.activeElement).toBe(trigger);
   expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it("shows a measured zero cache hit rate in Chinese even without a last turn", () => {
+  const view = renderComposer({ locale: "zh-CN" });
+  const session = { input_tokens: 100, output_tokens: 10, cache_read_tokens: 0, cache_observed_input_tokens: 80 };
+  view.rerenderWith({ usage: { session } });
+  fireEvent.click(screen.getByTestId("context-ratio"));
+  const panel = screen.getByRole("region", { name: "主模型 Token 用量" });
+  expect(panel.textContent).toContain("会话平均缓存命中率 0.0%");
+  view.rerenderWith({ usage: { session: { ...session, cache_read_tokens: 80 } } });
+  expect(panel.textContent).toContain("会话平均缓存命中率 100.0%");
 });
 
 describe("composer localization", () => {

@@ -297,6 +297,53 @@ fn main_usage_survives_reload_without_readding_history_or_reusing_stale_values()
 }
 
 #[test]
+fn main_usage_cache_weights_survive_reload_and_ignore_invalid_baselines() {
+    use crate::core::llm::{RunUsage, TokenUsage, UsageSnapshot};
+    let dir = tempfile::tempdir().unwrap();
+    let mgr = SessionManager::new(dir.path().to_owned());
+    mgr.new_current_session(None).unwrap();
+    let settle = |prompt_tokens, read| {
+        let mut state = init_context_state(&mgr, &Default::default(), "system").unwrap();
+        let mut run = RunUsage::default();
+        run.record(Some(&TokenUsage {
+            prompt_tokens,
+            completion_tokens: 1,
+            cache_read_tokens: Some(read),
+            ..Default::default()
+        }));
+        UsageSnapshot::settle(&mut state.session_obs.usage, run, true);
+        mgr.persist_context_observability(&state).unwrap();
+        let session = state.session_obs.usage.unwrap().session;
+        (
+            session.cache_read_tokens,
+            session.cache_observed_input_tokens,
+        )
+    };
+    assert_eq!(settle(100, 90), (90, 100));
+    assert_eq!(settle(900, 882), (972, 1000));
+    assert_eq!(settle(80, 0), (972, 1080));
+
+    // Last-turn cache detail is not a baseline for an older or damaged session.
+    for (read, observed) in [(Some(81), Some(80)), (Some(10), Some(1081)), (None, None)] {
+        mgr.update_session(mgr.current_session_key(), |entry| {
+            entry.cache_read_tokens = read;
+            entry.cache_observed_input_tokens = observed;
+        })
+        .unwrap();
+        let entry = mgr.current_session_entry().unwrap().unwrap();
+        assert_eq!(
+            entry.usage().unwrap().session,
+            crate::SessionTokenUsage {
+                input_tokens: 1080,
+                output_tokens: 3,
+                ..Default::default()
+            }
+        );
+    }
+    assert_eq!(settle(40, 10), (10, 40));
+}
+
+#[test]
 fn persist_context_observability_writes_sessions_json() {
     let dir = temp_sessions_dir();
     let _ = std::fs::remove_dir_all(&dir);

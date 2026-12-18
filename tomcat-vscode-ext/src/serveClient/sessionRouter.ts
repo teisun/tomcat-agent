@@ -51,14 +51,26 @@ export interface SessionListPayload {
   sessions: SessionSummary[];
 }
 
-function isUsageSnapshot(value: unknown): value is UsageSnapshot {
-  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-  if (!isRecord(value) || !isRecord(value.session)
-    || !count(value.session.input_tokens) || !count(value.session.output_tokens)) return false;
-  const turn = value.lastTurn;
-  return turn == null || (isRecord(turn) && count(turn.input) && count(turn.output)
-    && typeof turn.complete === "boolean" && (turn.cacheRead == null || count(turn.cacheRead))
-    && (turn.cacheWrite == null || count(turn.cacheWrite)));
+function parseUsageSnapshot(value: unknown): UsageSnapshot | null {
+  const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  if (!isRecord(value) || !isRecord(value.session)) return null;
+  const { input_tokens, output_tokens, cache_read_tokens: read, cache_observed_input_tokens: observed } = value.session;
+  if (!count(input_tokens) || !count(output_tokens)) return null;
+  const isTurn = (turn: unknown): turn is UsageSnapshot["lastTurn"] =>
+    turn == null || (isRecord(turn) && count(turn.input) && count(turn.output)
+      && typeof turn.complete === "boolean" && (turn.cacheRead == null || count(turn.cacheRead))
+      && (turn.cacheWrite == null || count(turn.cacheWrite)));
+  if (!isTurn(value.lastTurn)) return null;
+  // A legacy or malformed cache pair is unknown, not a measured zero hit rate.
+  const valid = count(read) && count(observed) && read <= observed && observed <= input_tokens;
+  return {
+    session: {
+      input_tokens, output_tokens,
+      cache_read_tokens: valid ? read : 0,
+      cache_observed_input_tokens: valid ? observed : 0,
+    },
+    lastTurn: value.lastTurn,
+  };
 }
 
 export interface SessionStatePayload {
@@ -353,7 +365,7 @@ export class SessionRouter {
 
     return {
       busy: payload.busy === true,
-      usage: isUsageSnapshot(payload.usage) ? payload.usage : null,
+      usage: parseUsageSnapshot(payload.usage),
       contextRatio:
         typeof payload.contextUtilizationRatio === "number"
           ? payload.contextUtilizationRatio

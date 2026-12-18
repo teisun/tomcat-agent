@@ -31,6 +31,7 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
   const makeWindow = (cwd: string) => new TomcatMessenger({ executable, cwd, env: fixture.env });
   const first = makeWindow(fixture.workspacePath);
   const reconnected = makeWindow(fixture.workspacePath);
+  const reopened = makeWindow(fixture.workspacePath);
   const foreignWindow = makeWindow(foreignCwd);
   const host = startAcpTestHost(executable, fixture.workspacePath, fixture.env);
   const nextHost = startAcpTestHost(executable, fixture.workspacePath, fixture.env);
@@ -83,8 +84,9 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
     await open(reconnected);
     expect(assistant()).toEqual(completedMessages);
     expect(await turn).not.toHaveProperty("usage"); // standard ACP
+    const session = { input_tokens: 200, output_tokens: 40, cache_read_tokens: 30, cache_observed_input_tokens: 200 };
     expect(store.snapshot().sessionViews[created.sessionId].usage).toEqual({
-      session: { input_tokens: 200, output_tokens: 40 },
+      session,
       lastTurn: { input: 200, output: 40, cacheRead: 30, complete: true },
     });
     const after = await new SessionRouter(reconnected, () => fixture.workspacePath).listSessions("disk");
@@ -100,16 +102,18 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
     await expect(stoppedTurn).resolves.toMatchObject({ stopReason: "cancelled" });
     releaseStop();
     await host.close();
-    await open(reconnected);
+    await reconnected.disposeAsync();
+    await initializeServe(reopened);
+    await open(reopened);
     expect(store.snapshot().sessionViews[created.sessionId].access).toBe("control");
-    expect(store.snapshot().sessionViews[created.sessionId].usage).toEqual({ session: { input_tokens: 200, output_tokens: 40 } });
+    expect(store.snapshot().sessionViews[created.sessionId].usage).toEqual({ session });
     await initializeHost(nextHost);
     await expect(nextHost.request("session/load", { sessionId: created.sessionId, cwd: fixture.workspacePath, mcpServers: [] })).resolves.toBeDefined();
     expect(model.capturedNonTitleRequests()).toHaveLength(3);
   } finally {
     releaseStop();
     release();
-    try { await Promise.all([host.close(), nextHost.close(), first.disposeAsync(), reconnected.disposeAsync(), foreignWindow.disposeAsync()]); }
+    try { await Promise.all([host.close(), nextHost.close(), first.disposeAsync(), reconnected.disposeAsync(), reopened.disposeAsync(), foreignWindow.disposeAsync()]); }
     finally { try { await fixture.cleanup(); } finally { await model.close(); } }
   }
 }, 120_000);

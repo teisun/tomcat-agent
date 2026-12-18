@@ -850,6 +850,8 @@ fn remove_user_model_forgets_config_and_all_session_overrides() {
         model_override: Some("custom-claude".to_string()),
         input_tokens: Some(10),
         output_tokens: Some(20),
+        cache_read_tokens: None,
+        cache_observed_input_tokens: None,
         last_turn_usage: None,
         compaction_count: None,
         compaction_tokens_freed: None,

@@ -8709,7 +8709,10 @@ async fn serve_compact_persists_boundary_and_rehydrates_runtime_context() {
     super::assert_main_usage(&slot, 47, 287).await;
     assert_eq!(
         state_response["payload"]["usage"]["session"],
-        serde_json::json!({"input_tokens":240,"output_tokens":47})
+        serde_json::json!({
+            "input_tokens": 240, "output_tokens": 47,
+            "cache_read_tokens": 0, "cache_observed_input_tokens": 0
+        })
     );
     let displayed_ratio = state_response["payload"]["contextUtilizationRatio"]
         .as_f64()

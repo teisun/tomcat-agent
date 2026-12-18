@@ -144,7 +144,9 @@ async fn main_usage_counts_final_snapshot_once_per_request_and_resets_per_run() 
         (Some(30), Some(5))
     );
     assert!(measured.complete);
+    assert_eq!(agent.main_usage.cache_observed_input, 200);
     agent.run(vec![ChatMessage::user("next")]).await.unwrap();
+    assert_eq!(agent.main_usage.cache_observed_input, 0);
     assert!(agent.main_usage.measured.is_none());
     assert!(agent.main_usage.missing);
 }

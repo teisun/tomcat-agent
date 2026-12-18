@@ -14,7 +14,7 @@ export const zhCN = {
   "usage.input": "输入",
   "usage.output": "输出",
   "usage.total": "合计",
-  "usage.cache": "本轮输入已含：缓存读 {read} · 写 {write}",
+  "usage.cache": "会话平均缓存命中率 {rate}",
   "usage.partial": "仅包含已报告的用量。",
   "usage.updated": "每轮结束时更新。",
   "state.unknownError": "未知错误",

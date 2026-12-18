@@ -431,6 +431,8 @@ export type SessionFileBlockedReason = "backup_missing" | "not_regular_file";
 export type SessionFileStatus = "added" | "modified" | "deleted";
 
 export interface SessionTokenUsage {
+  cache_observed_input_tokens?: number;
+  cache_read_tokens?: number;
   input_tokens: number;
   output_tokens: number;
 }

@@ -5844,6 +5844,19 @@
           "output_tokens"
         ],
         "properties": {
+          "cache_observed_input_tokens": {
+            "description": "Only requests with a valid, explicit cache read count contribute to this denominator.",
+            "default": 0,
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "cache_read_tokens": {
+            "default": 0,
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
           "input_tokens": {
             "type": "integer",
             "format": "uint64",

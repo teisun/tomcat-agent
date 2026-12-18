@@ -16,6 +16,7 @@ export function TokenUsage({ usage, label, testId }: {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const { lastTurn: last, session } = usage;
+  const { cache_read_tokens: read, cache_observed_input_tokens: observed } = session;
   const title = t("usage.title");
   return (
     <div className="tc-composer__context tc-usage" onBlur={() => setOpen(false)}
@@ -41,7 +42,9 @@ export function TokenUsage({ usage, label, testId }: {
             <tr><th scope="row">{t("usage.total")}</th><td>{number(last && last.input + last.output)}</td><td>{number(session.input_tokens + session.output_tokens)}</td></tr>
           </tbody>
         </table>
-        {(last?.cacheRead != null || last?.cacheWrite != null) && <div>{t("usage.cache", {read: number(last.cacheRead), write: number(last.cacheWrite)})}</div>}
+        {observed != null && observed > 0 && read != null && read <= observed && (
+          <div>{t("usage.cache", { rate: `${(100 * read / observed).toFixed(1)}%` })}</div>
+        )}
         {last && !last.complete && <div>{t("usage.partial")}</div>}
         <div>{t("usage.updated")}</div>
       </div>}

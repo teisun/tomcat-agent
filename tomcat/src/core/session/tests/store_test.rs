@@ -37,6 +37,8 @@ fn save_and_load_store_roundtrip() {
             model_override: None,
             input_tokens: None,
             output_tokens: None,
+            cache_read_tokens: None,
+            cache_observed_input_tokens: None,
             last_turn_usage: None,
             compaction_count: None,
             compaction_tokens_freed: None,

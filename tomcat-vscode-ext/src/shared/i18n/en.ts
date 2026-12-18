@@ -12,7 +12,7 @@ export const en = {
   "usage.input": "Input",
   "usage.output": "Output",
   "usage.total": "Total",
-  "usage.cache": "In last input: cache read {read} · write {write}",
+  "usage.cache": "Session average cache hit rate {rate}",
   "usage.partial": "Only reported usage is included.",
   "usage.updated": "Updated after each turn.",
   "state.unknownError": "Unknown error",

@@ -65,6 +65,10 @@ pub struct SessionEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_read_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_observed_input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_turn_usage: Option<crate::core::llm::TurnUsage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compaction_count: Option<u32>,
@@ -87,10 +91,18 @@ pub struct SessionEntry {
 
 impl SessionEntry {
     pub(crate) fn usage(&self) -> Option<crate::core::llm::UsageSnapshot> {
+        let input_tokens = self.input_tokens?;
+        let (cache_read_tokens, cache_observed_input_tokens) = self
+            .cache_read_tokens
+            .zip(self.cache_observed_input_tokens)
+            .filter(|&(read, observed)| read <= observed && observed <= input_tokens)
+            .unwrap_or_default();
         Some(crate::core::llm::UsageSnapshot {
             session: crate::SessionTokenUsage {
-                input_tokens: self.input_tokens?,
+                input_tokens,
                 output_tokens: self.output_tokens?,
+                cache_read_tokens,
+                cache_observed_input_tokens,
             },
             last_turn: self.last_turn_usage,
         })

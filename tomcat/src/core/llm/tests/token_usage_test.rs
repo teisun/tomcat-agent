@@ -39,3 +39,35 @@ fn main_usage_missing_attempt_does_not_hide_retry_or_invent_cache_writes() {
     zero.record(None);
     assert!(!zero.measured.unwrap().complete);
 }
+
+#[test]
+fn main_usage_cache_counts_only_inputs_with_valid_reads() {
+    use super::super::{RunUsage, TokenUsage, UsageSnapshot};
+    let mut run = RunUsage::default();
+    for (read, write) in [
+        (Some(90), None),
+        (None, None),
+        (None, Some(10)),
+        (Some(95), Some(10)),
+        (Some(0), Some(100)),
+    ] {
+        run.record(Some(&TokenUsage {
+            prompt_tokens: 100,
+            completion_tokens: 2,
+            cache_read_tokens: read,
+            cache_write_tokens: write,
+            ..Default::default()
+        }));
+    }
+    let mut snapshot = None;
+    UsageSnapshot::settle(&mut snapshot, run, true);
+    assert_eq!(
+        snapshot.unwrap().session,
+        SessionTokenUsage {
+            input_tokens: 500,
+            output_tokens: 10,
+            cache_read_tokens: 90,
+            cache_observed_input_tokens: 200,
+        }
+    );
+}

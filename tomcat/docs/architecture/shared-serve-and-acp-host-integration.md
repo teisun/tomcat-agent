@@ -917,6 +917,8 @@ Tomcat 保存的凭据 --------> Tomcat 调用大模型（不从会话环境取 
 
 `usage` 可缺省或为空。`session.{input_tokens,output_tokens}` 是已知累计，`lastTurn` 可缺省，包含 `input`、`output`、`complete` 和可选的 `cacheRead`、`cacheWrite`。输入含缓存，输出含推理。重放、切窗口和重连只读快照，不做加法。普通 ACP 不添加用量。Kiro 的互斥分项见[接入说明](tomcat-acp-host-integrations/multica-kiro-compat.md)。
 
+`usage.session` 另有两个可选累计值：`cache_read_tokens`（命中量）和 `cache_observed_input_tokens`（对应输入量）。主模型每次请求尝试只取最后一条用量；仅当读数已知且已报读写之和不超过输入时，同时累计两项。显式零读数计入分母，未知读数不计入。轮末随原快照保存，旧快照缺项或不满足 `命中量 ≤ 对应输入量 ≤ 会话输入量` 时两项按零恢复，不从 `lastTurn` 回填。VS Code 只在分母大于零时显示两者之比，保留一位小数，不展示原始读写量。
+
 `agent_end` 可能早于持久化。扩展在 `agent_idle` 后重新读取 `get_state`，关联续答结束再更新。ACP 只接受本请求受理之后的 `session_settled`，不在首个 `agent_idle` 回传。实测只保存最近一轮与累计，不用上下文估算值、分页消息或压缩后历史反推。
 
 计划事件和历史记录保留 `~/…` 展示路径。扩展宿主读取、打开和刷新时由 `src/shared/homePath.ts` 统一展开，显式 `HOME` 优先。面板优先匹配计划 ID，再按已解析的路径比对；计划地址无效时不从当前工作目录猜测文件。正文中的相对链接仍相对计划文件解析。

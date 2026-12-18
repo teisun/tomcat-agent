@@ -32,6 +32,7 @@ fn usage_command_is_local_and_rejects_arguments() {
         session: crate::SessionTokenUsage {
             input_tokens: 260,
             output_tokens: 44,
+            ..Default::default()
         },
         last_turn: Some(crate::core::llm::TurnUsage {
             input: 140,

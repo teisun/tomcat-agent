@@ -191,14 +191,28 @@ export async function assertSharedObservationFlow(
     assert.ok(state().timeline.some(item => item.type === "tool" && item.toolCallId === "observer-shell" && item.status === "complete"));
     await until(() => state().usage?.lastTurn?.input === 200 && state().usage?.session.output_tokens === 40, "observer receives both final samples");
     await until(() => chat!.evaluate<boolean>(`!!document.querySelector('button[data-testid="context-ratio"]')`), "usage trigger available");
-    await chat.focusAndPress("context-ratio", "Enter");
-    for (const [width, height, size] of [[390, 844, "narrow"], [1440, 900, "desktop"]] as const) {
-      await chat.setViewport(width, height);
-      await until(() => chat!.evaluate<boolean>(`(() => {const p = document.querySelector('.tc-usage__panel'); if (!p) return false; const r = p.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && [...p.querySelectorAll('tbody tr:last-child td')].map(c => c.textContent).join('/') === '240/240';})()`), "usage totals and panel fit");
-      await chat.capture(path.join(artifacts, `usage-${size}.png`));
-    }
-    await chat.focusAndPress("context-ratio", "Escape");
-    await until(() => chat!.evaluate<boolean>(`document.activeElement?.matches('button[data-testid="context-ratio"][aria-expanded="false"]') === true`), "close details and keep focus");
+    const checkUsage = async (frame: SettingsFrameDriver, name: string, cells: number[], rate: string) => {
+      // A workbench toast (e.g. the macOS support notice) can cover the bottom of the webview.
+      await vscode.commands.executeCommand("notifications.hideToasts");
+      await frame.focusAndPress("context-ratio", "Enter");
+      for (const [width, height, size] of [[390, 844, "narrow"], [1440, 900, "desktop"]] as const) {
+        await frame.setViewport(width, height);
+        await until(() => frame.evaluate<boolean>(`(() => {
+          const panel = document.querySelector('.tc-usage__panel');
+          if (!panel) return false;
+          const r = panel.getBoundingClientRect();
+          return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+            && panel.scrollWidth <= panel.clientWidth
+            && [...panel.querySelectorAll('tbody td')].map(c => c.textContent).join('/') === '${cells.join("/")}'
+            && panel.innerText.includes('Session average cache hit rate ${rate}')
+            && !/cache read|write/i.test(panel.innerText);
+        })()`), `${name}: all six counts, session hit rate and panel fit`);
+        await frame.capture(path.join(artifacts, `${name}-${size}.png`));
+      }
+      await frame.focusAndPress("context-ratio", "Escape");
+      await until(() => frame.evaluate<boolean>(`document.activeElement?.matches('button[data-testid="context-ratio"][aria-expanded="false"]') === true`), "close details and keep focus");
+    };
+    await checkUsage(chat, "usage", [200, 200, 40, 40, 240, 240], "15.0%");
     assert.equal(state().access, "observe");
     // Reconnect the external host while VS Code stays on the original view.
     await host.close();
@@ -337,6 +351,7 @@ export async function assertSharedObservationFlow(
       await until(() => state().usage?.lastTurn?.input === 40 && state().usage?.lastTurn?.output === 7 &&
         state().usage?.session.input_tokens === 240 && state().usage?.session.output_tokens === 47,
         "native idle refresh shows 47 new and 287 cumulative tokens");
+      await checkUsage(chat, "usage-cumulative", [40, 240, 7, 47, 47, 287], "16.7%");
       const revised = await fs.readFile(planPath, "utf8");
       assert.ok(revised.includes(`plan_id: ${planId}`) && revised.includes("Test before implementation."));
       assert.equal(state().agentMode, "plan", "revision must not start execution");

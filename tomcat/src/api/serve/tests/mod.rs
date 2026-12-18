@@ -42,6 +42,7 @@ fn seed_main_usage(slot: &SessionSlot) {
         session: crate::SessionTokenUsage {
             input_tokens: 240,
             output_tokens: 47,
+            ..Default::default()
         },
         last_turn: Some(crate::core::llm::TurnUsage {
             input: 40,

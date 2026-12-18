@@ -13,6 +13,11 @@ use serde::{Deserialize, Serialize};
 pub struct SessionTokenUsage {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    #[serde(default)]
+    pub cache_read_tokens: u64,
+    /// Only requests with a valid, explicit cache read count contribute to this denominator.
+    #[serde(default)]
+    pub cache_observed_input_tokens: u64,
 }
 
 impl SessionTokenUsage {
@@ -54,8 +59,15 @@ impl UsageSnapshot {
         }
         let usage = snapshot.get_or_insert_with(Self::default);
         if let Some(delta) = run.measured {
-            usage.session.input_tokens = usage.session.input_tokens.saturating_add(delta.input);
-            usage.session.output_tokens = usage.session.output_tokens.saturating_add(delta.output);
+            let session = &mut usage.session;
+            session.input_tokens = session.input_tokens.saturating_add(delta.input);
+            session.output_tokens = session.output_tokens.saturating_add(delta.output);
+            if let Some(read) = delta.cache_read {
+                session.cache_read_tokens = session.cache_read_tokens.saturating_add(read);
+                session.cache_observed_input_tokens = session
+                    .cache_observed_input_tokens
+                    .saturating_add(run.cache_observed_input);
+            }
         }
         if starts_turn {
             usage.last_turn = run.measured;
@@ -95,6 +107,8 @@ impl TurnUsage {
 #[derive(Debug, Default)]
 pub(crate) struct RunUsage {
     pub measured: Option<TurnUsage>,
+    // The matching numerator is already summed in measured.cache_read.
+    pub cache_observed_input: u64,
     pub missing: bool,
 }
 
@@ -118,6 +132,9 @@ impl RunUsage {
             cache_write: write.filter(|_| valid),
             complete: !self.missing && valid,
         };
+        if next.cache_read.is_some() {
+            self.cache_observed_input = self.cache_observed_input.saturating_add(input);
+        }
         match &mut self.measured {
             Some(turn) => turn.merge(next),
             None => self.measured = Some(next),
