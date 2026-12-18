@@ -61,8 +61,9 @@ fn launchctl(args: &[&str]) -> io::Result<String> {
 
 trait Session {
     fn current(&self) -> io::Result<String>;
-    fn set(&self, value: Option<&str>) -> io::Result<()>;
-    fn unload(&self, plist: &Path) -> io::Result<()>;
+    fn clear(&self) -> io::Result<()>;
+    fn loaded_domain(&self, plist: &Path) -> io::Result<Option<String>>;
+    fn unload(&self, domain: &str, plist: &Path) -> io::Result<()>;
 }
 
 struct Login;
@@ -71,21 +72,17 @@ impl Session for Login {
         launchctl(&["getenv", KEY])
     }
 
-    fn set(&self, value: Option<&str>) -> io::Result<()> {
-        match value {
-            Some(path) => launchctl(&["setenv", KEY, path])?,
-            None => launchctl(&["unsetenv", KEY])?,
-        };
-        Ok(())
+    fn clear(&self) -> io::Result<()> {
+        launchctl(&["unsetenv", KEY]).map(|_| ())
     }
 
-    fn unload(&self, plist: &Path) -> io::Result<()> {
+    fn loaded_domain(&self, plist: &Path) -> io::Result<Option<String>> {
         // The first login hasn't loaded this file yet. Never boot out by label alone.
         let domain = format!("gui/{}", launchctl(&["manageruid"])?);
         let job = format!("{domain}/{LABEL}");
         let check = Command::new(LAUNCHCTL).args(["print", &job]).output()?;
         if check.status.code() == Some(113) {
-            return Ok(());
+            return Ok(None);
         } // service not found
         let expected = format!("path = {}", plist.display());
         if !check.status.success()
@@ -95,9 +92,13 @@ impl Session for Login {
         {
             return Err(io::Error::from(io::ErrorKind::AlreadyExists));
         }
+        Ok(Some(domain))
+    }
+
+    fn unload(&self, domain: &str, plist: &Path) -> io::Result<()> {
         launchctl(&[
             "bootout",
-            &domain,
+            domain,
             plist.to_str().ok_or(io::ErrorKind::InvalidInput)?,
         ])?;
         Ok(())
@@ -133,7 +134,7 @@ impl Artifact {
         Ok(true)
     }
 
-    fn install(&self) -> Result<(), Error> {
+    fn install(&self) -> Result<fs::File, Error> {
         let dir = self.path.parent().ok_or(Error::Session)?;
         fs::create_dir_all(dir)?;
         if !handle_at_path(&open_no_follow(dir)?, dir)? {
@@ -143,8 +144,8 @@ impl Artifact {
         tmp.write_all(self.data.as_bytes())?;
         tmp.as_file()
             .set_permissions(Permissions::from_mode(self.mode))?;
-        tmp.persist_noclobber(&self.path).map_err(|e| e.error)?;
-        Ok(())
+        tmp.persist_noclobber(&self.path)
+            .map_err(|e| e.error.into())
     }
 
     fn remove(&self) -> Result<(), Error> {
@@ -161,15 +162,23 @@ fn text(path: &Path) -> Result<&str, Error> {
         .ok_or(Error::Session)
 }
 
-fn artifacts(home: &Path) -> Result<(Artifact, Artifact), Error> {
-    let cli = user_bin_dir(home).join("tomcat");
-    let quoted = text(&cli)?.replace('\'', "'\\''");
-    let entry = Artifact {
-        path: home.join(".tomcat/integrations/multica/kiro-acp"),
+fn artifacts(home: &Path) -> Result<[Artifact; 2], Error> {
+    let bin = user_bin_dir(home);
+    let quoted = text(&bin.join("tomcat"))?.replace('\'', "'\\''");
+    Ok([
+        bin.join("kiro-cli"),
+        home.join(".tomcat/integrations/multica/kiro-acp"),
+    ]
+    .map(|path| Artifact {
+        path,
         data: format!("#!/bin/sh\nexec '{quoted}' compat kiro \"$@\"\n"),
         mode: 0o755,
-    };
-    let xml = text(&entry.path)?
+    }))
+}
+
+// Match the old release byte-for-byte for removal only. Never install this job.
+fn legacy_plist(home: &Path, old: &Path) -> Result<Artifact, Error> {
+    let xml = text(old)?
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
@@ -190,91 +199,160 @@ fn artifacts(home: &Path) -> Result<(Artifact, Artifact), Error> {
         ),
         mode: 0o644,
     };
-    Ok((entry, plist))
+    Ok(plist)
 }
 
-fn executable(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+fn executable(path: &Path) -> io::Result<bool> {
+    match fs::metadata(path) {
+        Ok(m) => Ok(m.is_file() && m.permissions().mode() & 0o111 != 0),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn publish(entries: &[Artifact; 2], installed: [bool; 2]) -> Result<(), Error> {
+    let mut created = Vec::new();
+    let result = (|| {
+        // Publish the public name last. Never roll back an older working entry.
+        for (entry, exists) in entries.iter().zip(installed).rev() {
+            if !exists {
+                created.push((entry, entry.install()?));
+            }
+        }
+        for entry in entries {
+            if !entry.present()? || !executable(&entry.path)? {
+                return Err(Error::RepairEntries);
+            }
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        for (entry, file) in created.into_iter().rev() {
+            // A concurrent enable can recreate identical bytes at a different inode.
+            if handle_at_path(&file, &entry.path).unwrap_or(false) {
+                entry.remove()?;
+            }
+        }
+    }
+    result
+}
+
+fn retire(
+    session: &impl Session,
+    saved: Option<(&Artifact, Option<String>)>,
+    old: &str,
+) -> Result<(), Error> {
+    if let Some((plist, domain)) = saved {
+        if let Some(domain) = domain {
+            if plist.present()? {
+                session.unload(&domain, &plist.path)?;
+            }
+        }
+        plist.remove()?;
+    }
+    if session.current()? == old {
+        session.clear()?;
+    }
+    Ok(())
 }
 
 fn configure(
     home: &Path,
     session: &impl Session,
     action: Action,
-) -> Result<Option<PathBuf>, Error> {
-    let (entry, plist) = artifacts(home)?;
-    let path = text(&entry.path)?;
-    let current = session.current()?;
-    if !current.is_empty() && current != path {
+    discovery: io::Result<processes::Discovery>,
+) -> Result<Report, Error> {
+    let entries = artifacts(home)?;
+    let old = text(&entries[1].path)?;
+    let plist = legacy_plist(home, &entries[1].path)?;
+    let current = session.current().map_err(|_| Error::Inspection)?;
+    // Check the loaded job as well as the on-disk template before publishing.
+    let saved = match plist.present() {
+        Ok(true) => Some((
+            &plist,
+            session.loaded_domain(&plist.path).map_err(|e| {
+                if e.kind() == io::ErrorKind::AlreadyExists {
+                    Error::Conflict
+                } else {
+                    Error::Inspection
+                }
+            })?,
+        )),
+        Ok(false) => None,
+        Err(Error::Conflict) if action == Action::Disable => None,
+        Err(e) => return Err(e),
+    };
+    let report = |enabled| Report::Mac {
+        enabled,
+        processes: match &discovery {
+            Ok(snapshot) => snapshot.report(&entries),
+            Err(e) => Err(e.kind().into()),
+        },
+    };
+    if action == Action::Disable {
+        // Removing our private files must also work when another CLI is installed.
+        retire(session, saved, old)?;
+        for entry in &entries {
+            match entry.remove() {
+                Ok(()) | Err(Error::Conflict) => (),
+                Err(e) => return Err(e),
+            }
+        }
+        return Ok(report(false));
+    }
+    if !current.is_empty() && current != old {
         return Err(Error::Conflict);
     }
-    let installed = entry.present()?;
-    let saved = plist.present()?;
-    let active = current == path;
-    if action == Action::Disable {
-        if saved {
-            session.unload(&plist.path)?;
-            plist.remove()?;
-        }
-        if active && session.current()? == path {
-            session.set(None)?;
-        }
-        if installed {
-            entry.remove()?;
-        }
-        return Ok(None);
-    }
+    let public = entries[0].present().map_err(|e| match e {
+        Error::Conflict => Error::KiroConflict,
+        Error::Io(_) => Error::Inspection,
+        other => other,
+    })?;
+    let installed = [public, entries[1].present()?];
     if action == Action::Status {
-        if !active && !installed && !saved {
-            return Ok(None);
+        if installed == [false; 2] && saved.is_none() && current.is_empty() {
+            return Ok(report(false));
         }
-        if !(active && installed && saved) {
-            return Err(Error::Incomplete);
+        if installed != [true; 2] || saved.is_some() || !current.is_empty() {
+            return Err(Error::RepairEntries);
         }
     }
-    if !executable(&user_bin_dir(home).join("tomcat")) {
+    if !executable(&user_bin_dir(home).join("tomcat"))? {
         return Err(Error::MissingCli);
     }
-    if installed && !executable(&entry.path) {
-        return Err(Error::Incomplete);
+    for (entry, exists) in entries.iter().zip(installed) {
+        if exists && !executable(&entry.path)? {
+            return Err(Error::RepairEntries);
+        }
     }
-    // Publish the session value last. A failed enable never removes pre-existing files.
-    if !installed {
-        entry.install()?;
+    if action == Action::Enable {
+        discovery
+            .as_ref()
+            .map_err(|_| Error::Inspection)?
+            .preflight(&entries)?;
+        publish(&entries, installed)?;
+        // Old Desktop processes can still pass the old absolute path. Both
+        // entry points must stay usable even if retirement needs another try.
+        if saved.is_some() || !current.is_empty() {
+            retire(session, saved, old).map_err(|_| Error::Migration)?;
+        }
     }
-    let mut created_plist = false;
-    let result = (|| {
-        if !saved {
-            plist.install()?;
-            created_plist = true;
-        }
-        if !active {
-            if !session.current()?.is_empty() {
-                return Err(Error::Conflict);
-            }
-            session.set(Some(path))?;
-        }
-        Ok(())
-    })();
-    if let Err(error) = result {
-        if created_plist {
-            plist.remove()?;
-        }
-        if !installed {
-            entry.remove()?;
-        }
-        return Err(error);
-    }
-    Ok(Some(entry.path))
+    Ok(report(true))
 }
 
 pub(crate) fn run(action: Action) -> Result<Report, Error> {
     let home = login_home()?;
-    let expected = configure(&home, &Login, action)?;
-    Ok(Report::Mac {
-        enabled: expected.is_some(),
-        processes: processes::inspect(expected.as_deref()),
-    })
+    if action == Action::Enable {
+        if let Some(value) = std::env::var_os(KEY).filter(|v| !v.is_empty()) {
+            if !artifacts(&home)?
+                .iter()
+                .any(|entry| entry.path == Path::new(&value))
+            {
+                return Err(Error::Conflict);
+            }
+        }
+    }
+    configure(&home, &Login, action, processes::inspect(&home))
 }
 
 #[cfg(test)]

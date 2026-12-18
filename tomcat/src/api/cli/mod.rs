@@ -113,7 +113,7 @@ pub enum Commands {
         #[arg(long)]
         add_to_path: bool,
     },
-    /// 让本机 Multica 的内置 Kiro 使用 Tomcat（macOS 和 Windows，登录时恢复，可能影响多个工作区）
+    /// 让 Multica 内置 Kiro 使用 Tomcat（macOS 创建 ~/.local/bin/kiro-cli，Windows 设置用户变量；可能影响多个工作区）
     Multica {
         #[command(subcommand)]
         sub: Option<MulticaSub>,

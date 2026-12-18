@@ -42,10 +42,12 @@ afterEach(async () => {
 });
 
 describe("Multica local command", () => {
-  it("waits for installation, coalesces submissions, and shows the CLI summary", async () => {
+  it("only enables on submission, without a confirmation or duplicate call", async () => {
     vi.stubEnv("HOME", root);
     const history: Parameters<typeof multicaAction>[1] = [];
-    const run = vi.fn().mockResolvedValue({stdout:"saved\nstep 1"});
+    const summary = "Tomcat provides kiro-cli. Undo with tomcat multica disable.";
+    const warning = vi.spyOn(vscode.window, "showWarningMessage");
+    const run = vi.fn().mockResolvedValue({stdout:`${summary}\nstep 1`});
     let finish!: () => void;
     const installation = new Promise<void>(resolve => { finish = resolve; });
     const enable = multicaAction(context(), history, installation, run, "darwin");
@@ -54,10 +56,18 @@ describe("Multica local command", () => {
     finish(); await first;
     expect(run).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledWith(path.join(root,".local/bin/tomcat"), ["multica"], expect.objectContaining({timeout:10_000}));
-    expect(history).toEqual([{severity:"info",message:"saved",actions:[t("host.multica.steps")]}]);
+    expect(warning).not.toHaveBeenCalled();
+    expect(history).toEqual([{severity:"info",message:summary,actions:[t("host.multica.steps")]}]);
     run.mockRejectedValueOnce({stderr:"conflict\nsecond line"}).mockRejectedValueOnce({killed:true});
     await enable(); await enable();
     expect(history.slice(1).map(item=>item.message)).toEqual(["conflict",t("host.multica.check")]);
+  });
+  it("does not route Kiro just because installation finished", async () => {
+    const run = vi.fn();
+    const installation = Promise.resolve();
+    multicaAction(context(), [], installation, run, "darwin");
+    await installation;
+    expect(run).not.toHaveBeenCalled();
   });
   it("runs the Windows user executable directly with the VS Code locale and no console", async () => {
     const home = path.join(root, "中文 user & 100%");

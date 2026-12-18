@@ -1,7 +1,7 @@
 use super::MulticaSub;
 use crate::infra::{
     i18n::tr,
-    platform::multica::{self, Action, Error},
+    platform::multica::{self, Action, Error, Resolution},
 };
 use crate::AppError;
 
@@ -14,8 +14,12 @@ pub(super) fn run(sub: Option<&MulticaSub>) -> Result<(), AppError> {
     let report = multica::run(action).map_err(|error| {
         AppError::Config(match error {
             Error::Session => tr("cli.multica.session", &[]),
+            Error::KiroConflict => tr("cli.multica.kiroConflict", &[]),
+            Error::Inspection => tr("cli.multica.inspection", &[]),
+            Error::Migration => tr("cli.multica.migration", &[]),
             Error::Conflict => tr("cli.multica.conflict", &[]),
             Error::MissingCli => tr("cli.multica.missingCli", &[]),
+            Error::RepairEntries => tr("cli.multica.macIncomplete", &[]),
             Error::Incomplete => tr("cli.multica.incomplete", &[]),
             Error::Io(e) => tr("cli.multica.failed", &[("detail", &e.to_string())]),
         })
@@ -50,10 +54,14 @@ pub(super) fn run(sub: Option<&MulticaSub>) -> Result<(), AppError> {
         println!("{} {}", setting, tr("cli.multica.unknown", &[]));
         return Ok(());
     };
-    let next = match (p.stale, p.desktop, p.daemon) {
-        (true, ..) => "cli.multica.reopen",
-        (false, 0, 0) => "cli.multica.open",
-        (false, _, 0) => "cli.multica.start",
+    let routes = p.desktop.iter().chain(&p.daemon);
+    let next = match (enabled, p.desktop.is_empty(), p.daemon.is_empty()) {
+        (false, ..) if p.legacy_path => "cli.multica.reopen",
+        (false, ..) => "cli.multica.default",
+        _ if routes.clone().any(|r| *r == Resolution::Other) => "cli.multica.other",
+        _ if routes.clone().any(|r| *r == Resolution::Missing) => "cli.multica.missing",
+        (true, true, true) => "cli.multica.open",
+        (true, _, true) => "cli.multica.start",
         _ => "cli.multica.ready",
     };
     println!("{} {}", setting, tr(next, &[]));
@@ -63,13 +71,13 @@ pub(super) fn run(sub: Option<&MulticaSub>) -> Result<(), AppError> {
             tr(
                 "cli.multica.counts",
                 &[
-                    ("desktop", &p.desktop.to_string()),
-                    ("daemon", &p.daemon.to_string())
+                    ("desktop", &p.desktop.len().to_string()),
+                    ("daemon", &p.daemon.len().to_string())
                 ]
             )
         );
     }
-    if p.stale {
+    if !enabled && p.legacy_path {
         println!("{}", tr("cli.multica.steps", &[]));
     }
     Ok(())

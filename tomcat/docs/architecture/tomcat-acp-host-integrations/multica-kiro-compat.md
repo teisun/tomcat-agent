@@ -13,15 +13,27 @@
 
 ### 原版 Desktop 的内置 Kiro（macOS / Windows x64，普通成员）
 
-先登录工作区，确认公司允许、Tomcat 模型可用，检查现有 Kiro 绑定并暂停派单。提交 `/multica` 或执行 `tomcat multica`，不弹确认。`MULTICA_KIRO_PATH` 只接收可执行路径。专用入口给用户级 Tomcat 增加 `compat kiro` 前缀，不改 PATH、`kiro-cli` 或管理员配置。同一登录环境下其他工作区也可能受影响，不能在同一个内置 Kiro 中同时调度两个后端。
+先登录工作区，确认公司允许、Tomcat 模型可用，检查现有 Kiro 绑定并暂停派单。提交 `/multica` 或执行 `tomcat multica`，不弹确认。安装和升级不会自动启用。专用入口给用户级 Tomcat 增加 `compat kiro` 前缀，不修改 PATH 或管理员配置。同一登录环境下其他工作区也可能受影响，不能在同一个内置 Kiro 中同时调度两个后端。
 
-- **macOS**：`~/.tomcat/integrations/multica/kiro-acp` 通过 `exec` 调用 CLI。当前 GUI 登录域通过 `launchctl setenv MULTICA_KIRO_PATH` 选中它，以后由 `~/Library/LaunchAgents/com.tomcat.multica.plist` 每次登录恢复一次。
+- **macOS**：原版 Desktop 0.16.0 将 `~/.local/bin` 补入搜索目录。无 `MULTICA_KIRO_PATH` 时，Daemon 按名发现 `~/.local/bin/kiro-cli`；旧进程指定的 `~/.tomcat/integrations/multica/kiro-acp` 仍然可用。两份脚本内容一致，一次 `exec` 调用用户 CLI，不启动额外服务。`kiro-cli` 对同账号其他工具也可见，不是完整 Kiro。
+- **迁移**：在 Mac 重新提交一次 `/multica`。先查当前进程、Desktop 与 Daemon 的搜索目录及 Desktop 的三个默认目录，检查显式路径与文件归属。发现其他 Kiro 或无法排除冲突就停止。逐文件无覆盖发布，均就绪才卸载旧 `com.tomcat.multica` 登录项并清除自管 GUI 变量。若清理未完成，修复权限后重试。新安装不依赖登录顺序。Daemon 启动时和约每两分钟检查新命令；可在空闲时重启 Daemon 加快发现。不要重发尚在排队的消息。
 - **Windows**：CLI 将内嵌的原生 `kiro-acp-<SHA256>.exe` 写入同一专用目录，设置 `HKCU\Environment` 中的 `MULTICA_KIRO_PATH` 并通知资源管理器。当前用户下次登录无需重配，无管理员权限要求。不走 `cmd.exe`：入口按自身位置定位 `.local\bin\tomcat.exe`，保留参数、标准流和退出码，去除 `=C:` 等隐藏盘符条目，不驻留、不处理协议。用户 CLI 更新无需替换入口。
 - **Windows 冷启动**：原版 0.16.0 的 `server/pkg/agent/proc_windows.go` 用 Job 管理进程树，可能不允许从任务中独立拉起共享服务。首次使用或重新登录后，先在 VS Code 打开 Tomcat 或从独立 PowerShell 运行 `tomcat serve start`，再从「开始」菜单打开 Multica。此命令幂等，不是 `restart`。本接入不会自动启动、重启服务或添加开机任务。
 
 `tomcat multica status` 只读检查入口和已保存设置，macOS 还会核对当前登录域、原版 Desktop 主程序及其 Daemon 的启动环境，**不是任务执行证明**。若 Windows 切换时已在运行，或 macOS 提示旧设置，等任务结束后按[操作指南](../../user-guide.zh.md)停止本地 Daemon、完全退出并重开客户端，必要时启动本地 Daemon。到「运行时」核对本机 Kiro 的模型，用无敏感任务核实执行者。停派、完成任务并处理原绑定后，用 `tomcat multica disable` 撤销，再按提示重开。没有安装真 Kiro 时，恢复默认不代表仍有 Kiro 可用。
 
-**以下端到端验证仅覆盖 macOS Intel**，临时登录项在 GUI 域恢复测试变量，通过独立的 `open` 启动测试应用，设置前、恢复后、清理后分别为无值、匹配、无值，未继承终端专用对照变量。不是实际重启测试。若关闭登录项或系统先恢复 Multica，可能漏发现或误用真 Kiro，正式派单前需检查。
+**复跑 macOS 排队恢复**（从 `tomcat/` 执行）：准备原版 Multica Desktop 0.16.0、含 `v0.13.0` 对象的 Multica Git 仓库、Go 1.26.9、Python 3.9+、PostgreSQL 17 + vector。
+
+```bash
+cargo build --locked --bin tomcat
+python3 scripts/verify-multica-restart.py --repo ../../multica
+```
+
+可用 `--pg` 指定 PostgreSQL bin 目录，`--binary` 指定刚构建的 CLI。脚本从 `35b54a374` 临时导出服务端，构建迁移工具及带原版 TestMain 路由的测试程序，使用临时数据库、独立 HOME、profile 和回环模型。先复现 Daemon 在线、Kiro 离线的聊天排队，再用仅测试构建可用的安装驱动执行生产配置逻辑。分别验证重启首轮注册、运行中周期发现和再次重启不重复回复。仅模拟 Desktop 的启动环境，不操作真实菜单、GUI 登录域、账号或工作区。
+
+**本次隔离验证（macOS Intel）**：`122478446` 原版 Daemon，重启组原 Kiro `41d8b6b5…`、任务 `…8cbab435`，安装后重启并在首轮注册，2.9 秒完成；不重启组 `0b3c912e…`、任务 `…6dd8cfa2`，同一进程 122.9 秒完成。两组都再次重启，仍是原运行时、一次请求和一条对应回复。时间为本次测量，不是服务承诺。任务过期、主动停用、网络或并发问题、之后另装同名程序不在保证范围。需要真 Kiro 时先撤销。
+
+**旧版环境变量方案验证（历史，macOS Intel）**：下列记录不是当前按名发现的验收依据。
 
 在独立 HOME、具名 profile、专用健康端口、临时 PostgreSQL 和本地模型下，用 v0.13.0 源码服务端（`35b54a374`）普通成员和 Desktop 0.16.0 内置 Daemon（`122478446`）验证：测试启动器给子进程传入专用入口，内置 `kiro` 私有注册，无自定义 Profile，版本 `tomcat-compat-kiro 0.2.26`。只列出有凭据的两个模型，显式 B + `xhigh` 的任务完成，长任务取消后确认写进程退出、文件停增。启用时同名 Kiro 替身调用为零，去掉变量重开隔离 Daemon 后恢复调用。此处验证的是原版 Daemon 路由，不在正式账号执行启用或撤销，不涉及公司任务。复测时使用单独的环境和启动参数，不能仅靠临时 HOME 隔离 `launchctl`。
 

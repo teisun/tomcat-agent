@@ -4,7 +4,7 @@
   "tomcat.init": "Initialize configuration, model credentials and security settings",
   "tomcat.self-install": "Install or update this executable; optionally configure user PATH without changing model configuration or running services",
   "tomcat.self-install.add_to_path": "Also add the user command directory to PATH",
-  "tomcat.multica": "Use Tomcat for Multica's built-in Kiro on macOS and Windows (restored at login, may affect multiple workspaces)",
+  "tomcat.multica": "Use Tomcat for Multica's built-in Kiro (creates ~/.local/bin/kiro-cli on macOS, sets a user variable on Windows; may affect multiple workspaces)",
   "tomcat.multica.status": "Inspect local settings without making changes; on macOS also check the startup environment of running Multica processes",
   "tomcat.multica.disable": "Remove Tomcat's Multica settings and restore default discovery",
   "tomcat.doctor": "Check the environment, QuickJS resources and configuration",

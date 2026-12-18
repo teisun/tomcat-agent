@@ -49,11 +49,12 @@ GitHub Release
 
 ### 原版 Multica Desktop（macOS / Windows x64）
 
-确认公司允许、已登录 Multica、已配置 Tomcat 模型。使用已安装的 `~/.local/bin/tomcat`（Windows 为 `tomcat.exe`），直接执行 `tomcat multica`，或在本机 VS Code 的 Tomcat 聊天框单独提交 `/multica`。无需确认。内置 Kiro 的现有绑定会一起切换，可能影响同账号多个工作区；不替换终端的 `kiro-cli`。
+确认公司允许、已登录 Multica、已配置 Tomcat 模型。在运行 Multica 的电脑上执行 `tomcat multica`，或在本机 VS Code 的 Tomcat 聊天框单独提交 `/multica`。无需二次确认，安装或升级不会自动启用。同账号下多个工作区的内置 Kiro 可能一起切换。
 
+- **macOS**：新装或从旧版迁移都执行一次上述命令。它创建 `~/.local/bin/kiro-cli`，终端和其他软件也能找到它。这是 Tomcat 的兼容入口，不是完整 Kiro；发现其他 Kiro 或无法排除冲突时不安装。旧版登录项在入口就绪后撤销，不再依赖登录顺序。原版 Desktop 0.16.0 的 Daemon 约每 2 分钟探测一次；也可在空闲时仅重启 Daemon。若已有排队消息，先核对原任务，不要重发。
 - **Windows**：设置保存在当前用户环境中，重启后不必重配。首次使用或重新登录后，先在 VS Code 打开 Tomcat，或在独立 PowerShell 运行 `tomcat serve start`，再从「开始」菜单打开 Multica。不要从旧终端启动。若仍未切换，保存工作后注销并重新登录 Windows。
-- **切换**：两者都没开就直接打开。若切换时正在运行（macOS 提示已生效时除外），先停派、等本机任务结束，在 Windows 系统托盘或 macOS 顶部菜单栏点 Multica →「停止本地 Daemon」→ 等「已停止」→「退出 Multica」→ 重新打开。若只有 Daemon 在运行，先打开客户端；已停止就跳过停止。若未自动上线，选「启动本地 Daemon」。仅关窗口或仅重启 Daemon 不够，不要用 `/restart`。
-- **确认**：`tomcat multica status` 在 Windows 只检查已保存的设置和入口；macOS 还检查运行中进程的启动环境。在「运行时」核对本机内置 Kiro 的 Tomcat 模型，用无敏感内容的小任务确认实际执行。macOS 可能提示「已添加后台项目」；该项目每次登录恢复 `MULTICA_KIRO_PATH` 后退出。在「登录项」中关闭它会阻止恢复。若 Multica 启动得更早，可能仍用真 Kiro 或找不到运行时，派单前先检查、必要时重新启用并按提示重开。
+- **Windows 切换**：若 Multica 已运行，停派并等本机任务结束，在系统托盘选择「停止本地 Daemon」→「退出 Multica」，再从「开始」菜单重开，必要时选择「启动本地 Daemon」。仅关窗口、只重启 Daemon 或使用 Tomcat 的 `/restart` 不会刷新 Windows 客户端环境。
+- **确认**：`tomcat multica status` 只读检查入口及设置；macOS 还检查运行中进程的查找路径。它不保证接单。到「运行时」确认本机内置 Kiro 在线并列出 Tomcat 模型，再用无敏感内容的小任务验证。
 - **撤销**：停派、等任务结束并检查绑定，运行 `tomcat multica disable`，按提示重开。关闭或卸载插件不会撤销。更多细节见[接入说明](architecture/tomcat-acp-host-integrations/multica-kiro-compat.md)。
 
 ### VS Code 首启与浏览器工具排障

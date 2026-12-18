@@ -30,6 +30,9 @@ fn nested_models_is_allowed_but_service_lifecycle_and_installation_remain_blocke
             .output()
             .unwrap()
     };
+    let status = run(&["multica", "status"]);
+    assert!(!String::from_utf8_lossy(&status.stderr)
+        .contains(english["cli.nestedGuard"].as_str().unwrap()));
     let models = run(&["serve", "models"]);
     assert!(models.status.success());
     assert!(

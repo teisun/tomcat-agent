@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.50
+
+- On macOS, Multica Desktop can find Tomcat after a daemon restart even if Desktop started before the old login item. To migrate, run `/multica` or `tomcat multica` once after upgrading. Allow about two minutes for discovery or restart the idle daemon. Check the original chat before resending a queued message.
+- Setup creates `~/.local/bin/kiro-cli` for this account, so terminals and other apps can use it too. Setup stops if it finds another Kiro or cannot rule out a conflict. Upgrading alone does not enable it, but existing scripts that run `tomcat multica` do. Check with `tomcat multica status` and run `tomcat multica disable` before installing Kiro.
+- Platform-specific packages bundle CLI 0.2.31. If you use the pure extension, update your external CLI to 0.2.31 before migrating.
+
 ## 0.2.49
 
 - Click **Ctx** to see the session’s average cache hit rate instead of raw cache read and write counts. The rate is weighted by input tokens and includes only requests with valid cache read data. A reported zero counts; missing data does not. The line stays hidden until there is data to show. Existing token totals are preserved, but earlier requests are not backfilled.

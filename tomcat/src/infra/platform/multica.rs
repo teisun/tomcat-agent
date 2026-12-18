@@ -1,4 +1,4 @@
-//! Per-login routing for Multica Desktop. No changes to PATH, Kiro or running services.
+//! Local routing for Multica Desktop. Never change PATH or restart running services.
 #![cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 
 use std::io;
@@ -11,11 +11,16 @@ pub(crate) enum Action {
 }
 
 #[derive(Debug)]
+#[allow(dead_code)] // Each platform produces only its own subset of setup errors.
 pub(crate) enum Error {
     Session,
     Conflict,
     MissingCli,
     Incomplete,
+    KiroConflict,
+    Inspection,
+    RepairEntries,
+    Migration,
     Io(io::Error),
 }
 
@@ -25,11 +30,19 @@ impl From<io::Error> for Error {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum Resolution {
+    Ours,
+    Other,
+    Missing,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Processes {
-    pub desktop: usize,
-    pub daemon: usize,
-    pub stale: bool,
+    pub desktop: Vec<Resolution>,
+    pub daemon: Vec<Resolution>,
+    pub legacy_path: bool,
 }
 
 #[allow(dead_code)] // Each platform produces only its own report.

@@ -61,17 +61,13 @@ For installation diagnostics, open **Tomcat Settings → General → View Logs**
 
 For stock Multica Desktop's built-in Kiro, sign in to Multica, configure a Tomcat model and check company policy first. Installation alone does not opt you in. On the computer running Multica, submit `/multica` by itself in a local VS Code Tomcat chat or run `tomcat multica` in a separate terminal. No confirmation or model request is needed.
 
+**macOS**: run the command once to set up or migrate. It creates `~/.local/bin/kiro-cli` for this account, also visible to terminals and other apps. This is a Tomcat compatibility entry, not full Kiro. Setup stops if it finds another Kiro or cannot rule out a conflict. It retires the old login item and its `MULTICA_KIRO_PATH` setting after both entry points are ready. No ordering of login items is required. Desktop 0.16.0 checks for newly installed CLIs about every two minutes, or restart just the idle daemon. Check any queued task before resending.
+
 **Windows**: your user setting survives a reboot. Before first use and after signing in again, open Tomcat in VS Code or run `tomcat serve start` in a separate PowerShell window. This starts the existing shared service without stopping running tasks. Open Multica from Start, not from an old terminal.
 
-**If Multica was running when you switched** (unless macOS reports it is already active), follow these steps manually. If both Desktop and the local daemon (the background task runner) were stopped, just open Multica.
+**If Multica was running on Windows**, pause dispatch and finish local tasks. In the system tray choose Multica → **Stop Local Daemon** → **Quit Multica**, then reopen from Start. Choose **Start Local Daemon** if needed. Restarting just the daemon or using Tomcat's `/restart` does not refresh the Windows client.
 
-1. Pause dispatch and wait for local Multica tasks to finish. If only the daemon is running, open Multica first.
-2. In the Windows system tray or macOS menu bar, click Multica → **Stop Local Daemon**. Wait for **Stopped**. Skip if already stopped.
-3. Choose **Quit Multica**, then reopen it from Start on Windows or the usual icon on macOS. Choose **Start Local Daemon** if it did not start. Closing the window, restarting only the daemon or using Tomcat's `/restart` is not sufficient.
-
-`tomcat multica status` checks the saved setting and launcher on Windows. On macOS it also checks the startup environment of running processes. Under Runtimes, select this computer's built-in Kiro, check the Tomcat models and verify execution with a non-sensitive test before dispatching work. Existing Kiro bindings may switch across workspaces under this login. Terminal `kiro-cli` is unchanged.
-
-macOS may show a background item notification. The item restores `MULTICA_KIRO_PATH` at login and exits. Disabling it in Login Items prevents restoration. If macOS restores Multica first, Kiro may run instead or be unavailable. Check `status`, re-enable if needed and follow the prompt.
+`tomcat multica status` checks local settings and entry points, plus process search paths on macOS. It does not check dispatch. Under Runtimes verify this computer's built-in Kiro is online and lists Tomcat models. Test with a non-sensitive task. Existing Kiro bindings across workspaces under this login may be affected.
 
 **To undo**, pause dispatch, finish tasks, check bindings and run `tomcat multica disable`; reopen if prompted. Uninstalling the extension does not undo this setting.
 
