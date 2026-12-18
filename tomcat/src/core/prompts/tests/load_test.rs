@@ -635,11 +635,14 @@ fn write_plans_and_executor_gate_dispatch_agent_on_its_catalog_criteria() {
     assert!(planner.contains("only under the conditions its description lists"));
     assert!(!planner.contains("use it to survey several modules in parallel"));
 
-    // PLAN 期只读调查规则仍在，且点明 bash 不在写路径守卫内。
-    assert!(planner.contains("Investigation in PLAN mode is read-only"));
-    assert!(planner.contains("`bash` is **not** path-guarded"));
-    assert!(planner.contains("must not modify"));
-    assert!(planner.contains("restricted to `~/.tomcat/plans/*.plan.md`"));
+    // PLAN 调查保持只读；主会话的两个项目内写入例外均不允许删除。
+    assert!(planner.contains("Keep `bash` investigations read-only; do not modify business code"));
+    assert!(
+        planner.contains("`safety::enforce_write_path_policy` restricts file writes to plan files")
+    );
+    assert!(planner.contains("project-local exceptions for the main session: create or edit"));
+    assert!(planner.contains("`.agents/scripts/` and planning materials under `.agents/other/`"));
+    assert!(planner.contains("Neither exception allows deletion"));
 
     assert!(executor.contains(
         "survey several modules in parallel and return findings instead of raw file contents"

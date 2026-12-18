@@ -2992,6 +2992,7 @@ describe("webview provider integration", () => {
     const { messenger, provider, sessionState } = buildProvider({ messageQueueSupported: true });
     const sessionId = "session-1";
     try {
+      await provider.setServeConnectionState("ready");
       await provider.dispatchTestIntent({ messageId: "ready-build-queue", type: "ready" });
       await provider.dispatchTestIntent({ messageId: "enter-plan", type: "setPlanMode", data: { sessionId, action: "enter" } });
       expect(provider.currentState().sessionViews[sessionId].agentMode).toBe("plan");
@@ -3018,6 +3019,7 @@ describe("webview provider integration", () => {
 
   it("tracks enter, build, and exit plan state through provider intents", async () => {
     const { messenger, provider } = buildProvider();
+    await provider.setServeConnectionState("ready");
 
     await provider.dispatchTestIntent({
       messageId: "ready-1",
@@ -3084,6 +3086,7 @@ describe("webview provider integration", () => {
 
   it("asks before building on a model other than the session's", async () => {
     const { messenger, provider } = buildProvider();
+    await provider.setServeConnectionState("ready");
     __testing.setConfiguration("tomcat.plan.buildModel", "deepseek-v4-flash");
     const prompts: Array<{ detail?: string; message: string }> = [];
     __testing.setWarningMessageHandler((message, items, options) => {
@@ -3112,6 +3115,7 @@ describe("webview provider integration", () => {
 
   it("cancelling the build-model prompt neither builds nor switches the model", async () => {
     const { messenger, provider } = buildProvider();
+    await provider.setServeConnectionState("ready");
     __testing.setConfiguration("tomcat.plan.buildModel", "deepseek-v4-flash");
     __testing.setWarningMessageHandler(() => undefined);
 
@@ -3131,6 +3135,7 @@ describe("webview provider integration", () => {
 
   it("does not prompt when the build model already matches the session model", async () => {
     const { messenger, provider } = buildProvider();
+    await provider.setServeConnectionState("ready");
     __testing.setConfiguration("tomcat.plan.buildModel", "gpt-5.4");
     let prompted = false;
     __testing.setWarningMessageHandler(() => {
