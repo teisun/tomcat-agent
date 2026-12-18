@@ -2980,7 +2980,7 @@ export class WebviewStateStore {
     this.appendLatestHistory(sessionId, history);
   }
 
-  resetHistory(sessionId: string, page: SessionHistoryPayload | null): void {
+  resetHistory(sessionId: string, page: SessionHistoryPayload | null, pendingErrorId?: string): void {
     const runtime = this.ensureRuntime(sessionId);
     runtime.historyEntries = page?.messages ?? [];
     runtime.oldestHistoryCursor = page?.nextCursor ?? null;
@@ -2988,7 +2988,7 @@ export class WebviewStateStore {
     runtime.historyLoading = false;
     const session = this.ensureSession(sessionId);
     if (page?.backgroundTasks?.length) session.backgroundTasks = mergeTasks(session.backgroundTasks, page.backgroundTasks);
-    this.rebuildHistoryTimeline(sessionId, true);
+    this.rebuildHistoryTimeline(sessionId, true, page ? undefined : pendingErrorId);
   }
 
   hydrateHistory(sessionId: string, history: SessionHistoryPayload): void {
@@ -3772,7 +3772,7 @@ export class WebviewStateStore {
     return created;
   }
 
-  private rebuildHistoryTimeline(sessionId: string, releaseOldPage = false): void {
+  private rebuildHistoryTimeline(sessionId: string, releaseOldPage = false, pendingErrorId?: string): void {
     const session = this.ensureSession(sessionId);
     const runtime = this.ensureRuntime(sessionId);
     const renderableEntries = trimLeadingHistoryEntries(
@@ -3870,6 +3870,7 @@ export class WebviewStateStore {
       }
       if (
         !optimisticTailKeys.has(key) &&
+        !(item.type === "message" && item.kind === "error" && item.id === pendingErrorId && item.recoveryAction) &&
         !shouldRetainLiveTimelineItem(item, runtime, assistantGroupIds)
       ) {
         continue;

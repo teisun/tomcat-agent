@@ -3841,7 +3841,8 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       this.idleRefresh = null;
     }
     this.bumpHistoryFetchGen(sessionId);
-    this.stateStore.resetHistory(sessionId, null);
+    // The countdown still needs its original action card for the deadline check.
+    this.stateStore.resetHistory(sessionId, null, this.errorRecovery.projection(sessionId)?.errorId);
   }
 
   private setActiveSession(sessionId: string | null): void {

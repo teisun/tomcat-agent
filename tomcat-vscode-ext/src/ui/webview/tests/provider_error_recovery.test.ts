@@ -50,7 +50,8 @@ it("schedules Resume from the 81-row tool tail without fetching the original inp
   expect(card()).toMatchObject({ recoveryAction: "resume" });
   expect(f.projection()).toEqual({ errorId: "long-error", dueAt: f.time.clock.now() + 300_000 });
   expect(f.getMessages).toHaveBeenCalledTimes(1);
-  f.host.stateStore.setActiveSession("s2");
+  f.host.setActiveSession("s2");
+  expect(f.provider.currentState().sessionViews.s1.timeline.map(item => item.id)).toEqual(["long-error"]);
   f.time.advance(299_999); await flush();
   expect(f.resume).not.toHaveBeenCalled();
   f.time.advance(1); await flush();
@@ -76,7 +77,8 @@ for (const action of ["retry", "resume"] as const) describe(`${action} countdown
     const f = fixture(action);
     await f.failed();
     expect(f.projection()).toEqual({ errorId: "error-1", dueAt: f.time.clock.now() + 300_000 });
-    f.host.stateStore.setActiveSession("s2");
+    f.host.setActiveSession("s2");
+    expect(f.provider.currentState().sessionViews.s1.timeline.map(item => item.id)).toEqual(["error-1"]);
     f.time.advance(299_999); await flush();
     expect(f.retry).not.toHaveBeenCalled(); expect(f.resume).not.toHaveBeenCalled();
     f.time.advance(1); await flush();
@@ -86,6 +88,18 @@ for (const action of ["retry", "resume"] as const) describe(`${action} countdown
     expect(f.select).not.toHaveBeenCalled();
     expect(f.projection()).toBeUndefined();
     expect(f.time.pending()).toBe(0);
+  });
+
+  it("does not use a retained card after newer history invalidates it", async () => {
+    const f = fixture(action);
+    await f.failed();
+    f.host.setActiveSession("s2");
+    f.getMessages.mockResolvedValueOnce({ sessionId: "s1", messages: [] });
+    await f.host.refreshSessionHistory("s1");
+    expect(f.card()).toBeUndefined();
+    f.time.advance(300_000); await flush();
+    expect(f.retry).not.toHaveBeenCalled();
+    expect(f.resume).not.toHaveBeenCalled();
   });
 
   it("cancels only this wait, retains the manual button, and rejects stale cancel intents", async () => {
