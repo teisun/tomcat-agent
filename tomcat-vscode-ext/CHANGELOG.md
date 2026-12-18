@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.49
+
+- Click **Ctx** to see the session’s average cache hit rate instead of raw cache read and write counts. The rate is weighted by input tokens and includes only requests with valid cache read data. A reported zero counts; missing data does not. The line stays hidden until there is data to show. Existing token totals are preserved, but earlier requests are not backfilled.
+- Switching chats no longer prevents a scheduled retry or resume from running in the background after five minutes. Cancel the countdown in the original chat to prevent the automatic request.
+- Platform-specific packages bundle CLI 0.2.30. If you use the pure extension, update your external CLI to 0.2.30 for the cache hit rate. Let active tasks finish before restarting a shared service that still uses an older CLI.
+
 ## 0.2.48
 
 - On macOS and Windows x64, use Tomcat with stock Multica Desktop’s built-in Kiro runtime. Submit `/multica` by itself in a local VS Code chat or run `tomcat multica`. This opt-in setting can affect existing Kiro bindings across workspaces under your login. It does not replace `kiro-cli`. Check it with `tomcat multica status` or undo it with `tomcat multica disable`. Follow any prompts to stop the local daemon and fully quit and reopen Multica.
