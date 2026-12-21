@@ -128,6 +128,7 @@
   "config.positive": "{field} must be greater than 0",
   "configTool.readDenied": "Configuration key '{key}' is not readable or is blocked by a hard deny rule",
   "configTool.writeDenied": "Configuration key '{key}' is not writable or is blocked by a hard deny rule; use `tomcat config edit` to edit manually",
+  "configTool.unknownKeySuggest": "Unknown configuration key '{key}'; did you mean '{suggestion}'?",
   "configTool.serializeFailed": "Could not serialize configuration: {detail}",
   "configTool.jsonFailed": "Could not convert to JSON: {detail}",
   "configTool.appendPreview": "Confirm configuration change\n  Field: {key}\n  Operation: append 1 item\n  New value: {value}\n",

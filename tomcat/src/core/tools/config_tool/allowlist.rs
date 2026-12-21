@@ -154,6 +154,29 @@ pub(super) const KEYS: &[(&str, Access)] = &[
 pub(super) fn access(key: &str) -> Option<Access> {
     KEYS.iter().find(|(k, _)| *k == key).map(|(_, a)| *a)
 }
+/// Suggests the allowlisted key an unknown key most likely meant.
+///
+/// Only unknown keys get a suggestion, and only when exactly one allowlisted key matches
+/// after lowercasing and dropping `.`, `_` and `-`. Suggestions come from `KEYS`, so
+/// private settings are never named.
+pub(super) fn suggest(key: &str) -> Option<&'static str> {
+    if access(key).is_some() {
+        return None;
+    }
+    let normalize = |s: &str| {
+        s.chars()
+            .filter(|c| !matches!(c, '.' | '_' | '-'))
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let wanted = normalize(key);
+    let mut matches = KEYS
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| normalize(k) == wanted);
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
 pub(super) fn redact(key: &str) -> bool {
     matches!(access(key), Some(Address | Proxy))
 }

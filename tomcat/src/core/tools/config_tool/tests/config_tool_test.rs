@@ -105,6 +105,58 @@ fn write_hardcoded_deny_blocks_self_escalation() {
     }
 }
 
+#[tokio::test]
+async fn unknown_keys_suggest_unique_allowlisted_spelling() {
+    use crate::core::tools::config_tool::allowlist::suggest;
+    use crate::infra::i18n::tr;
+    assert_eq!(suggest("llm.thinking_level"), Some("llm.thinking.level"));
+    assert_eq!(suggest("LLM-Thinking-Level"), Some("llm.thinking.level"));
+    for key in ["llm.thinking.level", "llm.api_key", "llm", "unknown.key"] {
+        assert_eq!(suggest(key), None, "{key}");
+    }
+
+    let dir = TempDir::new().unwrap();
+    let p = empty_config(&dir);
+    let cfg = load_config(Some(&p)).unwrap();
+    let ctx = ConfigToolContext::new(p.clone(), Arc::new(AllowAllConfirmation));
+    let before = std::fs::read(&p).unwrap();
+    let expected = tr(
+        "configTool.unknownKeySuggest",
+        &[
+            ("key", "llm.thinking_level"),
+            ("suggestion", "llm.thinking.level"),
+        ],
+    );
+    let read = config_get_impl("llm.thinking_level", &cfg).unwrap_err();
+    let write = config_set_impl("llm.thinking_level", "low", &ctx)
+        .await
+        .unwrap_err();
+    for err in [read, write] {
+        assert!(
+            matches!(&err, AppError::Config(m) if *m == expected),
+            "{err}"
+        );
+        assert!(err.to_string().contains("llm.thinking.level"));
+    }
+
+    let read = config_get_impl("llm.api_key", &cfg).unwrap_err();
+    let write = config_set_impl("llm.api_key", "secret", &ctx)
+        .await
+        .unwrap_err();
+    let denied = [
+        tr("configTool.readDenied", &[("key", "llm.api_key")]),
+        tr("configTool.writeDenied", &[("key", "llm.api_key")]),
+    ];
+    for (err, message) in [read, write].into_iter().zip(denied) {
+        assert!(
+            matches!(&err, AppError::Permission(m) if *m == message),
+            "{err}"
+        );
+    }
+    assert!(config_get_impl("llm.thinking.level", &cfg).is_ok());
+    assert_eq!(std::fs::read(&p).unwrap(), before);
+}
+
 #[test]
 fn array_fields_classification() {
     assert!(is_array_field("workspace.workspace_roots"));

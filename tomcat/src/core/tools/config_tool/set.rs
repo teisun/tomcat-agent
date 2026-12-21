@@ -44,6 +44,12 @@ pub async fn config_set_impl(
     ctx: &ConfigToolContext,
 ) -> Result<ConfigSetOutcome, AppError> {
     if !allowlist::is_writable(key) {
+        if let Some(suggestion) = allowlist::suggest(key) {
+            return Err(AppError::Config(tr(
+                "configTool.unknownKeySuggest",
+                &[("key", key), ("suggestion", suggestion)],
+            )));
+        }
         return Err(AppError::Permission(tr(
             "configTool.writeDenied",
             &[("key", key)],

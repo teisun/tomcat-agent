@@ -11,6 +11,12 @@ use super::allowlist;
 /// 返回 JSON 形式的当前值；若 key 不存在但白名单允许，返回 `"not_set"` 字符串。
 pub fn config_get_impl(key: &str, cfg: &AppConfig) -> Result<serde_json::Value, AppError> {
     if !allowlist::is_readable(key) {
+        if let Some(suggestion) = allowlist::suggest(key) {
+            return Err(AppError::Config(tr(
+                "configTool.unknownKeySuggest",
+                &[("key", key), ("suggestion", suggestion)],
+            )));
+        }
         return Err(AppError::Permission(tr(
             "configTool.readDenied",
             &[("key", key)],
