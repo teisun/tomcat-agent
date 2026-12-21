@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.51
+
+- In Plan mode, ask Tomcat to save a plan as `docs/login.plan.md` or give it a folder such as `docs/plans/` to choose a filename. Creating a plan never overwrites an existing file. To revise or resume it in another chat, give Tomcat the file path. Relative paths start in the session directory, and normal write permissions apply.
+- Ask Tomcat to switch between Chat and Plan. It asks for confirmation by default. Switching to Chat does not start a plan. ACP hosts can use `--mode-switch=auto` to skip just the mode-switch confirmation.
+- While a plan is running, you can edit other plans without changing which one is active. The running plan stays protected from direct edits. On macOS and Linux, saving plan progress preserves the file’s existing read and write permissions.
+- When a configuration key differs only in capitalization or separators, Tomcat suggests the correct spelling if there is a single match. It does not apply the suggestion automatically.
+- Platform-specific packages bundle CLI 0.2.32. If you use the pure extension, update your external CLI to 0.2.32. Let active tasks finish before restarting a shared service that still uses an older CLI.
+
 ## 0.2.50
 
 - On macOS, Multica Desktop can find Tomcat after a daemon restart even if Desktop started before the old login item. To migrate, run `/multica` or `tomcat multica` once after upgrading. Allow about two minutes for discovery or restart the idle daemon. Check the original chat before resending a queued message.
