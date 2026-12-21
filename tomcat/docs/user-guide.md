@@ -504,6 +504,10 @@ Saving in Settings updates the current window and Serve without restarting the s
 
 Session pins, safe deletion, and optional plan-review consent are explained in [the extension guide](../../tomcat-vscode-ext/README.md#sessions-settings-and-plan-review). Review may take several minutes or longer and uses additional model tokens; skipping opens the already-saved plan without starting review or execution.
 
+Ask explicitly to switch to Plan or Chat. The agent's `mode_switch` tool asks for confirmation by default. `tomcat acp --mode-switch=auto` skips only that confirmation; switching to Chat does not start a plan.
+
+In Plan mode, ask to save to `docs/login.plan.md` or to `docs/plans/` for an automatically named file. `create_plan` never overwrites a file. Relative paths start at the session directory. Plans outside the default folder can be revised in place with write permission. Pass the file path to `start_plan` or `update_plan` in another session. Only the executing plan is protected from direct edits; update its progress with `update_plan`.
+
 When you explicitly ask to implement or resume a saved plan, the agent can call `start_plan` instead of asking you to press Build. In PLAN mode its existing question panel asks for confirmation first; outside PLAN it starts directly. Execution may pause for `ask_question` and continue after your answer. Stop interrupts the turn and parks the plan as pending. Build and `/plan build` remain available; marking a todo in progress does not implicitly start a plan.
 
 ### View the Full Config
@@ -906,9 +910,9 @@ Inside interactive chat, tomcat intercepts local commands starting with `/` befo
 | `/ckpt list [--limit N]` | List recent checkpoints |
 | `/ckpt show <id>` / `/ckpt diff <id>` | View checkpoint metadata or workspace diffs |
 | `/restore <id> [--path <rel>]... [--dry-run]` | Restore from a checkpoint |
-| `/plan` | Enter PLAN mode (plans are stored under `~/.tomcat/plans/`) |
+| `/plan` | Enter PLAN mode (default plan folder: `~/.tomcat/plans/`) |
 | `/plan exit` | Return to Chat mode |
-| `/plan build <plan_id or path>` | Enter EXEC mode |
+| `/plan build <plan_id or path>` | Start or resume a plan in Chat mode |
 | `/plan list` | List plan files under `~/.tomcat/plans/` |
 
 Dragging or pasting a path and pressing Enter does not open the authorization menu. It is sent to the LLM as a normal chat message. If you need to authorize a path explicitly, use `/path <absolute path>`.

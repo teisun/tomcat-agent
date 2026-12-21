@@ -502,6 +502,10 @@ Settings 保存后当前窗口及 Serve 原地切换，无需重启会话；其�
 
 置顶、安全删除和可跳过的计划审查见[扩展使用说明](../../tomcat-vscode-ext/README.zh.md#会话settings-与计划审查)。审查可能需要几分钟或更久，并消耗额外模型用量；跳过直接打开已保存的计划，不启动审查或执行。
 
+明确说“切换到 Plan 模式”或“切回 Chat 模式”，Agent 才会调用 `mode_switch`。默认先确认；`tomcat acp --mode-switch=auto` 只省略这一步。切回 Chat 不会启动计划。
+
+在 Plan 模式下，可以说“把计划保存到 `docs/login.plan.md`”，或指定 `docs/plans/` 让 Tomcat 自动命名。`create_plan` 不覆盖已有文件。相对路径以会话目录为准。任意位置的 `.plan.md` 只要有写权限就能原地修订。换会话时可向 `start_plan` 或 `update_plan` 传文件路径。执行期间只保护正在执行的那份计划，进度用 `update_plan` 更新。
+
 当你明确要求实施或继续已保存的计划时，Agent 可调用 `start_plan`，不必再请你点 Build。在 PLAN 模式内会先通过现有问题面板确认；其它模式下直接开工。执行中可以用 `ask_question` 等你回答后继续；Stop 会中断回合并将计划停放为 pending。Build 和 `/plan build` 仍保留，把 todo 标为进行中不会顺带开工。
 
 ### 查看完整配置
@@ -903,9 +907,9 @@ agent.main> 你好！我是一个通过 API 访问的 AI 助手，可以用中�
 | `/ckpt list [--limit N]` | 列出最近 checkpoint |
 | `/ckpt show <id>` / `/ckpt diff <id>` | 查看 checkpoint 元数据或与工作区差异 |
 | `/restore <id> [--path <rel>]... [--dry-run]` | 从 checkpoint 恢复 |
-| `/plan` | 进入 PLAN 规划模式（计划落盘 `~/.tomcat/plans/`） |
+| `/plan` | 进入 PLAN 规划模式（默认保存到 `~/.tomcat/plans/`） |
 | `/plan exit` | 退回 Chat 模式 |
-| `/plan build <plan_id或路径>` | 进入 EXEC 执行模式 |
+| `/plan build <plan_id或路径>` | 在 Chat 模式开始或继续执行计划 |
 | `/plan list` | 列出 `~/.tomcat/plans/` 下计划文件 |
 
 直接拖拽或粘贴路径后回车不会触发授权菜单，会按普通聊天消息发送给 LLM。需要显式授权路径时，请输入 `/path <绝对路径>`。

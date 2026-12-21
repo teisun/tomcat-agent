@@ -1,4 +1,7 @@
+use crate::core::plan_runtime::{AskQuestionTermination, PlanRuntime};
+use crate::core::tools::plan_tool::{self as plan_tools, ToolError};
 use crate::infra::events::ToolDisplay;
+use std::path::PathBuf;
 
 use super::super::{ToolExecCtx, ToolExecOutcome, AGENT_PLUGIN_ID};
 
@@ -18,141 +21,7 @@ pub(in super::super) async fn dispatch_plan_tool(
         );
     }
 
-    use crate::core::tools::plan_tool as plan_tools;
-
-    let result: Result<serde_json::Value, plan_tools::ToolError> = match name {
-        "create_plan" => {
-            match serde_json::from_value::<plan_tools::create_plan::CreatePlanArgs>(args.clone()) {
-                Ok(a) => {
-                    let termination = crate::core::plan_runtime::AskQuestionTermination::default();
-                    if ctx.cancel.is_cancelled() {
-                        termination.interrupt();
-                    }
-                    let watcher = termination.clone();
-                    let cancel = ctx.cancel.clone();
-                    let bridge = tokio::spawn(async move {
-                        cancel.cancelled().await;
-                        watcher.interrupt();
-                    });
-                    let result = plan_tools::create_plan::execute_for_tool(
-                        rt,
-                        a,
-                        true,
-                        termination,
-                        Some(ctx.tool_call_id),
-                    )
-                    .await;
-                    bridge.abort();
-                    result
-                }
-                Err(e) => Err(plan_tools::ToolError::BadArgs(e.to_string())),
-            }
-        }
-        "start_plan" => {
-            match serde_json::from_value::<plan_tools::start_plan::StartPlanArgs>(args.clone()) {
-                Ok(a) => match plan_tools::start_plan::resolve_target_plan_path(rt, &a) {
-                    Ok(path) => {
-                        let target = path.to_string_lossy();
-                        let authorized = tokio::select! {
-                            biased;
-                            _ = ctx.cancel.cancelled() => return ToolExecOutcome::err(
-                                "start_plan cancelled before starting".to_string(),
-                            ),
-                            result = ctx.primitive.authorize_write_path(&target, AGENT_PLUGIN_ID) => result,
-                        };
-                        match authorized {
-                            Ok(path) => {
-                                let termination =
-                                    crate::core::plan_runtime::AskQuestionTermination::default();
-                                if ctx.cancel.is_cancelled() {
-                                    termination.interrupt();
-                                }
-                                let watcher = termination.clone();
-                                let cancel = ctx.cancel.clone();
-                                let bridge = tokio::spawn(async move {
-                                    cancel.cancelled().await;
-                                    watcher.interrupt();
-                                });
-                                let result = plan_tools::start_plan::execute_at_path(
-                                    rt,
-                                    path,
-                                    termination,
-                                    Some(ctx.tool_call_id),
-                                    ctx.todos_runtime
-                                        .is_some_and(|runtime| runtime.has_unfinished()),
-                                )
-                                .await;
-                                bridge.abort();
-                                result
-                            }
-                            Err(error) => {
-                                return ToolExecOutcome::err(format!("start_plan failed: {error}"))
-                            }
-                        }
-                    }
-                    Err(error) => Err(error),
-                },
-                Err(error) => Err(plan_tools::ToolError::BadArgs(error.to_string())),
-            }
-        }
-        "update_plan" => {
-            match serde_json::from_value::<plan_tools::update_plan::UpdatePlanArgs>(args.clone()) {
-                Ok(a) => match plan_tools::update_plan::resolve_target_plan_path(
-                    rt,
-                    a.plan_id.clone(),
-                    a.path.clone(),
-                ) {
-                    Ok(path) => {
-                        let target = path.to_string_lossy();
-                        // Authorize before the file lock/read, and pin that target
-                        // rather than resolving a possibly changed active plan again.
-                        let authorized = tokio::select! {
-                            biased;
-                            _ = ctx.cancel.cancelled() => return ToolExecOutcome::err(
-                                "update_plan cancelled before writing".to_string(),
-                            ),
-                            result = ctx.primitive.authorize_write_path(&target, AGENT_PLUGIN_ID) => result,
-                        };
-                        match authorized {
-                            Ok(path) => plan_tools::update_plan::execute_at_path(rt, a, path).await,
-                            Err(error) => {
-                                return ToolExecOutcome::err(format!("update_plan failed: {error}"))
-                            }
-                        }
-                    }
-                    Err(error) => Err(error),
-                },
-                Err(e) => Err(plan_tools::ToolError::BadArgs(e.to_string())),
-            }
-        }
-        "ask_question" => {
-            let Some(panel) = rt.ask_question_panel() else {
-                return ToolExecOutcome::err(
-                    "ask_question is not available in this session; \
-                     write your question in the reply and end the turn."
-                        .to_string(),
-                );
-            };
-            let termination = crate::core::plan_runtime::AskQuestionTermination::default();
-            let watcher_termination = termination.clone();
-            let cancel_clone = ctx.cancel.clone();
-            let bridge = tokio::spawn(async move {
-                cancel_clone.cancelled().await;
-                watcher_termination.interrupt();
-            });
-            let res = plan_tools::ask_question::execute_for_tool(
-                rt,
-                panel.as_ref(),
-                args,
-                termination,
-                Some(ctx.tool_call_id),
-            )
-            .await;
-            bridge.abort();
-            res
-        }
-        _ => unreachable!("dispatch_plan_tool called with unknown name {name}"),
-    };
+    let result = run_plan_tool(ctx, rt, name, args).await;
 
     match result {
         Ok(v) => {
@@ -168,5 +37,104 @@ pub(in super::super) async fn dispatch_plan_tool(
             ToolExecOutcome::ok(v.to_string())
         }
         Err(e) => ToolExecOutcome::err(format!("{name} failed: {e}")),
+    }
+}
+
+async fn authorize(ctx: &ToolExecCtx<'_>, target: PathBuf) -> Result<PathBuf, ToolError> {
+    let path = target.to_string_lossy();
+    tokio::select! {
+        biased;
+        _ = ctx.cancel.cancelled() => Err(ToolError::NotAuthorized("cancelled before writing".into())),
+        result = ctx.primitive.authorize_write_path(&path, AGENT_PLUGIN_ID) => {
+            result.map_err(|error| match error {
+                crate::infra::error::AppError::Permission(_) => ToolError::NotAuthorized(error.to_string()),
+                _ => error.into(),
+            })
+        }
+    }
+}
+
+async fn run_plan_tool(
+    ctx: &ToolExecCtx<'_>,
+    rt: &PlanRuntime,
+    name: &str,
+    args: &serde_json::Value,
+) -> Result<serde_json::Value, ToolError> {
+    let call = Some(ctx.tool_call_id);
+    match name {
+        "mode_switch" => {
+            if ctx.subagent_type != crate::core::agent_loop::SubagentType::User {
+                return Err(ToolError::BadArgs(
+                    "mode_switch is only available in the main session".into(),
+                ));
+            }
+            with_cancel(ctx, |stop| {
+                plan_tools::mode_switch::execute(rt, args, stop, call)
+            })
+            .await
+        }
+        "create_plan" => {
+            let (plan, target) =
+                plan_tools::create_plan::prepare(rt, plan_tools::CreatePlanArgs::from_json(args)?)?;
+            ctx.enforce_write_path_policy(&target.to_string_lossy(), true)
+                .map_err(ToolError::BadArgs)?;
+            let path = authorize(ctx, target).await?;
+            with_cancel(ctx, |stop| {
+                plan_tools::create_plan::execute_at_path(rt, plan, path, true, stop, call)
+            })
+            .await
+        }
+        "start_plan" => {
+            let args = serde_json::from_value(args.clone())
+                .map_err(|e| ToolError::BadArgs(e.to_string()))?;
+            let target = plan_tools::start_plan::resolve_target_plan_path(rt, &args)?;
+            let path = authorize(ctx, target).await?;
+            let unfinished = ctx
+                .todos_runtime
+                .is_some_and(|runtime| runtime.has_unfinished());
+            with_cancel(ctx, |stop| {
+                plan_tools::start_plan::execute_at_path(rt, path, stop, call, unfinished)
+            })
+            .await
+        }
+        "update_plan" => {
+            let args = plan_tools::UpdatePlanArgs::from_json(args)?;
+            let target =
+                plan_tools::resolve_plan_target(rt, args.plan_id.as_deref(), args.path.as_deref())?;
+            if ctx.subagent_type == crate::core::agent_loop::SubagentType::PlanReviewer {
+                ctx.enforce_write_path_policy(&target.to_string_lossy(), true)
+                    .map_err(ToolError::BadArgs)?;
+            }
+            let path = authorize(ctx, target).await?;
+            plan_tools::update_plan::execute_at_path(rt, args, path).await
+        }
+        "ask_question" => {
+            let panel = rt.ask_question_panel().ok_or_else(|| ToolError::Internal(
+                "ask_question is not available in this session; write your question in the reply and end the turn.".into(),
+            ))?;
+            with_cancel(ctx, |stop| {
+                plan_tools::ask_question::execute_for_tool(rt, panel.as_ref(), args, stop, call)
+            })
+            .await
+        }
+        _ => unreachable!("dispatch_plan_tool called with unknown name {name}"),
+    }
+}
+
+/// Keep polling after interruption: creation may already have committed its file.
+async fn with_cancel<F: std::future::Future>(
+    ctx: &ToolExecCtx<'_>,
+    run: impl FnOnce(AskQuestionTermination) -> F,
+) -> F::Output {
+    let stop = AskQuestionTermination::default();
+    let task = run(stop.clone());
+    tokio::pin!(task);
+    tokio::select! {
+        biased;
+        _ = ctx.cancel.cancelled() => {
+            stop.interrupt();
+            task.await
+        }
+        result = &mut task => result,
     }
 }

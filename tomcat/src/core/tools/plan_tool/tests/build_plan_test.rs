@@ -364,6 +364,7 @@ fn default_build_target_preserves_bound_path_and_rejects_executing() {
     let first = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "first".into(),
             draft: "draft-1".into(),
             todos: vec![create_plan::TodoArg {
@@ -378,6 +379,7 @@ fn default_build_target_preserves_bound_path_and_rejects_executing() {
     let second = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "second".into(),
             draft: "draft-2".into(),
             todos: vec![create_plan::TodoArg {

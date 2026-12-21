@@ -1,7 +1,7 @@
 //! Startup defaults for one ACP connection, echoed by the shared-service handshake.
 
 use crate::core::plan_runtime::{
-    InteractionPolicy, PlanReviewPolicy, PlanStartPolicy, QuestionPolicy,
+    InteractionPolicy, ModeSwitchPolicy, PlanReviewPolicy, PlanStartPolicy, QuestionPolicy,
 };
 use crate::core::session::AgentMode;
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,10 @@ pub struct AcpLaunchOptions {
     #[arg(long, value_enum)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan_start: Option<PlanStartPolicy>,
+    /// 用户明确要求切换模式时：ask 先确认（默认），auto 省略确认；不改变初始模式或开工策略
+    #[arg(long, value_enum)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_switch: Option<ModeSwitchPolicy>,
 }
 
 impl AcpLaunchOptions {
@@ -54,6 +58,7 @@ impl AcpLaunchOptions {
             review: self.plan_review.unwrap_or_default(),
             questions: self.question_policy.unwrap_or_default(),
             start: self.plan_start.unwrap_or_default(),
+            mode_switch: self.mode_switch.unwrap_or_default(),
         }
     }
 }

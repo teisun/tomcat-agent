@@ -839,6 +839,7 @@ async fn update_plan_emits_plan_todos_event() {
     let out = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "ship feature X".into(),
             draft: "## Goal\nship X".into(),
             todos: vec![create_plan::TodoArg {

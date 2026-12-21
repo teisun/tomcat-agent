@@ -432,15 +432,19 @@ Parameters:
 - Destructive: `false`
 - Search hint: `plan create planning goal draft todos reviewer`
 
-Create a new plan file under `~/.tomcat/plans/<slug>_<hash>.plan.md` (PLAN mode only). Pass `goal` (short objective), `draft` (plan-body content), and an initial flat `todos` list; the runtime derives `plan_id` from goal (do NOT pass plan_id), preserves the complete `draft` and its heading levels between the generated `## Plan` and `## Todos Board` headings (stripping only legacy wrappers), and writes frontmatter under an advisory lock. A coding plan may include one final todo with kind `acceptance`; the runtime does not append todos. The runtime then asks the user whether to run an independent advisory review, explaining its benefits, additional model usage and potentially several minutes or longer of waiting. Review runs only with explicit consent; skipping leaves the saved plan available immediately. The result is returned in the tool's `review` field. Reviewer output is advisory only and does NOT gate `/plan build`. Calling outside Planning returns a tool error.
+Create a new plan file (default `~/.tomcat/plans/<slug>_<hash>.plan.md`, PLAN mode only). Pass `goal` (short objective), `draft` (plan-body content), and an initial flat `todos` list; the runtime derives `plan_id` from goal (do NOT pass plan_id), preserves the complete `draft` and its heading levels between the generated `## Plan` and `## Todos Board` headings (stripping only legacy wrappers), and writes frontmatter under an advisory lock. A coding plan may include one final todo with kind `acceptance`; the runtime does not append todos. The runtime then asks the user whether to run an independent advisory review, explaining its benefits, additional model usage and potentially several minutes or longer of waiting. Review runs only with explicit consent; skipping leaves the saved plan available immediately. The result is returned in the tool's `review` field. Reviewer output is advisory only and does NOT gate `/plan build`. Calling outside Planning returns a tool error.
 
 Parameters:
 
 ```json
 {
   "type": "object",
-  "description": "Create a plan file under ~/.tomcat/plans/. Only callable when PlanRuntime mode == Planning. plan_id is derived by runtime from goal; do NOT pass plan_id. For a coding plan, normally include one final `kind=acceptance` todo and describe its acceptance in plain language in the plan body; omitting it does not block creation.",
+  "description": "Create a plan file (default ~/.tomcat/plans/). Only callable when PlanRuntime mode == Planning. plan_id is derived by runtime from goal; do NOT pass plan_id. For a coding plan, normally include one final `kind=acceptance` todo and describe its acceptance in plain language in the plan body; omitting it does not block creation.",
   "properties": {
+    "path": {
+      "type": "string",
+      "description": "Optional target: a .plan.md file, or a directory ending in /. Defaults to ~/.tomcat/plans/."
+    },
     "goal": {
       "type": "string",
       "description": "Concise plan objective (1-3 sentences). Becomes frontmatter `goal` and seeds the derived `plan_id`."
@@ -498,6 +502,39 @@ Parameters:
 }
 ```
 
+### `mode_switch`
+
+- Label: Switch Mode
+- Category: `filesystem`
+- Permission scope: `Write`
+- Read only: `false`
+- Destructive: `false`
+- Search hint: `switch mode chat plan`
+
+Switch the session to Chat or Plan. Call only when the user explicitly asks to switch modes; asking for a plan or for implementation is not such a request. Never starts a plan.
+
+Parameters:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "chat",
+        "plan"
+      ],
+      "description": "Requested mode."
+    }
+  },
+  "required": [
+    "mode"
+  ],
+  "additionalProperties": false
+}
+```
+
 ### `start_plan`
 
 - Label: Start Plan
@@ -518,6 +555,10 @@ Parameters:
     "plan_id": {
       "type": "string",
       "description": "Defaults to the current plan."
+    },
+    "path": {
+      "type": "string",
+      "description": "Path of a .plan.md file. If both plan_id and path are given, plan_id wins."
     }
   },
   "additionalProperties": false
@@ -533,22 +574,22 @@ Parameters:
 - Destructive: `false`
 - Search hint: `plan update todos upsert set_status remove replace`
 
-Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.
+Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the specified or active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.
 
 Parameters:
 
 ```json
 {
   "type": "object",
-  "description": "Apply todo ops to the active plan. Callable in CHAT / PLAN / EXEC; requires an active plan. `replace=true` swaps the whole todo list with the upsert results; each op is tagged by `kind` (`upsert` / `set_status` / `remove`).",
+  "description": "Apply todo ops to the specified or active plan. Callable in CHAT / PLAN / EXEC. `replace=true` swaps the whole todo list with the upsert results; each op is tagged by `kind` (`upsert` / `set_status` / `remove`).",
   "properties": {
     "plan_id": {
       "type": "string",
-      "description": "Target plan_id. Optional in EXEC (defaults to the active plan); REQUIRED in CHAT / PLAN / Pending / Completed."
+      "description": "Target plan_id. Omit to use path or the active plan."
     },
     "path": {
       "type": "string",
-      "description": "Alternative target path under ~/.tomcat/plans/. If both `plan_id` and `path` are given, `plan_id` wins."
+      "description": "Path of a .plan.md file. If both plan_id and path are given, plan_id wins."
     },
     "replace": {
       "type": "boolean",

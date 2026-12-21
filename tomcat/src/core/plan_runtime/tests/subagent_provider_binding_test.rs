@@ -810,7 +810,12 @@ async fn reviewer_panic_returns_cause_and_releases_quota() {
     let (other, unused) = RecordingProvider::success("deepseek", "unused");
     let fx = build_fixture(provider, other, requests, unused, false);
     let review = ProdPlanReviewerDispatcher::new("panic", reviewer_deps(&fx, None))
-        .dispatch("binding_plan", "## Goal\nbinding\n", true)
+        .dispatch(
+            "binding_plan",
+            &plan_path_for_id("binding_plan").unwrap(),
+            "## Goal\nbinding\n",
+            true,
+        )
         .await;
     assert!(
         review.aborted
@@ -930,7 +935,12 @@ async fn all_subagents_honor_configured_retry_budget_and_delay() {
         match role {
             "plan" => {
                 ProdPlanReviewerDispatcher::new("retry_test", deps)
-                    .dispatch("binding_plan", "## Goal\nbinding\n", true)
+                    .dispatch(
+                        "binding_plan",
+                        &plan_path_for_id("binding_plan").unwrap(),
+                        "## Goal\nbinding\n",
+                        true,
+                    )
                     .await;
             }
             "code" => {
@@ -1133,8 +1143,9 @@ async fn concurrent_reviewer_and_explorer_own_separate_todos_and_compress_only_c
         description: "peer".into(),
         prompt: "inspect".into(),
     };
+    let review_path = plan_path_for_id("binding_plan").unwrap();
     let (summary, other_report) = tokio::join!(
-        dispatcher.dispatch("binding_plan", "## Goal\nbinding\n", true),
+        dispatcher.dispatch("binding_plan", &review_path, "## Goal\nbinding\n", true),
         explorer.dispatch(&task)
     );
     assert!(!other_report.aborted, "{}", other_report.report);
@@ -1227,7 +1238,12 @@ applied_changes: false
         .unwrap();
     let dispatcher = ProdPlanReviewerDispatcher::new("binding_test", reviewer_deps(&fx, None));
     let summary = dispatcher
-        .dispatch("binding_plan", "## Goal\nbinding\n", true)
+        .dispatch(
+            "binding_plan",
+            &plan_path_for_id("binding_plan").unwrap(),
+            "## Goal\nbinding\n",
+            true,
+        )
         .await;
 
     assert!(!summary.aborted, "summary={}", summary.summary);
@@ -1332,7 +1348,12 @@ async fn existing_plan_reviewer_reads_new_role_then_inherits_after_clear() {
         fx.resolver
             .reload_config(load_model_selection_config(&path, &AppConfig::default()).unwrap());
         let result = reviewer
-            .dispatch("binding_plan", "## Goal\nbinding\n", true)
+            .dispatch(
+                "binding_plan",
+                &plan_path_for_id("binding_plan").unwrap(),
+                "## Goal\nbinding\n",
+                true,
+            )
             .await;
         assert!(!result.aborted, "{}", result.summary);
     }
@@ -1474,7 +1495,12 @@ summary: verify ok
     let review_state = super::sample_frontmatter();
 
     let plan_summary = plan
-        .dispatch("binding_plan", "## Goal\nbinding\n", true)
+        .dispatch(
+            "binding_plan",
+            &plan_path_for_id("binding_plan").unwrap(),
+            "## Goal\nbinding\n",
+            true,
+        )
         .await;
     let code_summary = code
         .dispatch(
@@ -1666,7 +1692,12 @@ async fn live_role_effort_changes_do_not_cross_dispatchers() {
         );
         assert!(
             !reviewer
-                .dispatch("binding_plan", "## Goal\nbinding\n", true)
+                .dispatch(
+                    "binding_plan",
+                    &plan_path_for_id("binding_plan").unwrap(),
+                    "## Goal\nbinding\n",
+                    true
+                )
                 .await
                 .aborted
         );
@@ -1714,7 +1745,12 @@ async fn session_effort_is_inherited_only_by_same_model_subagents() {
                 let mut deps = reviewer_deps(&fx, None);
                 deps.parent_session_id = entry.session_id;
                 let summary = ProdPlanReviewerDispatcher::new("effort", deps)
-                    .dispatch("binding_plan", "## Goal\nbinding\n", true)
+                    .dispatch(
+                        "binding_plan",
+                        &plan_path_for_id("binding_plan").unwrap(),
+                        "## Goal\nbinding\n",
+                        true,
+                    )
                     .await;
                 assert!(!summary.aborted, "{}", summary.summary);
             }
@@ -1791,7 +1827,12 @@ async fn session_effort_tracks_live_default_model_for_subagents() {
                 let mut deps = reviewer_deps(&fx, model_override.as_deref());
                 deps.parent_session_id = entry.session_id;
                 let summary = ProdPlanReviewerDispatcher::new("effort", deps)
-                    .dispatch("binding_plan", "## Goal\nbinding\n", true)
+                    .dispatch(
+                        "binding_plan",
+                        &plan_path_for_id("binding_plan").unwrap(),
+                        "## Goal\nbinding\n",
+                        true,
+                    )
                     .await;
                 assert!(!summary.aborted, "{}", summary.summary);
             } else {
@@ -1872,7 +1913,12 @@ async fn resolve_failure_aborts_with_model_unresolved_and_keeps_plan_file() {
 
     let dispatcher = ProdPlanReviewerDispatcher::new("binding_test", reviewer_deps(&fx, None));
     let summary = dispatcher
-        .dispatch("binding_plan", "## Goal\nbinding\n", true)
+        .dispatch(
+            "binding_plan",
+            &plan_path_for_id("binding_plan").unwrap(),
+            "## Goal\nbinding\n",
+            true,
+        )
         .await;
 
     assert!(summary.aborted);
@@ -1895,7 +1941,12 @@ async fn first_llm_fatal_uses_no_transcript_hint_and_llm_error_stop_reason() {
 
     let dispatcher = ProdPlanReviewerDispatcher::new("binding_test", reviewer_deps(&fx, None));
     let summary = dispatcher
-        .dispatch("binding_plan", "## Goal\nbinding\n", true)
+        .dispatch(
+            "binding_plan",
+            &plan_path_for_id("binding_plan").unwrap(),
+            "## Goal\nbinding\n",
+            true,
+        )
         .await;
 
     assert!(summary.aborted);

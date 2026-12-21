@@ -21,19 +21,20 @@ use super::ToolError;
 #[serde(deny_unknown_fields)]
 pub struct StartPlanArgs {
     pub plan_id: Option<String>,
+    pub path: Option<String>,
 }
 
 pub fn resolve_target_plan_path(
     runtime: &PlanRuntime,
     args: &StartPlanArgs,
 ) -> Result<PathBuf, ToolError> {
-    match args.plan_id.as_deref() {
-        Some(id) => runtime.resolved_plan_path(id).map_err(ToolError::BadArgs),
-        None => runtime
+    if args.plan_id.is_none() && args.path.is_none() {
+        return runtime
             .default_build_target()
             .map(PathBuf::from)
-            .map_err(|error| ToolError::BadArgs(error.to_string())),
+            .map_err(|error| ToolError::BadArgs(error.to_string()));
     }
+    super::resolve_plan_target(runtime, args.plan_id.as_deref(), args.path.as_deref())
 }
 
 /// No plan lock is held while the user decides. All state gates and the commit belong to build_plan.

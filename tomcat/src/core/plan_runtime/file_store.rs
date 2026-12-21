@@ -1,11 +1,11 @@
-//! # `~/.tomcat/plans/*.plan.md` 计划文件持久化
+//! # `*.plan.md` 计划文件持久化
 //!
 //! `PlanFile` = `PlanFileFrontmatter`（YAML） + 正文（自由 markdown）。
 //! 写盘走「advisory file lock → write tmp → fsync tmp → rename tmp→final →
 //! release lock」原子序列，避免并发改 plan 文件 / 中断半态。
 //!
 //! 与 [`crate::infra::config::lock`]（`tomcat.config.toml` 锁）独立：plan 文件
-//! 的锁文件位于 `<plan_path>.lock`，永久落在 `~/.tomcat/plans/` 下。
+//! 的锁文件由规范化路径派生，统一位于 `~/.tomcat/plans/.locks/`。
 //!
 //! Schema：见 [`plan-runtime.md §5.4`](../../../../docs/architecture/plan-runtime.md#54-planfile-单文件落盘格式)
 //! 和 [`create-plan.md §5.2`](../../../../docs/architecture/tools/create-plan.md#52-frontmatter-schema)。
@@ -14,18 +14,19 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
 
 use super::safety::assert_plan_id_safe_for_disk;
 
 /// Plan 文件当前 schema 版本；不匹配的文件被拒。
 pub const PLAN_FILE_SCHEMA_VERSION: i32 = 1;
 
-/// `<plan_path>.lock` 抢锁默认上限，对应 `[plan] lock_timeout_ms = 2000`。
+/// 计划文件抢锁默认上限，对应 `[plan] lock_timeout_ms = 2000`。
 pub const DEFAULT_LOCK_TIMEOUT_MS: u64 = 2000;
 
 /// 抢锁 retry 间隔（指数退避起点）。
@@ -247,16 +248,13 @@ pub fn plan_path_for_id(plan_id: &str) -> Result<PathBuf, PlanError> {
     Ok(dir.join(format!("{plan_id}.plan.md")))
 }
 
-fn lock_path_for(plan_path: &Path) -> PathBuf {
-    let parent = plan_path
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
-    let name = plan_path
-        .file_name()
-        .map(|n| format!("{}.lock", n.to_string_lossy()))
-        .unwrap_or_else(|| ".plan.md.lock".to_string());
-    parent.join(name)
+pub(crate) fn lock_path_for(plan_path: &Path) -> Result<PathBuf, PlanError> {
+    use crate::core::permission::gate::canonicalize_with_existing_ancestor as resolve;
+    let target = resolve(&std::path::absolute(plan_path)?);
+    let key = Sha256::digest(target.as_os_str().as_encoded_bytes());
+    Ok(resolve(&plans_dir()?)
+        .join(".locks")
+        .join(format!("{key:x}.lock")))
 }
 
 // ─── 序列化 / 反序列化 ─────────────────────────────────────────────────────
@@ -399,7 +397,7 @@ pub(super) fn read_plan_with_modified_at(
     Ok((read_plan_file(file)?, modified_at_ms))
 }
 
-fn write_serialized_plan_atomic(path: &Path, serialized: &str) -> Result<(), PlanError> {
+fn stage_plan(path: &Path, serialized: &str) -> Result<NamedTempFile, PlanError> {
     let parent = path.parent().ok_or_else(|| {
         PlanError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -407,25 +405,40 @@ fn write_serialized_plan_atomic(path: &Path, serialized: &str) -> Result<(), Pla
         ))
     })?;
     std::fs::create_dir_all(parent).map_err(PlanError::Io)?;
-    let tmp = parent.join(format!(
-        ".{}.tmp.{}",
-        path.file_name().unwrap_or_default().to_string_lossy(),
-        next_tmp_seq()
-    ));
-    let mut file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(&tmp)
-        .map_err(PlanError::Io)?;
-    file.write_all(serialized.as_bytes())
-        .map_err(PlanError::Io)?;
-    file.sync_all().map_err(PlanError::Io)?;
-    drop(file);
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        PlanError::Io(e)
-    })?;
+    #[cfg(unix)]
+    let (mut file, original_mode) = {
+        use std::os::unix::fs::PermissionsExt;
+
+        // Keep replacements private while staging. Only new plans use the process umask.
+        let mut builder = tempfile::Builder::new();
+        let mode = match std::fs::metadata(path) {
+            Ok(meta) => Some(std::fs::Permissions::from_mode(
+                meta.permissions().mode() & 0o777,
+            )),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                builder.permissions(std::fs::Permissions::from_mode(0o666));
+                None
+            }
+            Err(e) => return Err(e.into()),
+        };
+        (builder.tempfile_in(parent)?, mode)
+    };
+    #[cfg(not(unix))]
+    let mut file = NamedTempFile::new_in(parent)?;
+
+    file.write_all(serialized.as_bytes())?;
+    #[cfg(unix)]
+    if let Some(mode) = original_mode {
+        file.as_file().set_permissions(mode)?;
+    }
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
+fn write_serialized_plan_atomic(path: &Path, serialized: &str) -> Result<(), PlanError> {
+    stage_plan(path, serialized)?
+        .persist(path)
+        .map_err(|e| e.error)?;
     Ok(())
 }
 
@@ -447,12 +460,39 @@ impl<E> From<PlanError> for LockedPlanMutationError<E> {
     }
 }
 
+/// Publish once. A preflight existence check cannot protect against a competing creator.
+pub fn create_plan_file(
+    path: &Path,
+    plan: &PlanFile,
+    lock_timeout_ms: u64,
+) -> Result<(), PlanError> {
+    let serialized = serialize_plan_file(plan)?;
+    with_advisory_lock(&lock_path_for(path)?, lock_timeout_ms, || {
+        stage_plan(path, &serialized)?
+            .persist_noclobber(path)
+            .map_err(|e| {
+                if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                    PlanError::Io(std::io::Error::new(
+                        e.error.kind(),
+                        format!(
+                            "Plan already exists: {}. Choose a different name or use edit.",
+                            path.display()
+                        ),
+                    ))
+                } else {
+                    PlanError::Io(e.error)
+                }
+            })?;
+        Ok(())
+    })
+}
+
 /// 写盘：抢锁 → 原子 rename → 释放锁。
 ///
 /// `lock_timeout_ms` 通常来自 `[plan] lock_timeout_ms`；典型值 2000。
 pub fn write_plan(path: &Path, plan: &PlanFile, lock_timeout_ms: u64) -> Result<(), PlanError> {
     let serialized = serialize_plan_file(plan)?;
-    let lock_path = lock_path_for(path);
+    let lock_path = lock_path_for(path)?;
     with_advisory_lock(&lock_path, lock_timeout_ms, || {
         write_serialized_plan_atomic(path, &serialized)
     })
@@ -467,7 +507,7 @@ pub fn update_plan_locked<R, E>(
     lock_timeout_ms: u64,
     f: impl FnOnce(&mut PlanFile) -> Result<R, E>,
 ) -> Result<R, LockedPlanMutationError<E>> {
-    let lock_path = lock_path_for(path);
+    let lock_path = lock_path_for(path)?;
     with_advisory_lock(&lock_path, lock_timeout_ms, || {
         let mut plan = read_plan_from_disk(path).map_err(LockedPlanMutationError::Plan)?;
         let result = f(&mut plan).map_err(LockedPlanMutationError::Callback)?;
@@ -535,10 +575,4 @@ where
 fn read_lock_holder_pid(lock_path: &Path) -> Option<i32> {
     let s = std::fs::read_to_string(lock_path).ok()?;
     s.lines().next()?.trim().parse::<i32>().ok()
-}
-
-/// 单调递增的 tmp 文件后缀，避免同进程并发 write_plan 命名冲突。
-fn next_tmp_seq() -> u64 {
-    static SEQ: AtomicU64 = AtomicU64::new(0);
-    SEQ.fetch_add(1, Ordering::Relaxed)
 }

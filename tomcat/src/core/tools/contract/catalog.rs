@@ -483,14 +483,29 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "create_plan",
         label: "Create Plan",
-        description: "Create a new plan file under `~/.tomcat/plans/<slug>_<hash>.plan.md` (PLAN mode only). Pass `goal` (short objective), `draft` (plan-body content), and an initial flat `todos` list; the runtime derives `plan_id` from goal (do NOT pass plan_id), preserves the complete `draft` and its heading levels between the generated `## Plan` and `## Todos Board` headings (stripping only legacy wrappers), and writes frontmatter under an advisory lock. A coding plan may include one final todo with kind `acceptance`; the runtime does not append todos. The runtime then asks the user whether to run an independent advisory review, explaining its benefits, additional model usage and potentially several minutes or longer of waiting. Review runs only with explicit consent; skipping leaves the saved plan available immediately. The result is returned in the tool's `review` field. Reviewer output is advisory only and does NOT gate `/plan build`. Calling outside Planning returns a tool error.\n",
-        display_summary: Some("Create a plan file under ~/.tomcat/plans/ and ask before running an advisory review (PLAN mode only)."),
+        description: "Create a new plan file (default `~/.tomcat/plans/<slug>_<hash>.plan.md`, PLAN mode only). Pass `goal` (short objective), `draft` (plan-body content), and an initial flat `todos` list; the runtime derives `plan_id` from goal (do NOT pass plan_id), preserves the complete `draft` and its heading levels between the generated `## Plan` and `## Todos Board` headings (stripping only legacy wrappers), and writes frontmatter under an advisory lock. A coding plan may include one final todo with kind `acceptance`; the runtime does not append todos. The runtime then asks the user whether to run an independent advisory review, explaining its benefits, additional model usage and potentially several minutes or longer of waiting. Review runs only with explicit consent; skipping leaves the saved plan available immediately. The result is returned in the tool's `review` field. Reviewer output is advisory only and does NOT gate `/plan build`. Calling outside Planning returns a tool error.\n",
+        display_summary: Some("Create a plan file (default ~/.tomcat/plans/) and ask before running an advisory review (PLAN mode only)."),
         parameters: create_plan_parameters,
         scope: PermissionScope::Write,
         category: None,
         read_only: false,
         destructive: false,
         search_hint: Some("plan create planning goal draft todos reviewer"),
+        prompt_guidelines: &[],
+        plan_only: true,
+        requires_user_interaction: true,
+    },
+    BuiltinToolCatalogEntry {
+        name: "mode_switch",
+        label: "Switch Mode",
+        description: "Switch the session to Chat or Plan. Call only when the user explicitly asks to switch modes; asking for a plan or for implementation is not such a request. Never starts a plan.\n",
+        display_summary: Some("Switch Chat / Plan only on explicit user request."),
+        parameters: mode_switch_parameters,
+        scope: PermissionScope::Write,
+        category: None,
+        read_only: false,
+        destructive: false,
+        search_hint: Some("switch mode chat plan"),
         prompt_guidelines: &[],
         plan_only: true,
         requires_user_interaction: true,
@@ -513,8 +528,8 @@ pub const BUILTIN_TOOL_CATALOG: &[BuiltinToolCatalogEntry] = &[
     BuiltinToolCatalogEntry {
         name: "update_plan",
         label: "Update Plan",
-        description: "Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.\n",
-        display_summary: Some("Apply todo-only incremental ops to the active plan (CHAT/PLAN/EXEC)."),
+        description: "Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the specified or active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.\n",
+        display_summary: Some("Apply todo-only ops to the specified or active plan (CHAT/PLAN/EXEC)."),
         parameters: update_plan_parameters,
         scope: PermissionScope::Write,
         category: None,
@@ -1389,8 +1404,12 @@ fn package_install_parameters() -> Value {
 fn create_plan_parameters() -> Value {
     serde_json::json!({
         "type": "object",
-        "description": "Create a plan file under ~/.tomcat/plans/. Only callable when PlanRuntime mode == Planning. plan_id is derived by runtime from goal; do NOT pass plan_id. For a coding plan, normally include one final `kind=acceptance` todo and describe its acceptance in plain language in the plan body; omitting it does not block creation.",
+        "description": "Create a plan file (default ~/.tomcat/plans/). Only callable when PlanRuntime mode == Planning. plan_id is derived by runtime from goal; do NOT pass plan_id. For a coding plan, normally include one final `kind=acceptance` todo and describe its acceptance in plain language in the plan body; omitting it does not block creation.",
         "properties": {
+            "path": {
+                "type": "string",
+                "description": "Optional target: a .plan.md file, or a directory ending in /. Defaults to ~/.tomcat/plans/."
+            },
             "goal": {
                 "type": "string",
                 "description": "Concise plan objective (1-3 sentences). Becomes frontmatter `goal` and seeds the derived `plan_id`."
@@ -1433,11 +1452,24 @@ fn create_plan_parameters() -> Value {
     })
 }
 
+fn mode_switch_parameters() -> Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {"mode": {"type": "string", "enum": ["chat", "plan"], "description": "Requested mode."}},
+        "required": ["mode"], "additionalProperties": false
+    })
+}
+
+fn plan_target_path() -> Value {
+    serde_json::json!({"type":"string", "description":"Path of a .plan.md file. If both plan_id and path are given, plan_id wins."})
+}
+
 fn start_plan_parameters() -> Value {
     serde_json::json!({
         "type": "object",
         "properties": {
-            "plan_id": { "type": "string", "description": "Defaults to the current plan." }
+            "plan_id": { "type": "string", "description": "Defaults to the current plan." },
+            "path": plan_target_path()
         },
         "additionalProperties": false
     })
@@ -1446,16 +1478,13 @@ fn start_plan_parameters() -> Value {
 fn update_plan_parameters() -> Value {
     serde_json::json!({
         "type": "object",
-        "description": "Apply todo ops to the active plan. Callable in CHAT / PLAN / EXEC; requires an active plan. `replace=true` swaps the whole todo list with the upsert results; each op is tagged by `kind` (`upsert` / `set_status` / `remove`).",
+        "description": "Apply todo ops to the specified or active plan. Callable in CHAT / PLAN / EXEC. `replace=true` swaps the whole todo list with the upsert results; each op is tagged by `kind` (`upsert` / `set_status` / `remove`).",
         "properties": {
             "plan_id": {
                 "type": "string",
-                "description": "Target plan_id. Optional in EXEC (defaults to the active plan); REQUIRED in CHAT / PLAN / Pending / Completed."
+                "description": "Target plan_id. Omit to use path or the active plan."
             },
-            "path": {
-                "type": "string",
-                "description": "Alternative target path under ~/.tomcat/plans/. If both `plan_id` and `path` are given, `plan_id` wins."
-            },
+            "path": plan_target_path(),
             "replace": {
                 "type": "boolean",
                 "description": "If true, replace the entire todos[] list with the upsert results in `ops`. Default false."

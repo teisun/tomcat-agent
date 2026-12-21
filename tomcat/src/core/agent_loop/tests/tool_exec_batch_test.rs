@@ -16,6 +16,7 @@ use crate::core::agent_loop::ToolCallInfo;
 use crate::core::permission::{
     DefaultPermissionGate, GateConfig, PathRule, PathRuleMode, PermissionDecision, SessionGrants,
 };
+use crate::core::tools::contract::confirmation::{DenyAllConfirmation, UserConfirmationProvider};
 use crate::core::tools::pipeline::read_state::ReadFileState;
 use crate::core::tools::primitive::{DefaultPrimitiveExecutor, PrimitiveExecutor};
 use crate::core::AllowAllConfirmation;
@@ -23,6 +24,13 @@ use crate::infra::events::{ToolDisplay, ToolDisplayFileEntry, ToolDisplayFileSta
 use crate::infra::{PrimitiveConfig, TracingAuditRecorder};
 
 fn make_executor(dir: &std::path::Path) -> Arc<dyn PrimitiveExecutor> {
+    executor_with_confirmation(dir, Arc::new(AllowAllConfirmation))
+}
+
+fn executor_with_confirmation(
+    dir: &std::path::Path,
+    confirmation: Arc<dyn UserConfirmationProvider>,
+) -> Arc<dyn PrimitiveExecutor> {
     let gate = DefaultPermissionGate::new(
         GateConfig {
             agent_definition_dir: dir.to_path_buf(),
@@ -38,10 +46,407 @@ fn make_executor(dir: &std::path::Path) -> Arc<dyn PrimitiveExecutor> {
     .into_arc();
     Arc::new(DefaultPrimitiveExecutor::new(
         PrimitiveConfig::default(),
-        Arc::new(AllowAllConfirmation),
+        confirmation,
         Arc::new(TracingAuditRecorder),
         gate,
     ))
+}
+
+#[tokio::test]
+async fn mode_switch_preserves_order_and_checks_each_call_in_the_live_mode() {
+    use super::mocks::{test_binding, MockLlmProvider};
+    use crate::core::agent_loop::{AgentLoop, AgentLoopConfig};
+    use crate::core::llm::{ChatMessage, StreamEvent};
+    use crate::core::plan_runtime::{Answer, AskQuestionResult, MockAskQuestionPanel, PlanRuntime};
+    use crate::infra::DefaultEventBus;
+    use serde_json::json;
+    for (initial_plan, approve, can_write) in [
+        (false, true, false),
+        (true, false, false),
+        (true, true, true),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("code.rs");
+        let original = dir.path().join("existing.rs");
+        std::fs::write(&original, "original").unwrap();
+        let rt = PlanRuntime::new("mode-batch");
+        if initial_plan {
+            rt.enter_plan().unwrap();
+        }
+        rt.attach_ask_question_panel(Arc::new(MockAskQuestionPanel::new(vec![
+            AskQuestionResult::answered(vec![Answer {
+                question_id: "mode-switch".into(),
+                option_ids: vec![if approve { "switch" } else { "stay" }.into()],
+                custom_text: None,
+                skipped: false,
+                picked_recommended: false,
+            }]),
+        ])));
+        let calls = [
+            (
+                "mode_switch",
+                json!({"mode": if initial_plan {"chat"} else {"plan"}}),
+            ),
+            ("write", json!({"path":target, "content":"written"})),
+            ("read", json!({"path":original})),
+        ];
+        let mut stream = calls
+            .into_iter()
+            .enumerate()
+            .map(|(index, (name, args))| {
+                Ok(StreamEvent::ToolCallDelta {
+                    index: index as u32,
+                    id: Some(format!("call-{index}")),
+                    name: Some(name.into()),
+                    arguments_delta: Some(args.to_string()),
+                })
+            })
+            .collect::<Vec<_>>();
+        stream.push(Ok(StreamEvent::FinishReason {
+            reason: "tool_calls".into(),
+        }));
+        let llm = Arc::new(MockLlmProvider::new(vec![
+            stream,
+            vec![
+                Ok(StreamEvent::ContentDelta {
+                    delta: "done".into(),
+                }),
+                Ok(StreamEvent::FinishReason {
+                    reason: "stop".into(),
+                }),
+            ],
+        ]));
+        let mut agent = AgentLoop::new(
+            test_binding(llm, "gpt-4"),
+            make_executor(dir.path()),
+            Arc::new(DefaultEventBus::new()),
+            AgentLoopConfig {
+                session_id: "mode-batch".into(),
+                plan_runtime: Some(rt.clone()),
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        let out = agent
+            .run(vec![ChatMessage::user("switch modes then write and read")])
+            .await
+            .unwrap();
+        assert_eq!(target.exists(), can_write);
+        assert!(rt.active_plan().is_none());
+        let write_result = out
+            .new_messages
+            .iter()
+            .find(|m| m.tool_call_id.as_deref() == Some("call-1"))
+            .unwrap();
+        assert_eq!(
+            write_result
+                .text_content()
+                .unwrap()
+                .contains("In PLAN mode"),
+            !can_write
+        );
+        assert!(out
+            .new_messages
+            .iter()
+            .any(|m| m.tool_call_id.as_deref() == Some("call-2")
+                && m.text_content()
+                    .is_some_and(|text| text.contains("original"))));
+    }
+}
+
+#[tokio::test]
+async fn native_plan_paths_follow_session_and_share_authorization() {
+    use crate::core::plan_runtime::file_store::read_plan;
+    use crate::core::plan_runtime::{InteractionPolicy, PlanReviewPolicy, PlanRuntime};
+    use serde_json::json;
+    let root = tempfile::tempdir().unwrap();
+    let cwd = crate::infra::platform::canonicalize(root.path()).unwrap();
+    let file = cwd.join("docs/custom.plan.md");
+    let denied = cwd.join("denied/blocked.plan.md");
+    let gate = DefaultPermissionGate::new(
+        GateConfig {
+            agent_definition_dir: cwd.clone(),
+            workspace_roots: vec![],
+            agent_trail_readonly_dirs: vec![],
+            user_path_rules: vec![PathRule::new(
+                denied.to_string_lossy(),
+                PathRuleMode::Readonly,
+            )],
+            user_bash_forbidden: vec![],
+            user_bash_approval: vec![],
+            auto_confirm: false,
+        },
+        SessionGrants::new(),
+    )
+    .into_arc();
+    let primitive: Arc<dyn PrimitiveExecutor> = Arc::new(
+        DefaultPrimitiveExecutor::new(
+            PrimitiveConfig::default(),
+            Arc::new(AllowAllConfirmation),
+            Arc::new(TracingAuditRecorder),
+            gate,
+        )
+        .with_session_cwd(cwd.clone()),
+    );
+    let rt = PlanRuntime::new("create");
+    for role in [
+        SubagentType::Worker,
+        SubagentType::PlanReviewer,
+        SubagentType::CodeReviewer,
+        SubagentType::Explorer,
+        SubagentType::Verifier,
+    ] {
+        let out = execute_tool_full(
+            &primitive,
+            &None,
+            &None,
+            None,
+            None,
+            None,
+            None,
+            Some(&rt),
+            None,
+            role,
+            &Default::default(),
+            &make_tc("mode_switch", json!({"mode":"plan"})),
+            None,
+            None,
+        )
+        .await;
+        assert!(out.is_error, "{role:?} cannot change the parent mode");
+    }
+    rt.enter_plan().unwrap();
+    rt.set_interaction_policy(InteractionPolicy {
+        review: PlanReviewPolicy::Skip,
+        ..Default::default()
+    });
+    let call = |rt: Arc<PlanRuntime>, tc: ToolCallInfo| {
+        let primitive = primitive.clone();
+        async move {
+            execute_tool_full(
+                &primitive,
+                &None,
+                &None,
+                None,
+                None,
+                None,
+                None,
+                Some(&rt),
+                None,
+                SubagentType::User,
+                &tokio_util::sync::CancellationToken::new(),
+                &tc,
+                None,
+                None,
+            )
+            .await
+        }
+    };
+    let create = |path: &str| {
+        make_tc(
+            "create_plan",
+            json!({"goal":"external", "draft":"original", "path": path,
+        "todos":[{"id":"work", "content":"before"}]}),
+        )
+    };
+    let rejected = call(rt.clone(), create("denied/blocked.plan.md")).await;
+    assert!(rejected.is_error);
+    assert_permission_denied("create_plan", &rejected.model_text);
+    assert!(!denied.parent().unwrap().exists() && rt.active_plan().is_none());
+    assert!(
+        !crate::core::plan_runtime::file_store::lock_path_for(&denied)
+            .unwrap()
+            .exists()
+    );
+    let out = call(rt.clone(), create("docs/custom.plan.md")).await;
+    assert!(!out.is_error, "{}", out.model_text);
+    assert_eq!(rt.active_plan_path(), Some(file.clone()));
+    let original = std::fs::read(&file).unwrap();
+    assert!(
+        call(rt.clone(), create("docs/custom.plan.md"))
+            .await
+            .is_error
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+    let out = call(rt.clone(), create("nested/plans/")).await;
+    assert!(!out.is_error, "{}", out.model_text);
+    let plan = rt.active_plan().unwrap();
+    assert_eq!(
+        plan.path,
+        cwd.join(format!("nested/plans/{}.plan.md", plan.id))
+    );
+    let out = call(rt.clone(), make_tc("update_plan", json!({"path":"docs/custom.plan.md", "ops":[{"kind":"upsert","id":"work","content":"after"}]}))).await;
+    assert!(!out.is_error, "{}", out.model_text);
+    assert_eq!(
+        read_plan(&file).unwrap().frontmatter.todos[0].content,
+        "after"
+    );
+    let review = |path: &'static str| {
+        let primitive = primitive.clone();
+        let rt = rt.clone();
+        let file = file.clone();
+        async move {
+            crate::core::agent_loop::tool_exec::execute_tool_full_with_policy_and_connectors(
+                &primitive, "review", &None, &None, &None, None, None, None, None, None,
+                Some(&rt), None, None, None, SubagentType::PlanReviewer, false, &Default::default(),
+                &make_tc("update_plan", json!({"path": path, "ops":[{"kind":"upsert","id":"work","content":"reviewed"}]})),
+                None, None, None, None, Some(&file),
+            ).await
+        }
+    };
+    assert!(!review("docs/custom.plan.md").await.is_error);
+    assert_eq!(
+        read_plan(&file).unwrap().frontmatter.todos[0].content,
+        "reviewed"
+    );
+    let sibling = cwd.join("docs/other.plan.md");
+    std::fs::copy(&file, &sibling).unwrap();
+    let original = std::fs::read(&sibling).unwrap();
+    assert!(review("docs/other.plan.md").await.is_error);
+    assert_eq!(std::fs::read(&sibling).unwrap(), original);
+    let next = PlanRuntime::new_with_session_id("resume", "fresh");
+    let out = call(
+        next.clone(),
+        make_tc("start_plan", json!({"path":"docs/custom.plan.md"})),
+    )
+    .await;
+    assert!(!out.is_error, "{}", out.model_text);
+    assert_eq!(next.active_plan_path(), Some(file.clone()));
+    assert!(next.executing_plan_id().is_some());
+    let executing = std::fs::read(&file).unwrap();
+    let edit = |path: &std::path::Path| {
+        make_tc(
+            "edit",
+            json!({
+                "path":path, "edits":[{"old_content":"original", "new_content":"revised"}]
+            }),
+        )
+    };
+    let state = Arc::new(ReadFileState::new());
+    for path in [&file, &sibling] {
+        seed_read(&primitive, &state, path).await;
+    }
+    let revise = |tc: ToolCallInfo| {
+        let rt = next.clone();
+        let primitive = primitive.clone();
+        let state = state.clone();
+        async move {
+            execute_tool_full(
+                &primitive,
+                &None,
+                &None,
+                Some(&state),
+                None,
+                None,
+                None,
+                Some(&rt),
+                None,
+                SubagentType::User,
+                &Default::default(),
+                &tc,
+                None,
+                None,
+            )
+            .await
+        }
+    };
+    next.set_interaction_policy(InteractionPolicy {
+        mode_switch: crate::core::plan_runtime::ModeSwitchPolicy::Auto,
+        ..Default::default()
+    });
+    for mode in ["chat", "plan"] {
+        let switched = call(next.clone(), make_tc("mode_switch", json!({"mode":mode}))).await;
+        assert!(!switched.is_error && next.mode().as_str() == mode);
+        let denied = revise(edit(&file)).await;
+        assert!(
+            denied.is_error && denied.model_text.contains("update_plan"),
+            "{}",
+            denied.model_text
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), executing);
+    }
+    let edited = revise(edit(&sibling)).await;
+    assert!(!edited.is_error, "{}", edited.model_text);
+    assert!(read_plan(&sibling).unwrap().body.contains("revised"));
+    assert_eq!(next.active_plan_path(), Some(file.clone()));
+    assert!(next.executing_plan_id().is_some());
+    assert_eq!(
+        std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+        2
+    );
+}
+
+fn assert_permission_denied(name: &str, message: &str) {
+    let prefix = crate::infra::i18n::tr("error.prefix.permission", &[]);
+    let reason = message.strip_prefix(&format!("{name} failed: {prefix}: "));
+    assert!(reason.is_some_and(|s| !s.trim().is_empty()), "{message}");
+    assert!(!message.contains("Internal error"), "{message}");
+}
+
+#[tokio::test]
+async fn plan_authorization_cancelled_while_waiting_never_reaches_the_store() {
+    use crate::core::plan_runtime::{file_store::lock_path_for, PlanRuntime};
+    use crate::core::tools::primitive::PrimitiveOperation;
+    use tokio_util::sync::CancellationToken;
+
+    struct CancelOnPrompt(CancellationToken);
+    #[async_trait::async_trait]
+    impl UserConfirmationProvider for CancelOnPrompt {
+        async fn confirm(
+            &self,
+            _: PrimitiveOperation,
+            _: &str,
+            _: &str,
+        ) -> Result<bool, crate::infra::error::AppError> {
+            self.0.cancel();
+            std::future::pending().await
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let cancel = CancellationToken::new();
+    let executor = executor_with_confirmation(
+        &root.path().join("definition"),
+        Arc::new(CancelOnPrompt(cancel.clone())),
+    );
+    let rt = PlanRuntime::new("cancel-authorization");
+    rt.enter_plan().unwrap();
+    let path = root.path().join("external/new.plan.md");
+    let call = make_tc(
+        "create_plan",
+        serde_json::json!({
+            "path":path, "goal":"test", "draft":"draft", "todos":[{"id":"t1","content":"step"}]
+        }),
+    );
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        execute_tool_full(
+            &executor,
+            &None,
+            &None,
+            None,
+            None,
+            None,
+            None,
+            Some(&rt),
+            None,
+            SubagentType::User,
+            &cancel,
+            &call,
+            None,
+            None,
+        ),
+    )
+    .await
+    .expect("authorization should stop on cancellation");
+    assert!(out.is_error && cancel.is_cancelled());
+    assert_eq!(
+        out.model_text,
+        "create_plan failed: cancelled before writing"
+    );
+    assert!(!path.parent().unwrap().exists());
+    assert!(!lock_path_for(&path).unwrap().exists());
+    assert!(rt.active_plan().is_none());
 }
 
 #[tokio::test]
@@ -104,9 +509,6 @@ async fn assert_named_plan_path_rule(
 ) {
     use crate::core::plan_runtime::file_store::read_plan;
     use crate::core::plan_runtime::PlanRuntime;
-    use crate::core::tools::contract::confirmation::{
-        DenyAllConfirmation, UserConfirmationProvider,
-    };
     use crate::core::tools::primitive::PrimitiveOperation;
 
     let dir = tempfile::tempdir().unwrap();
@@ -214,10 +616,14 @@ async fn assert_named_plan_path_rule(
             "native {name} bypassed {mode:?} / {subagent:?}: {}",
             outcome.model_text
         );
+        if subagent == SubagentType::User {
+            assert_permission_denied(name, &outcome.model_text);
+        }
         assert!(runtime.executing_plan_id().is_none());
-        assert_eq!(
-            std::fs::read_dir(dir.path()).unwrap().count(),
-            1,
+        assert!(
+            !crate::core::plan_runtime::file_store::lock_path_for(&path)
+                .unwrap()
+                .exists(),
             "rejection must precede even lock-file creation"
         );
     }
@@ -584,23 +990,34 @@ async fn batch_edit_enforces_plan_policy_per_target() {
             if empty_top_path {
                 args["path"] = serde_json::json!("");
             }
-            let outcome = execute_tool_full(
-                &primitive,
-                &None,
-                &None,
-                Some(&state),
-                None,
-                None,
-                None,
-                runtime.as_ref(),
-                None,
-                subagent,
-                &tokio_util::sync::CancellationToken::new(),
-                &make_tc("edit", args),
-                None,
-                None,
-            )
-            .await;
+            let target = crate::infra::platform::canonicalize(&plan).unwrap();
+            let outcome =
+                crate::core::agent_loop::tool_exec::execute_tool_full_with_policy_and_connectors(
+                    &primitive,
+                    "guard-session",
+                    &None,
+                    &None,
+                    &None,
+                    Some(&state),
+                    None,
+                    None,
+                    None,
+                    None,
+                    runtime.as_ref(),
+                    None,
+                    None,
+                    None,
+                    subagent,
+                    false,
+                    &tokio_util::sync::CancellationToken::new(),
+                    &make_tc("edit", args),
+                    None,
+                    None,
+                    None,
+                    None,
+                    (subagent == SubagentType::PlanReviewer).then_some(target.as_path()),
+                )
+                .await;
             let entries = files_display(&outcome);
             let (allowed, denied) = if executing {
                 (&source, &plan)
@@ -667,6 +1084,7 @@ async fn plan_mode_main_session_may_create_and_edit_project_work_files() {
     std::fs::write(&source, "original body\n").unwrap();
     let script = project.join(".agents/scripts/probe.py");
     let notes = project.join(".agents/other/investigation/notes.txt");
+    let external = project.join("docs/revision.plan.md");
     let primitive = make_executor(home.path());
     let state = Arc::new(ReadFileState::new());
 
@@ -699,7 +1117,7 @@ async fn plan_mode_main_session_may_create_and_edit_project_work_files() {
     };
 
     // Neither directory exists yet: writing files creates their parent directories.
-    for path in [&script, &notes] {
+    for path in [&script, &notes, &external] {
         let written = exec(
             make_tc(
                 "write",
@@ -732,6 +1150,7 @@ async fn plan_mode_main_session_may_create_and_edit_project_work_files() {
             "edit",
             serde_json::json!({"files": [
                 {"path": script, "edits": [{"old_content": "original body", "new_content": "changed body"}]},
+                {"path": external, "edits": [{"old_content": "original body", "new_content": "changed body"}]},
                 {"path": notes, "edits": [{"old_content": "original body", "new_content": "changed body"}]},
                 {"path": source, "edits": [{"old_content": "original body", "new_content": "changed body"}]}
             ]}),
@@ -758,7 +1177,25 @@ async fn plan_mode_main_session_may_create_and_edit_project_work_files() {
     assert_eq!(std::fs::read_to_string(&source).unwrap(), "original body\n");
 
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "changed body\n");
-    for path in [&script, &notes] {
+    assert_eq!(
+        std::fs::read_to_string(&external).unwrap(),
+        "changed body\n"
+    );
+    seed_read(&primitive, &state, &external).await;
+    let hash = crate::core::tools::primitive::compute_line_hash("changed body");
+    let hashed = exec(
+        make_tc(
+            "hashline_edit",
+            serde_json::json!({"path":external, "edits":[{
+                "op":"replace", "pos":format!("1#{hash}"), "lines":"revised\n"
+            }]}),
+        ),
+        SubagentType::User,
+    )
+    .await;
+    assert!(!hashed.is_error, "{}", hashed.model_text);
+    assert_eq!(std::fs::read_to_string(&external).unwrap(), "revised\n");
+    for path in [&script, &notes, &external] {
         let deleted = exec(
             make_tc("delete", serde_json::json!({"path": path})),
             SubagentType::User,

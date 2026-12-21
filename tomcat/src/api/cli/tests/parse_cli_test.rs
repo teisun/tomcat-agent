@@ -42,6 +42,7 @@ fn cli_parse_acp_session_options_are_strict_and_optional() {
         "--plan-review=auto",
         "--question-policy=recommended",
         "--plan-start=auto",
+        "--mode-switch=auto",
     ])
     .unwrap();
     let Some(Commands::Acp { options, .. }) = cli.command else {
@@ -60,8 +61,13 @@ fn cli_parse_acp_session_options_are_strict_and_optional() {
         options.plan_start,
         Some(crate::core::plan_runtime::PlanStartPolicy::Auto)
     );
+    assert_eq!(
+        options.mode_switch,
+        Some(crate::core::plan_runtime::ModeSwitchPolicy::Auto)
+    );
     for args in [
         vec!["--mode=invalid"],
+        vec!["--mode-switch=skip"],
         vec!["--mode=exec"],
         vec!["--mode=plan", "--mode=chat"],
         vec!["--mode plan"],

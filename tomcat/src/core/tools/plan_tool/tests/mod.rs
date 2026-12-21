@@ -6,6 +6,7 @@ pub(super) mod common;
 mod create_plan_test;
 mod delivery_flow_test;
 mod lifecycle_test;
+mod mode_switch_test;
 mod reviewer_test;
 mod shared_todo_ops_test;
 mod start_plan_test;

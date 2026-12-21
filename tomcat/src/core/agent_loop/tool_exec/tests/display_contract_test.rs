@@ -221,6 +221,7 @@ async fn native_write_display_baseline_registration_matrix() {
                 web_search_runtime: None,
                 todos_runtime: None,
                 plan_runtime: None,
+                review_target: None,
                 skill_set: None,
                 connector_tools: None,
                 plugin_engine_config: None,

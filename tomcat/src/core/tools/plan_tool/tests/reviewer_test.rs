@@ -340,15 +340,14 @@ async fn dispatch_reviewer_releases_plan_lock_before_spawn() {
         async fn dispatch(
             &self,
             plan_id: &str,
-            _plan_text: &str,
+            path: &std::path::Path,
+            plan_text: &str,
             _allow_review_edit: bool,
         ) -> PlanReviewSummary {
-            use crate::core::plan_runtime::file_store::{plan_path_for_id, with_advisory_lock};
-            let path = plan_path_for_id(plan_id).unwrap();
-            let lock_path = path.with_file_name(format!(
-                "{}.lock",
-                path.file_name().unwrap().to_string_lossy()
-            ));
+            use crate::core::plan_runtime::file_store::{lock_path_for, with_advisory_lock};
+            assert!(path.ends_with("external/review.plan.md"));
+            assert!(plan_text.contains(plan_id));
+            let lock_path = lock_path_for(path).unwrap();
             let r = with_advisory_lock(&lock_path, 150, || {
                 Ok::<_, crate::core::plan_runtime::file_store::PlanError>(())
             });
@@ -368,7 +367,9 @@ async fn dispatch_reviewer_releases_plan_lock_before_spawn() {
     rt.attach_plan_reviewer(std::sync::Arc::new(LockAcquiringMock));
     consent_to_review(&rt);
     rt.enter_plan().unwrap();
-    let out = create_plan::execute_with_reviewer(&rt, good_args_with_todo(), false)
+    let mut args = good_args_with_todo();
+    args.path = Some("~/external/review.plan.md".into());
+    let out = create_plan::execute_with_reviewer(&rt, args, false)
         .await
         .unwrap();
     assert!(
@@ -487,7 +488,9 @@ async fn reviewer_writes_warning_event_on_second_round() {
         .await
         .unwrap();
     let plan_id = out1["plan_id"].as_str().unwrap().to_string();
-    let _ = rt.dispatch_reviewer(&plan_id, true).await;
+    let _ = rt
+        .dispatch_reviewer(&plan_id, &rt.active_plan_path().unwrap(), true)
+        .await;
 
     let events = captured.lock();
     let warning = events
@@ -512,6 +515,7 @@ async fn reviewer_dispatch_invokes_mock_without_abort_param() {
         async fn dispatch(
             &self,
             _plan_id: &str,
+            _path: &std::path::Path,
             _plan_text: &str,
             _allow_review_edit: bool,
         ) -> PlanReviewSummary {
@@ -555,7 +559,9 @@ async fn reviewer_round_count_warns_after_threshold() {
         .starts_with("[round"));
     assert_eq!(rt.reviewer_rounds(&plan_id_1), 1);
 
-    let summary = rt.dispatch_reviewer(&plan_id_1, false).await;
+    let summary = rt
+        .dispatch_reviewer(&plan_id_1, &rt.active_plan_path().unwrap(), false)
+        .await;
     assert!(summary.summary.starts_with("[round 2]"), "{summary:?}");
     assert_eq!(rt.reviewer_rounds(&plan_id_1), 2);
     cleanup_home(&home);

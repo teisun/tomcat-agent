@@ -1107,6 +1107,7 @@ async fn run_chat_turn_with_message_and_tool_definitions(
         spawn_depth: 0,
         subagent_type: crate::core::agent_loop::SubagentType::User,
         plan_runtime: Some(ctx.session_runtime.plan_runtime.clone()),
+        review_target: None,
         skill_set: Some(ctx.scope_services.skill_set.clone()),
         ephemeral_tail_provider: Some(runtime_tail_provider(ctx)),
     };

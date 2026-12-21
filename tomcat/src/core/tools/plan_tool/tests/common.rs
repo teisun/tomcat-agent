@@ -56,6 +56,7 @@ pub fn fresh_planning_plan(rt: &PlanRuntime) -> String {
     let out = create_plan::execute(
         rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "g".into(),
             draft: "fresh draft body".into(),
             todos: vec![
@@ -113,6 +114,7 @@ impl PlanReviewerDispatcher for MockPlanReviewerDispatcher {
     async fn dispatch(
         &self,
         _plan_id: &str,
+        _path: &std::path::Path,
         _plan_text: &str,
         _allow_review_edit: bool,
     ) -> PlanReviewSummary {
@@ -244,6 +246,7 @@ pub fn fail_verify() -> VerifySummary {
 
 pub fn good_args_with_todo() -> create_plan::CreatePlanArgs {
     create_plan::CreatePlanArgs {
+        path: None,
         goal: "g".into(),
         draft: "draft body content".into(),
         todos: vec![create_plan::TodoArg {

@@ -1348,6 +1348,7 @@ async fn ask_question_panel_survives_controller_changes_without_acp_load_startin
         plan_review: Some(PlanReviewPolicy::Auto),
         question_policy: Some(QuestionPolicy::Recommended),
         plan_start: Some(PlanStartPolicy::Auto),
+        mode_switch: Some(crate::core::plan_runtime::ModeSwitchPolicy::Auto),
         ..Default::default()
     };
     let connect_auto = || {

@@ -83,7 +83,7 @@ pub async fn execute(
     runtime: &PlanRuntime,
     args: UpdatePlanArgs,
 ) -> Result<serde_json::Value, ToolError> {
-    let path = resolve_target_plan_path(runtime, args.plan_id.clone(), args.path.clone())?;
+    let path = super::resolve_plan_target(runtime, args.plan_id.as_deref(), args.path.as_deref())?;
     execute_at_path(runtime, args, path).await
 }
 
@@ -259,26 +259,6 @@ fn emit_plan_completed(runtime: &PlanRuntime, target_plan_id: &str, path: &std::
         event.insert("cacheObservation".into(), cache_observation);
     }
     runtime.write_transcript_custom(completion_event);
-}
-
-pub(crate) fn resolve_target_plan_path(
-    runtime: &PlanRuntime,
-    explicit_plan_id: Option<String>,
-    explicit_path: Option<String>,
-) -> Result<PathBuf, ToolError> {
-    if let Some(id) = explicit_plan_id {
-        return runtime.resolved_plan_path(&id).map_err(ToolError::BadArgs);
-    }
-    if let Some(path) = explicit_path {
-        return crate::infra::platform::normalize_path(&path)
-            .map_err(|e| ToolError::BadArgs(format!("Invalid update_plan path: {e}")));
-    }
-    if let Some(plan) = runtime.active_plan() {
-        return Ok(plan.path);
-    }
-    Err(ToolError::BadArgs(
-        "update_plan requires plan_id or path; there is no active plan in the current mode".into(),
-    ))
 }
 
 fn enforce_cross_session_policy(

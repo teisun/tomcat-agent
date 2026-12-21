@@ -1,11 +1,79 @@
 use super::common::*;
 
+#[tokio::test]
+async fn plan_tools_validate_custom_paths_before_writing() {
+    use crate::core::tools::plan_tool::start_plan::{self, StartPlanArgs};
+
+    let _guard = home_lock().lock().unwrap();
+    let home = setup_isolated_home();
+    let rt = PlanRuntime::new("paths");
+    rt.enter_plan().unwrap();
+    // Even when canonicalization would succeed, a parent component is invalid input.
+    std::fs::create_dir(home.join("child")).unwrap();
+    std::fs::write(home.join("existing.plan.md"), "untouched").unwrap();
+    #[cfg(unix)]
+    {
+        std::fs::write(home.join("notes.md"), "untouched").unwrap();
+        std::os::unix::fs::symlink(home.join("notes.md"), home.join("alias.plan.md")).unwrap();
+    }
+    for path in [
+        "",
+        "  ",
+        "~/plans",
+        "~/plans/.plan.md",
+        "~/plans/notes.md",
+        "~/plans/missing/../a.plan.md",
+        "~/child/../existing.plan.md",
+        "https://example.org/a.plan.md",
+        #[cfg(unix)]
+        "~/alias.plan.md",
+    ] {
+        let mut args = good_args_with_todo();
+        args.path = Some(path.into());
+        assert!(
+            matches!(create_plan::execute(&rt, args), Err(ToolError::BadArgs(_))),
+            "create: {path}"
+        );
+        let update =
+            update_plan::UpdatePlanArgs::from_json(&serde_json::json!({"path":path})).unwrap();
+        assert!(
+            matches!(
+                update_plan::execute(&rt, update).await,
+                Err(ToolError::BadArgs(_))
+            ),
+            "update: {path}"
+        );
+        let start = StartPlanArgs {
+            plan_id: None,
+            path: Some(path.into()),
+        };
+        assert!(
+            matches!(
+                start_plan::resolve_target_plan_path(&rt, &start),
+                Err(ToolError::BadArgs(_))
+            ),
+            "start: {path}"
+        );
+    }
+    assert!(!home.join(".tomcat/plans/.locks").exists());
+    assert!(!home.join("plans").exists() && rt.active_plan().is_none());
+    for path in ["~/plans/", "~/plans\\"] {
+        let mut args = good_args_with_todo();
+        args.path = Some(path.into());
+        let out = create_plan::execute(&rt, args).unwrap();
+        let id = out["plan_id"].as_str().unwrap();
+        assert!(home.join(format!("plans/{id}.plan.md")).is_file());
+    }
+    cleanup_home(&home);
+}
+
 #[test]
 fn create_plan_rejected_outside_planning_returns_actionable_error() {
     let _g = home_lock().lock().unwrap();
     let home = setup_isolated_home();
     let rt = PlanRuntime::new("session-a");
     let args = create_plan::CreatePlanArgs {
+        path: None,
         goal: "g".into(),
         draft: "d".into(),
         todos: vec![create_plan::TodoArg {
@@ -53,6 +121,7 @@ fn create_plan_in_planning_writes_disk_and_records_active_id() {
     let rt = PlanRuntime::new("session-a");
     rt.enter_plan().unwrap();
     let args = create_plan::CreatePlanArgs {
+        path: None,
         goal: "为 chat 补齐 plan 闭环".into(),
         draft: "step 1; step 2; step 3".into(),
         todos: vec![create_plan::TodoArg {
@@ -103,6 +172,7 @@ fn create_plan_multiple_times_overrides_the_active_plan() {
     let first = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "first plan".into(),
             draft: "first draft".into(),
             todos: vec![create_plan::TodoArg {
@@ -117,6 +187,7 @@ fn create_plan_multiple_times_overrides_the_active_plan() {
     let second = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "second plan".into(),
             draft: "second draft".into(),
             todos: vec![create_plan::TodoArg {
@@ -153,6 +224,7 @@ fn create_plan_normalizes_legacy_heading_wrapped_draft() {
     let rt = PlanRuntime::new("session-a");
     rt.enter_plan().unwrap();
     let args = create_plan::CreatePlanArgs {
+        path: None,
         goal: "Draft a minimal internal plan with two clear next steps.".into(),
         draft: "## Goal\n\nDraft a minimal internal plan.\n\n## Notes\n\nKeep scope small and actionable.\n"
             .into(),
@@ -185,6 +257,7 @@ fn assert_saved_draft(rt: &PlanRuntime, draft: &str, expected: &str) {
     let out = create_plan::execute(
         rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "roundtrip".into(),
             draft: draft.into(),
             todos: vec![create_plan::TodoArg {
@@ -272,6 +345,7 @@ fn create_plan_rejects_empty_goal() {
     let rt = PlanRuntime::new("session-a");
     rt.enter_plan().unwrap();
     let args = create_plan::CreatePlanArgs {
+        path: None,
         goal: "".into(),
         draft: "d".into(),
         todos: vec![create_plan::TodoArg {
@@ -295,6 +369,7 @@ fn create_plan_rejects_empty_draft_or_todos() {
     let err = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "g".into(),
             draft: "   ".into(),
             todos: vec![create_plan::TodoArg {
@@ -310,6 +385,7 @@ fn create_plan_rejects_empty_draft_or_todos() {
     let err = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "g".into(),
             draft: "d".into(),
             todos: vec![],

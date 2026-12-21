@@ -6,11 +6,13 @@
 //! 待办增量修改由 `update_plan` 负责，本工具不接收指定 plan_id 重写旧计划。
 
 use serde::Deserialize;
+use std::path::{Path, PathBuf};
 
 use crate::core::plan_runtime::{
     file_store::{
-        plan_path_for_id, validate_single_acceptance, write_plan, PlanFile, PlanFileFrontmatter,
-        PlanFileState, TodoItem, TodoKind, TodoStatus, PLAN_FILE_SCHEMA_VERSION,
+        create_plan_file, plan_path_for_id, validate_single_acceptance, PlanFile,
+        PlanFileFrontmatter, PlanFileState, TodoItem, TodoKind, TodoStatus,
+        PLAN_FILE_SCHEMA_VERSION,
     },
     ops,
     safety::assert_plan_id_safe,
@@ -31,6 +33,8 @@ use super::ToolError;
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreatePlanArgs {
+    /// A file or a directory with a trailing separator; omitted uses the default store.
+    pub path: Option<String>,
     /// 高层目标（必填）。runtime 由此派生 plan_id。
     pub goal: String,
     /// 完整方案正文（必填），可包含二级章节。runtime 保留合法正文与层级，仅去旧包装。
@@ -81,7 +85,7 @@ impl CreatePlanArgs {
 
 /// 由 `goal` 派生稳定的 `plan_id`：slug（截 40 字符）+ 8 字符 xxh32 hex。
 ///
-/// hash 输入混入当前 ms 时间戳，避免同一 goal 在毫秒内重复 create 产生同 id。
+/// 使用高精度时间，避免同一毫秒内连续创建同名目标。
 /// 派生结果通过 `assert_plan_id_safe` 校验。
 pub fn derive_plan_id(goal: &str) -> String {
     let mut slug = String::new();
@@ -109,11 +113,10 @@ pub fn derive_plan_id(goal: &str) -> String {
     } else {
         slug
     };
-    let now_ms = std::time::SystemTime::now()
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let seed = format!("{goal}{now_ms}");
+        .unwrap_or_default();
+    let seed = format!("{goal}{}", now.as_nanos());
     let hash = xxhash_rust::xxh32::xxh32(seed.as_bytes(), 0);
     format!("plan_{slug}_{hash:08x}")
 }
@@ -124,6 +127,15 @@ pub fn execute(
     runtime: &PlanRuntime,
     args: CreatePlanArgs,
 ) -> Result<serde_json::Value, ToolError> {
+    let (plan, path) = prepare(runtime, args)?;
+    save(runtime, &plan, &path)
+}
+
+/// Resolve once, before authorization. No directory or lock is created here.
+pub(crate) fn prepare(
+    runtime: &PlanRuntime,
+    args: CreatePlanArgs,
+) -> Result<(PlanFile, PathBuf), ToolError> {
     let mode = runtime.mode();
     if mode != AgentMode::Plan {
         return Err(ToolError::RejectedInMode {
@@ -198,13 +210,27 @@ pub fn execute(
     };
     let body = default_body(&args.goal, &args.draft);
     let plan = PlanFile { frontmatter, body };
-    let path = plan_path_for_id(&plan_id)?;
-    write_plan(&path, &plan, runtime.lock_timeout_ms())?;
+    let path = match args.path.as_deref() {
+        None => plan_path_for_id(&plan_id)?,
+        Some(input) => match input.strip_suffix(['/', '\\']) {
+            Some(dir) => super::parse_plan_file(&format!("{dir}/{plan_id}.plan.md"))?,
+            None => super::parse_plan_file(input)?,
+        },
+    };
+    Ok((plan, path))
+}
 
-    runtime.refresh_active_plan_after_write(path.clone(), &plan);
+fn save(
+    runtime: &PlanRuntime,
+    plan: &PlanFile,
+    path: &Path,
+) -> Result<serde_json::Value, ToolError> {
+    create_plan_file(path, plan, runtime.lock_timeout_ms())?;
+    let plan_id = &plan.frontmatter.plan_id;
+    runtime.refresh_active_plan_after_write(path.to_owned(), plan);
     let event_payload = crate::infra::events::PlanEventPayload {
         plan_id: plan_id.clone(),
-        path: crate::infra::platform::format_home_path(&path),
+        path: crate::infra::platform::format_home_path(path),
         state: PlanFileState::Planning.as_str().to_string(),
     };
     runtime.write_transcript_custom(serde_json::json!({
@@ -221,7 +247,7 @@ pub fn execute(
 
     Ok(serde_json::json!({
         "plan_id": plan_id,
-        "path": crate::infra::platform::format_home_path(&path),
+        "path": crate::infra::platform::format_home_path(path),
         "state": "planning",
         "items": super::shared_todo_ops::items_json(&plan.frontmatter.todos),
         "review": crate::core::plan_runtime::plan_reviewer::PlanReviewSummary::placeholder_pending().to_json(),
@@ -230,7 +256,7 @@ pub fn execute(
 
 /// Save first, then ask for explicit review consent through the existing question panel.
 ///
-/// 顺序严格遵守 RV14：write_plan 完成（lock 已释放）→ dispatch_reviewer。
+/// 顺序：create_plan_file 完成（lock 已释放）→ dispatch_reviewer。
 /// reviewer 解析失败 / max_turns / 父 abort 都不影响 create_plan 成功；
 /// 摘要写入 ToolResult.review。
 pub async fn execute_with_reviewer(
@@ -248,21 +274,43 @@ pub async fn execute_for_tool(
     termination: crate::core::plan_runtime::AskQuestionTermination,
     tool_call_id: Option<&str>,
 ) -> Result<serde_json::Value, ToolError> {
+    let (plan, path) = prepare(runtime, args)?;
+    execute_at_path(
+        runtime,
+        plan,
+        path,
+        allow_review_edit,
+        termination,
+        tool_call_id,
+    )
+    .await
+}
+
+pub(crate) async fn execute_at_path(
+    runtime: &PlanRuntime,
+    plan: PlanFile,
+    path: PathBuf,
+    allow_review_edit: bool,
+    termination: crate::core::plan_runtime::AskQuestionTermination,
+    tool_call_id: Option<&str>,
+) -> Result<serde_json::Value, ToolError> {
     use crate::core::plan_runtime::panels::{
         AskQuestionIdentity, AskQuestionOutcome, Question, QuestionOption,
     };
     use crate::core::plan_runtime::plan_reviewer::PlanReviewSummary;
-    use crate::infra::i18n::tr;
-    let mut out = execute(runtime, args)?;
-    let plan_id = out["plan_id"].as_str().unwrap_or("").to_string();
     use crate::core::plan_runtime::PlanReviewPolicy;
+    use crate::infra::i18n::tr;
+    let mut out = save(runtime, &plan, &path)?;
+    let plan_id = plan.frontmatter.plan_id;
     let policy = runtime.interaction_policy().review;
     let summary = if termination.reason().is_some() {
         let summary = PlanReviewSummary::interrupted();
         runtime.record_plan_review(&plan_id, &summary, 0);
         summary
     } else if policy == PlanReviewPolicy::Auto {
-        runtime.dispatch_reviewer(&plan_id, allow_review_edit).await
+        runtime
+            .dispatch_reviewer(&plan_id, &path, allow_review_edit)
+            .await
     } else if policy == PlanReviewPolicy::Skip {
         let mut summary = PlanReviewSummary::skipped();
         summary.reviewer_stop_reason = "policy_skipped".into();
@@ -309,7 +357,9 @@ pub async fn execute_for_tool(
             runtime.record_plan_review(&plan_id, &summary, 0);
             summary
         } else if result.is_single_choice("plan-review", "review") {
-            runtime.dispatch_reviewer(&plan_id, allow_review_edit).await
+            runtime
+                .dispatch_reviewer(&plan_id, &path, allow_review_edit)
+                .await
         } else {
             let summary = PlanReviewSummary::skipped();
             runtime.record_plan_review(&plan_id, &summary, 0);
@@ -322,15 +372,14 @@ pub async fn execute_for_tool(
     };
     // 若 reviewer 通过 update_plan / edit 改了计划文件，刷新 active plan 缓存。
     if summary.applied_changes {
-        let _ = reload_after_review(runtime, &plan_id);
+        let _ = reload_after_review(runtime, path);
     }
     out["review"] = summary.to_json();
     Ok(out)
 }
 
-fn reload_after_review(runtime: &PlanRuntime, plan_id: &str) -> Result<(), ToolError> {
-    use crate::core::plan_runtime::file_store::{plan_path_for_id, read_plan};
-    let path = plan_path_for_id(plan_id)?;
+fn reload_after_review(runtime: &PlanRuntime, path: PathBuf) -> Result<(), ToolError> {
+    use crate::core::plan_runtime::file_store::read_plan;
     let plan = read_plan(&path)?;
     runtime.refresh_active_plan_after_write(path, &plan);
     Ok(())

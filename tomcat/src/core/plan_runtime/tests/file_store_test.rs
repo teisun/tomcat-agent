@@ -1,5 +1,6 @@
 use super::super::file_store::{
-    read_plan, update_plan_locked, write_plan, PlanError, PlanFile, TodoItem, TodoKind, TodoStatus,
+    create_plan_file, lock_path_for, read_plan, update_plan_locked, write_plan, PlanError,
+    PlanFile, TodoItem, TodoKind, TodoStatus,
 };
 use super::sample_frontmatter;
 use fs2::FileExt;
@@ -45,6 +46,44 @@ fn temp_plans_dir() -> std::path::PathBuf {
 }
 
 #[test]
+fn concurrent_creators_never_replace_a_plan_or_leave_local_locks() {
+    let _guard = crate::test_support::home_env_lock().lock().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("nested/custom.plan.md");
+    let lock = lock_path_for(&path).unwrap();
+    let results = std::thread::scope(|s| {
+        let create = |body: &str| {
+            let plan = PlanFile {
+                frontmatter: sample_frontmatter(),
+                body: body.into(),
+            };
+            create_plan_file(&path, &plan, 2000)
+        };
+        let a = s.spawn(move || create("first"));
+        let b = s.spawn(move || create("second"));
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    let saved = read_plan(&path).unwrap();
+    assert_eq!(
+        saved.body.trim(),
+        if results[0].is_ok() {
+            "first"
+        } else {
+            "second"
+        }
+    );
+    assert_eq!(lock_path_for(&path).unwrap(), lock);
+    assert!(lock.is_file() && lock.parent().unwrap().ends_with("plans/.locks"));
+    assert!(lock.file_stem().unwrap().len() == 64);
+    write_plan(&path, &saved, 2000).unwrap();
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+}
+
+#[test]
 fn write_plan_writes_and_reads_back_atomically() {
     let dir = temp_plans_dir();
     let path = dir.join("demo_plan_1.plan.md");
@@ -69,6 +108,41 @@ fn write_plan_writes_and_reads_back_atomically() {
         leftover_tmp.is_empty(),
         "tmp 文件不应残留：{leftover_tmp:?}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn plan_writes_respect_umask_and_preserve_existing_permissions() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let _guard = crate::test_support::home_env_lock().lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared.plan.md");
+    let plan = PlanFile {
+        frontmatter: sample_frontmatter(),
+        body: "## Original\n".into(),
+    };
+    // Compare with ordinary creation instead of changing the process-wide umask.
+    let control = fs::File::create(dir.path().join("control")).unwrap();
+    let mode = || fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    create_plan_file(&path, &plan, 2000).unwrap();
+    assert_eq!(
+        mode(),
+        control.metadata().unwrap().permissions().mode() & 0o777
+    );
+
+    for expected in [0o664, 0o600] {
+        fs::set_permissions(&path, Permissions::from_mode(expected)).unwrap();
+        write_plan(&path, &plan, 2000).unwrap();
+        assert_eq!(mode(), expected);
+        update_plan_locked(&path, 2000, |current| {
+            current.body.push_str("updated\n");
+            Ok::<_, PlanError>(())
+        })
+        .unwrap();
+        assert_eq!(mode(), expected);
+    }
 }
 
 #[test]
@@ -107,8 +181,9 @@ fn write_plan_atomic_rename_recovers_when_tmp_leftover_exists() {
 fn plan_file_lock_timeout_returns_lock_busy() {
     let dir = temp_plans_dir();
     let path = dir.join("demo_plan_1.plan.md");
-    let lock_path = path.with_file_name("demo_plan_1.plan.md.lock");
-    std::fs::create_dir_all(&dir).unwrap();
+    let _guard = crate::test_support::home_env_lock().lock().unwrap();
+    let lock_path = lock_path_for(&path).unwrap();
+    std::fs::create_dir_all(lock_path.parent().unwrap()).unwrap();
 
     let lock_path_clone = lock_path.clone();
     let holder = Arc::new(std::sync::Mutex::new(()));

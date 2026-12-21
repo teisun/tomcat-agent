@@ -43,152 +43,140 @@ fn setup_home() -> HomeGuard {
 }
 
 #[test]
-fn plan_mode_rejects_writes_outside_plans_dir() {
-    let _g = home_lock().lock().unwrap();
-    let _home = setup_home();
-    let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    let err =
-        enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, &outside, None)
-            .expect_err("PLAN 期写 plans/ 外路径应拒");
-    assert!(matches!(err, WritePathDenied::PlanModeOnlyPlanFiles { .. }));
-}
-
-#[test]
-fn plan_mode_allows_writes_inside_plans_dir() {
-    let _g = home_lock().lock().unwrap();
+fn only_named_plans_are_editable_and_deletion_stays_local() {
+    let _guard = home_lock().lock().unwrap();
     let home = setup_home();
-    let target = home.path.join(".tomcat/plans/foo.plan.md");
-    enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, &target, None)
-        .expect("PLAN 期写 plans/ 内 .md 应放行");
-}
-
-#[test]
-fn exec_mode_rejects_writes_to_any_plans_dir_file() {
-    let _g = home_lock().lock().unwrap();
-    let home = setup_home();
-    let target = home.path.join(".tomcat/plans/foo.plan.md");
-    let err = enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &target, None)
-        .expect_err("EXEC 期写任何 plans/ 路径都应拒");
-    assert!(matches!(
-        err,
-        WritePathDenied::ExecutingPlanFilesReadOnly { .. }
-    ));
-}
-
-#[test]
-fn executing_plan_write_denial_describes_lifecycle_and_keeps_update_plan_hint() {
-    let _g = home_lock().lock().unwrap();
-    let home = setup_home();
-    let target = home.path.join(".tomcat/plans/foo.plan.md");
-    let err = enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &target, None)
-        .expect_err("an executing plan must reject raw writes");
-    let message = err.to_string();
-    assert!(!message.contains("EXEC"));
-    assert!(message.contains("While a plan is executing"));
-    assert!(message.contains("update_plan"));
-}
-
-#[test]
-fn exec_mode_allows_writes_outside_plans_dir() {
-    let _g = home_lock().lock().unwrap();
-    let _home = setup_home();
-    let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    enforce_write_path_policy(AgentMode::Chat, true, SubagentKind::Other, &outside, None)
-        .expect("EXEC 期写 plans/ 外路径应放行");
-}
-
-#[test]
-fn chat_mode_does_not_restrict() {
-    let _g = home_lock().lock().unwrap();
-    let _home = setup_home();
-    let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    enforce_write_path_policy(AgentMode::Chat, false, SubagentKind::Other, &outside, None)
-        .expect("CHAT 期不做路径限制");
-}
-
-#[test]
-fn old_plan_state_equivalents_preserve_the_raw_write_guard_matrix() {
-    let _g = home_lock().lock().unwrap();
-    let home = setup_home();
-    let plan_path = home.path.join(".tomcat/plans/plan.plan.md");
-    let outside_path = home.path.join("workspace/source.rs");
-    let cases = [
-        ("chat", AgentMode::Chat, false, &plan_path, true),
-        ("planning-plan", AgentMode::Plan, false, &plan_path, true),
-        (
-            "planning-workspace",
-            AgentMode::Plan,
-            false,
-            &outside_path,
-            false,
-        ),
-        ("executing-plan", AgentMode::Chat, true, &plan_path, false),
-        (
-            "executing-workspace",
-            AgentMode::Chat,
-            true,
-            &outside_path,
-            true,
-        ),
-        ("pending", AgentMode::Chat, false, &plan_path, true),
-        ("completed", AgentMode::Chat, false, &plan_path, true),
-    ];
-
-    for (old_state, mode, executing, path, allowed) in cases {
+    let local = home.path.join(".tomcat/plans/a.plan.md");
+    let outside = home.path.join("docs/a.plan.md");
+    for path in [&local, &outside] {
+        assert!(plan_write(path, None));
         assert_eq!(
-            enforce_write_path_policy(mode, executing, SubagentKind::Other, path, None).is_ok(),
-            allowed,
-            "{old_state} equivalent must preserve its raw-write decision for {}",
-            path.display()
+            enforce_write_path_policy(
+                AgentMode::Plan,
+                None,
+                SubagentKind::User,
+                path,
+                None,
+                None,
+                false
+            )
+            .is_ok(),
+            path == &local
         );
+    }
+    for invalid in [
+        "a.md",
+        "a.plan.md.bak",
+        ".plan.md",
+        "a.PLAN.MD",
+        "dir/../a.plan.md",
+        ".tomcat/plans/a.md",
+    ] {
+        assert!(!plan_write(&home.path.join(invalid), None), "{invalid}");
+    }
+    assert!(enforce_write_path_policy(
+        AgentMode::Plan,
+        None,
+        SubagentKind::Other,
+        &outside,
+        None,
+        None,
+        true
+    )
+    .is_err());
+}
+
+#[test]
+fn only_the_executing_file_is_protected_in_both_modes() {
+    let _guard = home_lock().lock().unwrap();
+    let home = setup_home();
+    for dir in ["docs", ".tomcat/plans"] {
+        let a = home.path.join(dir).join("a.plan.md");
+        let b = a.with_file_name("b.plan.md");
+        for mode in [AgentMode::Chat, AgentMode::Plan] {
+            for edit in [true, false] {
+                let error = enforce_write_path_policy(
+                    mode,
+                    Some(&a),
+                    SubagentKind::User,
+                    &a,
+                    None,
+                    None,
+                    edit,
+                )
+                .unwrap_err();
+                assert!(matches!(
+                    error,
+                    WritePathDenied::ExecutingPlanFilesReadOnly { .. }
+                ));
+                assert!(error.to_string().contains("update_plan"));
+            }
+            enforce_write_path_policy(mode, Some(&a), SubagentKind::User, &b, None, None, true)
+                .unwrap();
+        }
     }
 }
 
 #[test]
-fn reviewer_subagent_must_target_plan_files() {
-    let _g = home_lock().lock().unwrap();
-    let _home = setup_home();
-    let outside = std::path::PathBuf::from("/tmp/foo.txt");
-    let err = enforce_write_path_policy(
-        AgentMode::Chat,
-        false,
-        SubagentKind::PlanReviewer,
-        &outside,
-        None,
-    )
-    .expect_err("reviewer 不能写 plans/ 外路径");
-    assert!(matches!(err, WritePathDenied::ReviewerOnlyPlanFiles));
+fn reviewers_are_scoped_to_the_assigned_plan_even_without_a_parent() {
+    let _guard = home_lock().lock().unwrap();
+    let home = setup_home();
+    let assigned = crate::core::permission::gate::canonicalize_with_existing_ancestor(
+        &home.path.join("review.plan.md"),
+    );
+    let review = |target: &str, scope| {
+        enforce_write_path_policy(
+            AgentMode::Chat,
+            None,
+            SubagentKind::PlanReviewer,
+            target.as_ref(),
+            None,
+            scope,
+            true,
+        )
+    };
+    review("~/review.plan.md", Some(&assigned)).unwrap();
+    assert!(review("~/review.plan.md", None).is_err());
+    assert!(review("~/.tomcat/plans/other.plan.md", Some(&assigned)).is_err());
+    assert!(matches!(
+        enforce_write_path_policy(
+            AgentMode::Chat,
+            None,
+            SubagentKind::CodeReviewer,
+            &assigned,
+            None,
+            Some(&assigned),
+            true
+        ),
+        Err(WritePathDenied::CodeReviewerReadOnly)
+    ));
 }
 
+#[cfg(unix)]
 #[test]
-fn reviewer_subagent_allows_tilde_expanded_plan_file() {
-    let _g = home_lock().lock().unwrap();
-    let _home = setup_home();
-    let target = std::path::PathBuf::from("~/.tomcat/plans/foo.plan.md");
-    enforce_write_path_policy(
-        AgentMode::Chat,
-        false,
-        SubagentKind::PlanReviewer,
-        &target,
-        None,
-    )
-    .expect("reviewer 应接受 ~ 展开的 plans 路径");
-}
-
-#[test]
-fn code_reviewer_is_always_read_only() {
-    let _g = home_lock().lock().unwrap();
-    let _home = setup_home();
-    let target = std::path::PathBuf::from("/tmp/foo.txt");
-    let err = enforce_write_path_policy(
-        AgentMode::Chat,
-        false,
-        SubagentKind::CodeReviewer,
-        &target,
-        None,
-    )
-    .expect_err("code reviewer 任意写路径都应拒绝");
-    assert!(matches!(err, WritePathDenied::CodeReviewerReadOnly));
+fn plan_aliases_cannot_redirect_writes_or_evade_execution_guard() {
+    let root = project_fixture();
+    let alias = root.path().join("alias.plan.md");
+    let target = root.path().join("a.plan.md");
+    std::os::unix::fs::symlink(&target, &alias).unwrap();
+    assert!(!plan_write(&alias, None));
+    std::fs::write(&target, "plan").unwrap();
+    for mode in [AgentMode::Chat, AgentMode::Plan] {
+        assert!(enforce_write_path_policy(
+            mode,
+            Some(&target),
+            SubagentKind::User,
+            &alias,
+            None,
+            None,
+            true
+        )
+        .is_err());
+    }
+    std::fs::write(root.path().join("src/main.rs"), "unchanged").unwrap();
+    let source_alias = root.path().join("source.plan.md");
+    std::os::unix::fs::symlink(root.path().join("src/main.rs"), &source_alias).unwrap();
+    assert!(!plan_write(&source_alias, None));
 }
 
 /// A project with real `.agents/{scripts,skills}` dirs, a business file, and a sibling
@@ -207,7 +195,16 @@ fn project_fixture() -> tempfile::TempDir {
 }
 
 fn plan_write(target: &std::path::Path, root: Option<&std::path::Path>) -> bool {
-    enforce_write_path_policy(AgentMode::Plan, false, SubagentKind::Other, target, root).is_ok()
+    enforce_write_path_policy(
+        AgentMode::Plan,
+        None,
+        SubagentKind::User,
+        target,
+        root,
+        None,
+        true,
+    )
+    .is_ok()
 }
 
 #[test]
@@ -263,10 +260,16 @@ fn plan_mode_project_exceptions_do_not_widen_anything_else() {
     // Reviewers never get it, even when a root is passed.
     let target = root.join(".agents/other/notes.md");
     for subagent in [SubagentKind::PlanReviewer, SubagentKind::CodeReviewer] {
-        assert!(
-            enforce_write_path_policy(AgentMode::Plan, false, subagent, &target, Some(root))
-                .is_err()
-        );
+        assert!(enforce_write_path_policy(
+            AgentMode::Plan,
+            None,
+            subagent,
+            &target,
+            Some(root),
+            None,
+            true
+        )
+        .is_err());
     }
 }
 

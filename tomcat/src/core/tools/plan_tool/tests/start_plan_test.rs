@@ -325,7 +325,10 @@ async fn start_plan_chat_skips_confirmation_and_plan_without_panel_fails_closed(
     let rt = PlanRuntime::new("start-session");
     let path = write_disk_plan("resume", PlanFileState::Pending);
     rt.bind_plan_file_for_test(path.clone());
-    let args = StartPlanArgs { plan_id: None };
+    let args = StartPlanArgs {
+        plan_id: None,
+        path: None,
+    };
     assert_eq!(
         start_plan::resolve_target_plan_path(&rt, &args).unwrap(),
         path
@@ -394,11 +397,17 @@ async fn start_plan_preserves_existing_state_gates_and_interruption() {
     assert!(start_plan::resolve_target_plan_path(
         &rt,
         &StartPlanArgs {
+            path: None,
             plan_id: Some("../outside".into())
         }
     )
     .is_err());
-    assert!(serde_json::from_value::<StartPlanArgs>(json!({"path": "/tmp/a.plan.md"})).is_err());
+    let args = serde_json::from_value::<StartPlanArgs>(json!({"path": path})).unwrap();
+    assert_eq!(
+        start_plan::resolve_target_plan_path(&rt, &args).unwrap(),
+        path
+    );
+    assert!(serde_json::from_value::<StartPlanArgs>(json!({"unknown":true})).is_err());
     cleanup_home(&home);
 }
 

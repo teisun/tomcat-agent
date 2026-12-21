@@ -535,10 +535,15 @@ async fn reviewer_edit_precheck_accepts_tilde_plan_path() {
         })
         .to_string(),
     };
-    let outcome = execute_tool_full(
+    let outcome = crate::core::agent_loop::tool_exec::execute_tool_full_with_policy_and_connectors(
         &primitive,
+        "review",
         &None,
         &None,
+        &None,
+        None,
+        None,
+        None,
         None,
         None,
         None,
@@ -546,10 +551,14 @@ async fn reviewer_edit_precheck_accepts_tilde_plan_path() {
         None,
         None,
         SubagentType::PlanReviewer,
+        false,
         &tokio_util::sync::CancellationToken::new(),
         &tc,
         None,
         None,
+        None,
+        None,
+        Some(&crate::infra::platform::canonicalize(&plan_path).unwrap()),
     )
     .await;
 

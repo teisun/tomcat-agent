@@ -15,7 +15,9 @@ use crate::core::tools::contract::catalog::BUILTIN_TOOL_CATALOG;
 #[tokio::test]
 async fn prod_plan_reviewer_stub_returns_aborted_with_origin() {
     let d = ProdPlanReviewerDispatcher::stub("test_origin");
-    let r = d.dispatch("demo", "noop", true).await;
+    let r = d
+        .dispatch("demo", std::path::Path::new("demo.plan.md"), "noop", true)
+        .await;
     assert!(r.aborted);
     assert!(r.summary.contains("test_origin"));
     assert!(!r.applied_changes);

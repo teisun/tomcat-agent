@@ -50,7 +50,7 @@ impl ChildSession {
         runtime: ResolvedSubagentRuntime,
         spawn: SubagentSpawnContext,
         level: ThinkingLevel,
-        review_plan: Option<Arc<PlanRuntime>>,
+        review_plan: Option<(Arc<PlanRuntime>, std::path::PathBuf)>,
         brief: String,
     ) -> Self {
         Self::assemble(deps, runtime, spawn, level, review_plan, brief, None)
@@ -71,7 +71,7 @@ impl ChildSession {
         runtime: ResolvedSubagentRuntime,
         spawn: SubagentSpawnContext,
         level: ThinkingLevel,
-        review_plan: Option<Arc<PlanRuntime>>,
+        review_plan: Option<(Arc<PlanRuntime>, std::path::PathBuf)>,
         brief: String,
         mut worker: Option<super::worker::WorkerSession<'_>>,
     ) -> Self {
@@ -104,7 +104,7 @@ impl ChildSession {
             .as_ref()
             .map(|w| w.todos.clone())
             .unwrap_or_else(|| Arc::new(TodosRuntime::open(root.into(), id.clone(), None)));
-        let (system, skill_set, skill_prompt) = if let Some(plan) = &review_plan {
+        let (system, skill_set, skill_prompt) = if let Some((plan, _)) = &review_plan {
             let skills = deps.skill_set.read();
             let expose = plan.expose_skills_to_reviewer() && !skills.visible_skills().is_empty();
             let prompt = expose
@@ -167,6 +167,7 @@ impl ChildSession {
             parent: spawn.parent_session_id.clone(),
             child: id.clone(),
         });
+        let (plan_runtime, review_target) = review_plan.unzip();
         let cfg = AgentLoopConfig {
             max_attempts: deps.agent_max_attempts,
             system_prompt: Some(system),
@@ -208,7 +209,8 @@ impl ChildSession {
             parent_session_id: Some(spawn.parent_session_id),
             spawn_depth: spawn.spawn_depth,
             subagent_type: spawn.subagent_type,
-            plan_runtime: review_plan,
+            plan_runtime,
+            review_target,
             skill_set,
             ephemeral_tail_provider: None,
         };

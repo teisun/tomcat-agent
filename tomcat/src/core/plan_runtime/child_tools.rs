@@ -67,6 +67,7 @@ pub(crate) fn worker_tools(
         "create_plan",
         "update_plan",
         "start_plan",
+        "mode_switch",
         "config_get",
         "config_set",
         "package_install",

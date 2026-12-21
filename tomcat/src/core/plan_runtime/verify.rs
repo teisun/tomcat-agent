@@ -490,6 +490,7 @@ impl VerifierDispatcher for ProdVerifierDispatcher {
                         parent_session_id: Some(parent_session_id_for_closure.clone()),
                         spawn_depth: spawn_ctx.spawn_depth,
                         subagent_type: SubagentType::Verifier,
+                        review_target: None,
                         plan_runtime: None,
                         skill_set: if expose_skills {
                             Some(Arc::clone(&shared_skill_set))

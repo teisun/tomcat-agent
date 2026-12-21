@@ -65,7 +65,9 @@ use crate::core::session::manager::{AgentMode, ResumeControlState};
 
 pub use active_plan::ActivePlan;
 pub use code_reviewer::CodeReviewSummary;
-pub use interaction::{InteractionPolicy, PlanReviewPolicy, PlanStartPolicy, QuestionPolicy};
+pub use interaction::{
+    InteractionPolicy, ModeSwitchPolicy, PlanReviewPolicy, PlanStartPolicy, QuestionPolicy,
+};
 pub use panels::{
     Answer, AskQuestionIdentity, AskQuestionOutcome, AskQuestionPanel, AskQuestionResult,
     AskQuestionTermination, AskQuestionTerminationReason, MockAskQuestionPanel, NoopTodosPanel,
@@ -1161,6 +1163,7 @@ impl PlanRuntime {
     pub async fn dispatch_reviewer(
         &self,
         plan_id: &str,
+        path: &std::path::Path,
         allow_review_edit: bool,
     ) -> plan_reviewer::PlanReviewSummary {
         let Some(dispatcher) = self.plan_reviewer.lock().clone() else {
@@ -1177,29 +1180,8 @@ impl PlanRuntime {
             *v
         };
 
-        // 读 plan 文件作为 reviewer 上下文（不上 advisory lock；
-        // 锁的 acquire 已由 write_plan 释放，reviewer 走只读）。
-        //
-        // 这里刻意仍走 `plan_path_for_id(plan_id)`，不复用 `resolved_plan_path()`：
-        // 当前 `dispatch_reviewer()` 仅由 `create_plan` 在写盘成功后立即调用，而
-        // `create_plan` 总是先把 plan 写到 canonical `~/.tomcat/plans/<plan_id>.plan.md`，
-        // 再刷新 active plan 缓存。也就是说，Planning 阶段当前
-        // 不存在“disk 真正路径与 plan_id 推导路径不一致”的合法场景。
-        //
-        // 若未来 planner 支持“从外部草稿导入后直接进入 Planning 并派发 reviewer”，
-        // 这里再切到 `resolved_plan_path()`，与 code reviewer / verifier 对齐。
-        let path = match file_store::plan_path_for_id(plan_id) {
-            Ok(p) => p,
-            Err(e) => {
-                let summary = plan_reviewer::PlanReviewSummary::aborted_with(tr(
-                    "planRuntime.invalidId",
-                    &[("detail", &e.to_string())],
-                ));
-                self.record_plan_review(plan_id, &summary, rounds);
-                return summary;
-            }
-        };
-        let plan_text = match std::fs::read_to_string(&path) {
+        // The active plan can be a different, still executing file.
+        let plan_text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => {
                 let summary = plan_reviewer::PlanReviewSummary::aborted_with(tr(
@@ -1212,7 +1194,7 @@ impl PlanRuntime {
         };
 
         let mut summary = dispatcher
-            .dispatch(plan_id, &plan_text, allow_review_edit)
+            .dispatch(plan_id, path, &plan_text, allow_review_edit)
             .await;
         if rounds > 1 {
             summary.summary = format!("[round {rounds}] {}", summary.summary);
@@ -1914,38 +1896,6 @@ impl PlanRuntime {
     pub fn current_cancel_token(&self) -> Option<CancellationToken> {
         self.cancel_token.lock().clone()
     }
-
-    // ─── P7 PR-PLF raw edit 拦截（plan-runtime.md §5.6） ─────────────────
-
-    /// Plan 会话模式或存在执行中计划时，`tool_exec::write`/`edit` 等 raw 写入路径调用此 helper
-    /// 判断该路径是否允许写入。
-    ///
-    /// **规则**：
-    /// - 不是 `~/.tomcat/plans/*.plan.md` → 允许（其他文件不归本 runtime 管）
-    /// - 是 `~/.tomcat/plans/*.plan.md`：
-    ///   - Chat 模式且没有 pending / executing active plan → 允许
-    ///   - Plan 模式、或计划处于 pending / executing → 拒
-    ///
-    /// 调用方负责把返回 false 的写入请求转成 ToolError，并提示"请使用 update_plan"。
-    pub fn allow_raw_edit_to_path(&self, path: &std::path::Path) -> bool {
-        let plans_dir = match file_store::plans_dir() {
-            Ok(p) => p,
-            Err(_) => return true,
-        };
-        // macOS `/var/folders` 实际是 `/private/var/folders` 的 symlink；只比较
-        // canonical 形态可避免误放过 plan_dir 下的写入。两侧都尽量 canonicalize。
-        let canon_path =
-            crate::infra::platform::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        let canon_plans = crate::infra::platform::canonicalize(&plans_dir).unwrap_or(plans_dir);
-        if !canon_path.starts_with(&canon_plans) {
-            return true;
-        }
-        self.mode() == AgentMode::Chat
-            && !matches!(
-                self.active_plan().map(|plan| plan.state),
-                Some(file_store::PlanFileState::Executing | file_store::PlanFileState::Pending)
-            )
-    }
 }
 
 /// `/plan build` 成功返回。
@@ -1971,6 +1921,7 @@ pub trait PlanReviewerDispatcher: Send + Sync {
     async fn dispatch(
         &self,
         plan_id: &str,
+        plan_path: &std::path::Path,
         plan_text: &str,
         allow_review_edit: bool,
     ) -> plan_reviewer::PlanReviewSummary;

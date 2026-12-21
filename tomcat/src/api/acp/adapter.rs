@@ -362,6 +362,9 @@ impl Adapter {
                             InteractionPolicySetting::Questions(parse_choice(&value)?)
                         }
                         "plan_start" => InteractionPolicySetting::Start(parse_choice(&value)?),
+                        "mode_switch" => {
+                            InteractionPolicySetting::ModeSwitch(parse_choice(&value)?)
+                        }
                         _ => return Err(invalid("unknown_config_option")),
                     };
                     self.call(|id| ServeCommand::SetInteractionPolicy {
@@ -651,7 +654,9 @@ impl Adapter {
         } else {
             "default".to_owned()
         };
-        use crate::core::plan_runtime::{PlanReviewPolicy, PlanStartPolicy, QuestionPolicy};
+        use crate::core::plan_runtime::{
+            ModeSwitchPolicy, PlanReviewPolicy, PlanStartPolicy, QuestionPolicy,
+        };
         Ok(vec![
             acp::SessionConfigOption::select("model", "Model", current.to_owned(), choices)
                 .category(acp::SessionConfigOptionCategory::Model),
@@ -677,6 +682,11 @@ impl Adapter {
                 &state["questionPolicy"],
             )?,
             policy_option::<PlanStartPolicy>("plan_start", "Plan Start", &state["planStart"])?,
+            policy_option::<ModeSwitchPolicy>(
+                "mode_switch",
+                "Mode Switch Confirmation",
+                &state["modeSwitch"],
+            )?,
         ])
     }
 

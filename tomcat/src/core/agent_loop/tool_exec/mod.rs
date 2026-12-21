@@ -165,6 +165,7 @@ struct ToolExecCtx<'a> {
     connector_tools: Option<&'a Arc<McpToolView>>,
     plugin_engine_config: Option<&'a crate::ext::PluginEngineConfig>,
     subagent_type: crate::core::agent_loop::types::SubagentType,
+    review_target: Option<&'a std::path::Path>,
     expose_skills_to_reviewer: bool,
     cancel: &'a tokio_util::sync::CancellationToken,
     event_emitter: Option<&'a ScopedEventEmitter>,
@@ -181,24 +182,32 @@ impl ToolExecCtx<'_> {
         use crate::core::session::manager::AgentMode;
 
         let subagent = match self.subagent_type {
+            SubagentType::User => SubagentKind::User,
             SubagentType::PlanReviewer => SubagentKind::PlanReviewer,
             SubagentType::CodeReviewer => SubagentKind::CodeReviewer,
             _ => SubagentKind::Other,
         };
-        if self.plan_runtime.is_none() && subagent == SubagentKind::Other {
+        if self.plan_runtime.is_none()
+            && matches!(subagent, SubagentKind::Other | SubagentKind::User)
+        {
             return Ok(());
         }
         let project_root = self
             .plan_runtime
             .filter(|_| creates_or_edits && self.subagent_type == SubagentType::User)
             .and_then(|rt| rt.project_root());
+        let executing = self
+            .plan_runtime
+            .and_then(|rt| rt.active_plan())
+            .filter(|p| p.is_executing());
         enforce_write_path_policy(
             self.plan_runtime.map_or(AgentMode::Chat, |rt| rt.mode()),
-            self.plan_runtime
-                .is_some_and(|rt| rt.executing_plan_id().is_some()),
+            executing.as_ref().map(|p| p.path.as_path()),
             subagent,
             std::path::Path::new(path),
             project_root.as_deref(),
+            self.review_target,
+            creates_or_edits,
         )
         .map_err(|denied| denied.to_string())
     }
@@ -265,11 +274,11 @@ pub(super) async fn execute_tool_with_openai_files(
 
 /// 完整版工具执行器：在 `execute_tool_with_openai_files` 基础上额外接受
 /// `plan_runtime` 与 `subagent_type`，用于：
-/// - 分发 `create_plan` / `update_plan` / `todos` / `ask_question` 四个 plan 工具（B1）
+/// - 分发依赖 PlanRuntime 的计划、模式切换及问答工具（B1）
 /// - 在 `write` / `edit` / `hashline_edit` / `delete` 分支触发
 ///   [`crate::core::plan_runtime::safety::enforce_write_path_policy`]（B12）
 ///
-/// `plan_runtime = None` 时这四个工具会返回「PlanRuntime 未注入」错误；reviewer 写入限制仍生效。
+/// `plan_runtime = None` 时这些工具不可用；reviewer 写入限制仍生效。
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn execute_tool_full(
     primitive: &Arc<dyn PrimitiveExecutor>,
@@ -365,6 +374,7 @@ pub(super) async fn execute_tool_full_with_policy(
         completion_routes,
         None,
         None,
+        None,
     )
     .await
 }
@@ -395,10 +405,12 @@ pub(super) async fn execute_tool_full_with_policy_and_connectors(
     completion_routes: Option<&BackgroundCompletionRoutes>,
     file_baselines: Option<&Arc<crate::core::checkpoint::file_baselines::TurnFileBaselines>>,
     messages: Option<MessageQueues<'_>>,
+    review_target: Option<&std::path::Path>,
 ) -> ToolExecOutcome {
     let mut display = None;
     let ctx = ToolExecCtx {
         messages,
+        review_target,
         primitive,
         session_id,
         tool_call_id: &tc.id,
@@ -441,7 +453,16 @@ fn resolve_file_arguments(
 ) {
     if !matches!(
         name,
-        "read" | "write" | "edit" | "hashline_edit" | "list_dir" | "search_files"
+        "read"
+            | "write"
+            | "edit"
+            | "hashline_edit"
+            | "delete"
+            | "list_dir"
+            | "search_files"
+            | "create_plan"
+            | "update_plan"
+            | "start_plan"
     ) {
         return;
     }
@@ -552,7 +573,7 @@ async fn execute_tool_tuple_full(
     // B1：plan 工具分发（优先于 primitive，因为这些工具不走 primitive）。
     if matches!(
         tc.name.as_str(),
-        "create_plan" | "start_plan" | "update_plan" | "ask_question"
+        "create_plan" | "start_plan" | "update_plan" | "mode_switch" | "ask_question"
     ) {
         return branches::dispatch_plan_tool(ctx, &tc.name, &args, display_out)
             .await

@@ -17,6 +17,30 @@ fn desc_of(name: &str) -> &'static str {
 }
 
 #[test]
+fn explicit_mode_switch_and_optional_plan_paths() {
+    let entry = super::builtin_tool_by_name("mode_switch").unwrap();
+    assert!(entry.requires_user_interaction && !entry.read_only);
+    assert!(entry.description.chars().count() <= 300);
+    assert!(entry
+        .description
+        .contains("only when the user explicitly asks"));
+    let schema = (entry.parameters)();
+    assert_eq!(schema["required"], serde_json::json!(["mode"]));
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(
+        schema["properties"]["mode"]["enum"],
+        serde_json::json!(["chat", "plan"])
+    );
+    for name in ["create_plan", "start_plan", "update_plan"] {
+        let schema = (super::builtin_tool_by_name(name).unwrap().parameters)();
+        assert_eq!(schema["properties"]["path"]["type"], "string");
+        assert!(!schema["required"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|key| key == "path")));
+    }
+}
+
+#[test]
 fn start_plan_is_a_short_explicit_execution_tool() {
     let entry = super::builtin_tool_by_name("start_plan").unwrap();
     assert!(entry.description.chars().count() <= 300);
@@ -25,7 +49,7 @@ fn start_plan_is_a_short_explicit_execution_tool() {
     assert!(entry.plan_only && entry.requires_user_interaction && !entry.read_only);
     assert_eq!(entry.scope, PermissionScope::Write);
     let schema = (entry.parameters)();
-    assert_eq!(schema["properties"].as_object().unwrap().len(), 1);
+    assert_eq!(schema["properties"].as_object().unwrap().len(), 2);
     assert_eq!(schema["properties"]["plan_id"]["type"], "string");
     assert!(schema.get("required").is_none());
     assert_eq!(schema["additionalProperties"], false);
@@ -186,7 +210,7 @@ fn plan_todo_schemas_expose_optional_final_acceptance_kind() {
 }
 
 #[test]
-fn create_plan_schema_requests_complete_body_without_changing_argument_shape() {
+fn create_plan_schema_keeps_required_arguments_and_accepts_an_optional_path() {
     let entry = super::builtin_tool_by_name("create_plan").unwrap();
     let schema = (entry.parameters)();
     assert_eq!(
@@ -194,7 +218,8 @@ fn create_plan_schema_requests_complete_body_without_changing_argument_shape() {
         serde_json::json!(["goal", "draft", "todos"])
     );
     let properties = schema["properties"].as_object().unwrap();
-    assert_eq!(properties.len(), 3);
+    assert_eq!(properties.len(), 4);
+    assert_eq!(properties["path"]["type"], "string");
     let draft = &properties["draft"];
     assert_eq!(draft["type"], "string");
     assert!(draft.get("maxLength").is_none());

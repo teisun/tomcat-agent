@@ -74,6 +74,7 @@ fn i18n_root_and_acp_help_preserve_copy_and_options() {
                 "--plan-review",
                 "--question-policy",
                 "--plan-start",
+                "--mode-switch",
                 "-h",
                 "--help",
                 "chat",
@@ -98,6 +99,7 @@ fn i18n_root_and_acp_help_preserve_copy_and_options() {
                 "plan_review",
                 "question_policy",
                 "plan_start",
+                "mode_switch",
             ] {
                 let expected = normalized(&english_help()[&format!("tomcat.acp.{id}")]);
                 assert!(normalized(&short).contains(&expected), "short help: {id}");

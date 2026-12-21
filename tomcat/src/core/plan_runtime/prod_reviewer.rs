@@ -302,6 +302,7 @@ impl PlanReviewerDispatcher for ProdPlanReviewerDispatcher {
     async fn dispatch(
         &self,
         plan_id: &str,
+        plan_path: &std::path::Path,
         plan_text: &str,
         _allow_review_edit: bool,
     ) -> PlanReviewSummary {
@@ -315,10 +316,8 @@ impl PlanReviewerDispatcher for ProdPlanReviewerDispatcher {
             ));
         };
 
-        let plan_path = match plan_runtime.resolved_plan_path(plan_id) {
-            Ok(path) => path,
-            Err(err) => return PlanReviewSummary::aborted_with(err),
-        };
+        let plan_path =
+            crate::core::permission::gate::canonicalize_with_existing_ancestor(plan_path);
         let workspace_root = Some(deps.agent_workspace_dir.as_path());
         let initial_user_message =
             build_review_prompt(plan_id, plan_text, &plan_path, workspace_root);
@@ -367,7 +366,7 @@ impl PlanReviewerDispatcher for ProdPlanReviewerDispatcher {
                         runtime,
                         spawn_ctx,
                         level,
-                        Some(plan_runtime.clone()),
+                        Some((plan_runtime.clone(), plan_path)),
                         initial_user_message,
                     );
                     plan_runtime.write_plan_review_started_transcript(
@@ -647,6 +646,7 @@ impl CodeReviewerDispatcher for ProdCodeReviewerDispatcher {
                         parent_session_id: Some(parent_session_id_for_closure.clone()),
                         spawn_depth: spawn_ctx.spawn_depth,
                         subagent_type: SubagentType::CodeReviewer,
+                        review_target: None,
                         plan_runtime: None,
                         skill_set: if expose_skills {
                             Some(Arc::clone(&shared_skill_set))

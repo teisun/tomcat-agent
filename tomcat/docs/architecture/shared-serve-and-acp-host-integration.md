@@ -1071,7 +1071,7 @@ Multica 自定义参数（原样透传）
   → 标准 configOptions / session/set_config_option / config_option_update
 ```
 
-帮助入口：`tomcat --help` 概述主要能力和 `serve` 共享服务，`tomcat acp --help` 展开 stdio 接入、五项参数及交互策略边界。中文来自 `src/api/cli/mod.rs` 与 `src/api/acp/launch.rs` 的 clap 展示元数据，英文沿用 `assets/i18n/cli_help.en.json`（长说明键 `tomcat.acp.long`），由现有 `src/api/cli/localization.rs` 选择。查看帮助在运行时初始化前退出；回归入口为 `src/api/cli/tests/localization_test.rs` 和 `tests/i18n_cli_tests.rs`，后者用隔离 HOME/cwd 检查双语根/ACP 帮助的前后文件清单，并核对坏配置字节不变。
+帮助入口：`tomcat --help` 概述主要能力和 `serve` 共享服务，`tomcat acp --help` 展开 stdio 接入、启动参数及交互策略边界。中文来自 `src/api/cli/mod.rs` 与 `src/api/acp/launch.rs` 的 clap 展示元数据，英文沿用 `assets/i18n/cli_help.en.json`（长说明键 `tomcat.acp.long`），由现有 `src/api/cli/localization.rs` 选择。查看帮助在运行时初始化前退出；回归入口为 `src/api/cli/tests/localization_test.rs` 和 `tests/i18n_cli_tests.rs`，后者用隔离 HOME/cwd 检查双语根/ACP 帮助的前后文件清单，并核对坏配置字节不变。
 
 | CLI 参数 | ACP config ID | 值与默认语义 |
 | --- | --- | --- |
@@ -1079,14 +1079,15 @@ Multica 自定义参数（原样透传）
 | `--plan-review` | `plan_review` | ask（默认）/auto/skip；保存后的独立评审 |
 | `--question-policy` | `question_policy` | manual（默认）/recommended；仅普通 ask_question 工具 |
 | `--plan-start` | `plan_start` | ask（默认）/auto；仅 Plan 模式下明确开工时的额外询问 |
+| `--mode-switch` | `mode_switch` | ask（默认）/auto；仅控制主会话工具切换 Chat/Plan 前的确认。GetState 返回 `modeSwitch` |
 
-四项独立，保留既有 model 配置项。每项是标准 select，含稳定 id、name、真实 currentValue 与 value/name options；setter 返回完整配置，不增加 Native 策略 RPC，不承诺忙碌时任意热切换。
+各项独立，保留既有 model 配置项。每项是标准 select，含稳定 id、name、真实 currentValue 与 value/name options；setter 返回完整配置，不增加 Native 策略 RPC，不承诺忙碌时任意热切换。
 
 `config_option_update` 仅在该会话有进行中的 prompt、模式发生变化时发送完整实际配置，复用 `replies.prompts` 判断，不新增状态；查询在 `route.event` 返回、释放锁后进行。新建、载入和客户端手动设置通过响应回带配置，不重复提醒。提醒构造或发送失败只记日志，不主动取消连接；真实断连仍沿既有生命周期取消任务。
 
-交互策略属于控制连接，不保存到计划；换连接按新启动值或默认值重置。`recommended` 不替答评审或开工确认，自动答案记录 `answer_source: "policy_recommended"`。`plan_start=auto` 不会让保存或评审自动触发开发；仍只有明确要求实施时才调用 start_plan，工具权限不变。
+交互策略属于控制连接，不保存到计划；换连接按新启动值或默认值重置。`recommended` 不替答评审、开工或模式切换确认，自动答案记录 `answer_source: "policy_recommended"`。`plan_start=auto` 不会让保存或评审自动触发开发；仍只有明确要求实施时才调用 start_plan，工具权限不变。
 
-同机、同 HOME 内，从标准 `~/.tomcat/plans/` 文件路径读取 plan_id 后交给 coder，start_plan 与 update_plan 继续处理同一文件。执行归属以 session_id 优先，旧 planner 恢复不会接管 coder 的计划。具体工具契约见 [create_plan](tools/create-plan.md)、[update_plan](tools/update-plan.md)、[ask_question](tools/ask-question.md)。
+跨会话交接外部计划时，向 `start_plan` 和 `update_plan` 提供同一获权的 `path`。`mode_switch=auto` 仅预先同意模式切换，意图由主 Agent 按本轮用户请求判断，不代为启动计划或批准写入。执行归属以 session_id 优先，旧 planner 恢复不会接管 coder 的计划。具体工具契约见 [create_plan](tools/create-plan.md)、[update_plan](tools/update-plan.md)、[ask_question](tools/ask-question.md)。
 
 ### 4.3 原生共享输入：复用打开命令与消息事件
 

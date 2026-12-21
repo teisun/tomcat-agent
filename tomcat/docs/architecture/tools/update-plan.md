@@ -31,7 +31,7 @@ plan_id / path / active plan
 | 字段 | 当前语义 |
 | --- | --- |
 | `plan_id` | 优先的目标 ID；匹配当前 active plan 时可解析到它已绑定的实际路径 |
-| `path` | 没有 `plan_id` 时使用的显式路径；底层支持已绑定的外部计划，目录授权仍需遵守调用入口的权限规则 |
+| `path` | 没有 `plan_id` 时使用的显式文件路径；相对路径以会话目录为准，亦支持绝对路径和 `~/`，不要求先绑定 |
 | `replace` | 默认 false；true 时以本批操作生成的新列表替换 todos，不是重写整个计划文件 |
 | `ops` | 按顺序应用 `upsert`、`set_status`、`remove` |
 
@@ -60,7 +60,7 @@ plan_id / path / active plan
 
 解析顺序为 `plan_id → path → runtime.active_plan()`；三者都没有时报错。不要依赖另一个会话的 active plan。执行中计划复用 `PlanRuntime::owns_executing_plan`：文件有 `session_id` 时优先匹配会话 ID；只有旧文件没有它时，才回退到 `session_key`。检查位于文件事务内部，同项目但不同会话不能互改执行进度；非执行计划仍可由其他会话修订。
 
-同机、同 HOME 的交接复用 `~/.tomcat/plans/` 中的标准 PlanFile。收到文件路径后先读取其中的 `plan_id`，再调用 `start_plan(plan_id)`，继续更新同一文件；不从附件重造计划，不给 `start_plan` 新增路径参数。旧 planner 恢复或刷新缓存时，不绑定另一会话正在执行的计划，因此也不会在停放/取消时把 coder 的计划改回 pending。
+跨会话交接可直接使用 `start_plan({"path":"docs/login.plan.md"})`。`start_plan` 与 `update_plan` 共用目标选择：显式 ID 优先匹配当前绑定，未匹配才查默认目录。外部文件在新会话中应传路径，不能只传 ID。评审子会话仅可更新本次评审文件。旧 planner 恢复或刷新缓存时，不绑定另一会话正在执行的计划，因此也不会在停放/取消时把 coder 的计划改回 pending。
 
 LLM 入口在读计划和创建锁文件前，通过原有 PrimitiveExecutor 路径授权流程检查 Write；显式 deny/readonly 不可绕过，未知目录复用已有确认/SessionGrants。默认 plans 目录沿用 AgentPlansDir 的授权，不重复询问。批准后的规范化路径直接进入事务，不在审批等待后重新选取 active plan。内嵌的自定义 executor 若不实现 `authorize_write_path`，该原生更新入口默认拒绝；内部可信 Rust 调用 `execute` 仍共用同一个事务实现。
 

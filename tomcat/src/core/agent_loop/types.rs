@@ -180,6 +180,8 @@ pub struct AgentLoopConfig {
     /// 应为 `None`，此时 tool_exec 收到这四个工具的调用会返回
     /// `ToolError::PlanRuntimeUnavailable` 文案。
     pub plan_runtime: Option<Arc<crate::core::plan_runtime::PlanRuntime>>,
+    /// Fixed at review dispatch, independent of the parent's mutable active plan.
+    pub review_target: Option<std::path::PathBuf>,
     /// Skill 目录账本：root chat 透传共享 `SkillSet`，`load_skill` 按名解析用；
     /// reviewer/verifier 或无 Skill 上下文的独立 loop 可为 `None`。
     pub skill_set: Option<Arc<parking_lot::RwLock<crate::core::skill::SkillSet>>>,
@@ -219,6 +221,7 @@ impl Default for AgentLoopConfig {
             spawn_depth: 0,
             subagent_type: SubagentType::User,
             plan_runtime: None,
+            review_target: None,
             skill_set: None,
             ephemeral_tail_provider: None,
         }

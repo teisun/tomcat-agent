@@ -53,6 +53,7 @@ async fn delivery_e2e_completes_via_llm_authored_acceptance_todo() {
     let created = create_plan::execute(
         &runtime,
         create_plan::CreatePlanArgs {
+            path: None,
             goal: "exercise delivery flow".into(),
             draft: "Implement the delivery flow and accept it in plain language.".into(),
             todos: vec![

@@ -506,6 +506,7 @@ pub(super) async fn run_tool_calls_with_usage(
                             follow_up: &agent.follow_up_queue,
                             steering: &agent.steering_queue,
                         }),
+                        agent.config.review_target.as_deref(),
                     );
                     if must_settle_on_cancel(tc.name.as_str()) {
                         // These native tools observe cancellation themselves and settle their
@@ -556,6 +557,7 @@ pub(super) async fn run_tool_calls_with_usage(
                     follow_up: &agent.follow_up_queue,
                     steering: &agent.steering_queue,
                 }),
+                agent.config.review_target.as_deref(),
             );
             if must_settle_on_cancel(tc.name.as_str()) {
                 exec.await

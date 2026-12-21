@@ -1236,6 +1236,7 @@ pub(crate) async fn handle_command(
                     "planReview": policy.review,
                     "questionPolicy": policy.questions,
                     "planStart": policy.start,
+                    "modeSwitch": policy.mode_switch,
                     "activePlan": active_plan.map(|plan| serde_json::json!({
                         "id": plan.id,
                         "path": crate::infra::platform::format_home_path(&plan.path),
@@ -1362,6 +1363,7 @@ pub(crate) async fn handle_command(
                 InteractionPolicySetting::Review(value) => policy.review = value,
                 InteractionPolicySetting::Questions(value) => policy.questions = value,
                 InteractionPolicySetting::Start(value) => policy.start = value,
+                InteractionPolicySetting::ModeSwitch(value) => policy.mode_switch = value,
             }
             runtime.set_interaction_policy(policy);
             state.writer.send(OutFrame::Response(ResponseFrame::ok(

@@ -58,6 +58,7 @@ fn assert_help(home: &Path, language: &str, args: &[&str]) -> String {
             "--plan-review",
             "--question-policy",
             "--plan-start",
+            "--mode-switch",
             "-h",
             "chat",
             "plan",
@@ -77,6 +78,7 @@ fn assert_help(home: &Path, language: &str, args: &[&str]) -> String {
             "tomcat.acp.plan_review",
             "tomcat.acp.question_policy",
             "tomcat.acp.plan_start",
+            "tomcat.acp.mode_switch",
         ]
     } else {
         for token in ["Rust", "tomcat serve", "tomcat acp --help"] {

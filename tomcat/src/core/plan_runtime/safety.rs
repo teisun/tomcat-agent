@@ -1,13 +1,7 @@
 //! `plan_id` 安全校验（plan §P0.5 / §8 D-? 路径穿越防御）+ 写工具路径策略守卫（B12 / 2026-05）。
 //!
-//! 写路径策略（plan-runtime.md §4.1 R6 / §5.6）：
-//! - **PLAN**：`write/edit/hashline_edit/delete` **仅允许** `~/.tomcat/plans/*.plan.md`；
-//!   项目内例外：主会话可写/编辑（不可删除）`.agents/scripts/` 下的调查脚本和 `.agents/other/` 下的规划资料。
-//!   其余写一律拒。
-//! - **执行中的计划**：`~/.tomcat/plans/*` **全拒**（含 plan 文件正文与 frontmatter）；推进任务仅走 `update_plan`。
-//! - **CHAT / Pending / Completed**：plan 文件经 plan 工具间接写；外部路径按常规权限。
-//! - **Reviewer subagent**：`edit` 仅允许作用于 `~/.tomcat/plans/*.plan.md`，且 raw edit
-//!   不能改 frontmatter（在 tool_exec 的 edit 分支内做 diff 检查）。
+//! 主会话在 Plan 中可创建、编辑获权的 *.plan.md；删除仍限默认目录的 Markdown。
+//! 评审只能编辑指定计划，执行中的绑定文件只许通过 update_plan 推进。
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -56,16 +50,23 @@ pub fn assert_plan_id_safe_for_disk(plan_id: &str) -> Result<(), PlanRuntimeErro
     assert_plan_id_safe(plan_id)
 }
 
+pub(crate) fn has_plan_filename(path: &Path) -> bool {
+    path.file_name()
+        .and_then(OsStr::to_str)
+        .and_then(|name| name.strip_suffix(".plan.md"))
+        .is_some_and(|stem| !stem.is_empty())
+}
+
 // ─── B12：写路径策略守卫 ────────────────────────────────────────────────────────
 
 /// 写工具路径策略拒绝原因（[`enforce_write_path_policy`] 返回 Err 时携带）。
 #[derive(Debug, thiserror::Error)]
 pub enum WritePathDenied {
-    #[error("In PLAN mode, write/edit/delete may only target ~/.tomcat/plans/*.plan.md (the main session may also create or edit files under the current project's .agents/scripts/ and .agents/other/, but not delete them or modify business code); target {target:?} is not allowed")]
+    #[error("In PLAN mode, create/edit only *.plan.md or project .agents/scripts/ and .agents/other/ files; deletion is limited to Markdown in ~/.tomcat/plans/. Target {target:?} is not allowed")]
     PlanModeOnlyPlanFiles { target: PathBuf },
-    #[error("While a plan is executing, ~/.tomcat/plans/* is read-only (body and frontmatter); use update_plan to advance tasks. Target {target:?}")]
+    #[error("While a plan is executing, its file is read-only; use update_plan to advance tasks. Target {target:?}")]
     ExecutingPlanFilesReadOnly { target: PathBuf },
-    #[error("A reviewer sub-Agent may only write ~/.tomcat/plans/*.plan.md (the edit guard also checks raw frontmatter edits)")]
+    #[error("A plan reviewer may only edit its assigned plan; use update_plan for todos")]
     ReviewerOnlyPlanFiles,
     #[error("The code reviewer is a strictly read-only sub-Agent; write/edit/delete tools are forbidden")]
     CodeReviewerReadOnly,
@@ -76,7 +77,7 @@ pub enum WritePathDenied {
 /// 当前调用方是否为 reviewer 子 Agent；用于 [`enforce_write_path_policy`] 的额外段守卫。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubagentKind {
-    /// 主 Agent / 用户 chat / dispatch_agent leaf
+    User,
     Other,
     /// plan reviewer subagent（`SubagentType::PlanReviewer`）
     PlanReviewer,
@@ -95,62 +96,57 @@ pub enum SubagentKind {
 /// (main session, create/edit only); `None` disables them.
 pub fn enforce_write_path_policy(
     mode: AgentMode,
-    executing: bool,
+    executing_path: Option<&Path>,
     subagent: SubagentKind,
     target_path: &Path,
     project_root: Option<&Path>,
+    review_target: Option<&Path>,
+    creates_or_edits: bool,
 ) -> Result<(), WritePathDenied> {
-    let plans_dir = super::file_store::plans_dir()
-        .map_err(|e| WritePathDenied::PlansDirUnavailable(e.to_string()))?;
-    let canon_plans = crate::infra::platform::canonicalize(&plans_dir).unwrap_or(plans_dir);
-    // 目标文件未必存在（如 PLAN 期 LLM `write` 新文件），canonicalize 会失败；
-    // 优先 canonicalize 父目录，再拼回文件名，保证 macOS `/var/folders` →
-    // `/private/var/folders` 这种 symlink 边界两侧都用统一形态比较。
-    let normalized_target = target_path
-        .to_str()
-        .and_then(|raw| crate::infra::platform::normalize_path(raw).ok())
-        .unwrap_or_else(|| target_path.to_path_buf());
-    let canon_target: PathBuf =
-        if let Ok(canon) = crate::infra::platform::canonicalize(&normalized_target) {
-            canon
-        } else if let Some(parent) = normalized_target.parent() {
-            let canon_parent = crate::infra::platform::canonicalize(parent)
-                .unwrap_or_else(|_| parent.to_path_buf());
-            match normalized_target.file_name() {
-                Some(name) => canon_parent.join(name),
-                None => normalized_target,
-            }
-        } else {
-            normalized_target
-        };
-
-    let in_plans_dir = canon_target.starts_with(&canon_plans);
-    let is_plan_file = in_plans_dir && canon_target.extension() == Some(OsStr::new("md"));
-
+    use crate::core::permission::gate::canonicalize_with_existing_ancestor as resolve;
     if subagent == SubagentKind::CodeReviewer {
         return Err(WritePathDenied::CodeReviewerReadOnly);
     }
-
-    // Plan reviewer：只能写 plan 文件（且段位再由 edit guard 检查）。
-    if subagent == SubagentKind::PlanReviewer && !is_plan_file {
-        return Err(WritePathDenied::ReviewerOnlyPlanFiles);
+    if mode == AgentMode::Chat && executing_path.is_none() && subagent != SubagentKind::PlanReviewer
+    {
+        return Ok(());
     }
-
-    match mode {
-        AgentMode::Plan
-            if !is_plan_file
-                && !project_root.is_some_and(|root| is_in_plan_work_dir(root, &canon_target)) =>
-        {
-            Err(WritePathDenied::PlanModeOnlyPlanFiles {
-                target: canon_target,
-            })
-        }
-        AgentMode::Chat if executing && in_plans_dir => {
-            Err(WritePathDenied::ExecutingPlanFilesReadOnly {
-                target: canon_target,
-            })
-        }
-        _ => Ok(()),
+    let normalized = target_path
+        .to_str()
+        .and_then(|s| crate::infra::platform::normalize_path(s).ok())
+        .unwrap_or_else(|| target_path.to_path_buf());
+    let target = resolve(&normalized);
+    if executing_path.is_some_and(|path| path == target || resolve(path) == target) {
+        return Err(WritePathDenied::ExecutingPlanFilesReadOnly { target });
+    }
+    if mode == AgentMode::Chat && subagent != SubagentKind::PlanReviewer {
+        return Ok(());
+    }
+    let safe = !target_path
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+        && !normalized
+            .ancestors()
+            .any(|p| p.is_symlink() && !p.exists());
+    let plan_file = safe && has_plan_filename(target_path) && has_plan_filename(&target);
+    if subagent == SubagentKind::PlanReviewer {
+        return if creates_or_edits && plan_file && review_target == Some(target.as_path()) {
+            Ok(())
+        } else {
+            Err(WritePathDenied::ReviewerOnlyPlanFiles)
+        };
+    }
+    let allowed = if creates_or_edits {
+        plan_file || (safe && project_root.is_some_and(|root| is_in_plan_work_dir(root, &target)))
+    } else {
+        let plans = super::file_store::plans_dir()
+            .map_err(|e| WritePathDenied::PlansDirUnavailable(e.to_string()))?;
+        safe && target.starts_with(resolve(&plans)) && target.extension() == Some(OsStr::new("md"))
+    };
+    if subagent == SubagentKind::User && allowed {
+        Ok(())
+    } else {
+        Err(WritePathDenied::PlanModeOnlyPlanFiles { target })
     }
 }
 
@@ -158,23 +154,17 @@ pub fn enforce_write_path_policy(
 /// An unresolved tail is allowed for new files, but must not contain `..` or dangling links.
 fn is_in_plan_work_dir(project_root: &Path, target: &Path) -> bool {
     use crate::core::permission::gate::canonicalize_with_existing_ancestor;
-    use std::path::Component;
-
-    if !target.is_absolute() || target.components().any(|c| c == Component::ParentDir) {
+    if !target.is_absolute() {
         return false;
     }
     let Ok(root) = crate::infra::platform::canonicalize(project_root) else {
         return false;
     };
-    if target.ancestors().any(|p| p.is_symlink() && !p.exists()) {
-        return false;
-    }
-    let resolved = canonicalize_with_existing_ancestor(target);
     let agents = root.join(".agents");
     ["scripts", "other"].iter().any(|name| {
         let dir = agents.join(name);
-        resolved != dir
-            && resolved.starts_with(&dir)
+        target != dir
+            && target.starts_with(&dir)
             && canonicalize_with_existing_ancestor(&dir) == dir
     })
 }

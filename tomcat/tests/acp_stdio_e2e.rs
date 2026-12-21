@@ -124,7 +124,7 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
             .unwrap()["currentValue"]
     }
     fn contract(options: &Value) {
-        assert_eq!(options.as_array().unwrap().len(), 6);
+        assert_eq!(options.as_array().unwrap().len(), 7);
         for option in options.as_array().unwrap() {
             assert_eq!(option["type"], "select");
             assert!(option["options"]
@@ -144,6 +144,7 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
         "--plan-review=auto",
         "--question-policy=recommended",
         "--plan-start=auto",
+        "--mode-switch=auto",
     ]);
     let mut host = spawn_serve_command(command);
     initialize(&mut host);
@@ -161,6 +162,7 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
         ("plan_review", "auto"),
         ("question_policy", "recommended"),
         ("plan_start", "auto"),
+        ("mode_switch", "auto"),
     ] {
         assert_eq!(value(options, id), expected);
     }
@@ -186,6 +188,7 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
         ("plan_review", "skip"),
         ("question_policy", "manual"),
         ("plan_start", "ask"),
+        ("mode_switch", "ask"),
     ] {
         let changed = request(
             &mut host,
@@ -211,6 +214,7 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
         ("plan_review", "false"),
         ("question_policy", "auto"),
         ("plan_start", "skip"),
+        ("mode_switch", "skip"),
         ("unknown", "ask"),
     ] {
         let frames = request(
@@ -246,6 +250,7 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
         ("plan_review", "ask"),
         ("question_policy", "manual"),
         ("plan_start", "ask"),
+        ("mode_switch", "ask"),
     ] {
         assert_eq!(value(options, id), expected);
     }
@@ -277,6 +282,102 @@ fn acp_startup_config_applies_before_new_load_and_resets_per_controller() {
         server.captured_requests().is_empty(),
         "configuration must never call a model"
     );
+}
+
+#[test]
+fn acp_switch_and_explicit_start_in_one_batch_use_the_external_file() {
+    let create = json!({
+        "path":"docs/custom.plan.md", "goal":"External plan", "draft":"One step.",
+        "todos":[{"id":"step", "content":"Complete fixture"}]
+    });
+    let batch = json!({"choices":[{"delta":{"tool_calls":[
+        {"index":0,"id":"switch","type":"function","function":{"name":"mode_switch","arguments":json!({"mode":"chat"}).to_string()}},
+        {"index":1,"id":"start","type":"function","function":{"name":"start_plan","arguments":"{}"}}
+    ]}}]});
+    let finish = json!({"ops":[{"kind":"set_status", "id":"step", "status":"completed", "evidence":["fixture complete"]}]});
+    let server = spawn_scripted_openai_stream_server_with_auto_title(vec![
+        response(vec![
+            sse_tool_call("create", "create_plan", &create.to_string()),
+            sse_finish("tool_calls"),
+            sse_done(),
+        ]),
+        response(vec![
+            common::serve::ScriptedPart {
+                delay_ms: 0,
+                body: format!("data: {batch}\n\n"),
+            },
+            sse_finish("tool_calls"),
+            sse_done(),
+        ]),
+        response(vec![
+            sse_tool_call("finish", "update_plan", &finish.to_string()),
+            sse_finish("tool_calls"),
+            sse_done(),
+        ]),
+        response(vec![sse_delta("finished"), sse_finish("stop"), sse_done()]),
+    ]);
+    let fx = ServiceFixture::new(&server.base_url);
+    fx.configure(|cfg| {
+        cfg.workspace.workspace_roots = vec![fx.0.workspace.to_string_lossy().into_owned()]
+    });
+    let mut cmd = fx.command();
+    cmd.args([
+        "acp",
+        "--mode=plan",
+        "--mode-switch=auto",
+        "--plan-review=skip",
+    ]);
+    let mut host = spawn_serve_command(cmd);
+    initialize(&mut host);
+    let created = request(
+        &mut host,
+        json!("new"),
+        "session/new",
+        json!({"cwd":fx.0.workspace, "mcpServers":[]}),
+    );
+    let session = ok(&created)["sessionId"].as_str().unwrap();
+    prompt(
+        &mut host,
+        "build",
+        session,
+        "Save docs/custom.plan.md, switch to Chat, then implement the plan.",
+    );
+    let completed = host.recv_until(WAIT, |f| f["id"] == "build");
+    assert_eq!(ok(&completed)["stopReason"], "end_turn");
+    let requests: Vec<Value> = server
+        .captured_requests()
+        .iter()
+        .map(|r| serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap())
+        .filter(|body: &Value| body["tools"].is_array())
+        .collect();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[1]["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .contains("<system_reminder kind=\"planner\">"));
+    let after = &requests[2]["messages"];
+    let tail = after[0]["content"].as_str().unwrap();
+    assert!(!tail.contains("<system_reminder kind=\"planner\">"));
+    assert!(tail.contains("<system_reminder kind=\"executor\""));
+    for (id, field) in [("switch", "changed"), ("start", "started")] {
+        let answer = after
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["tool_call_id"] == id)
+            .unwrap();
+        let result: Value = serde_json::from_str(answer["content"].as_str().unwrap()).unwrap();
+        assert_eq!(result[field], true, "{result}");
+    }
+    let plan = fx.0.workspace.join("docs/custom.plan.md");
+    let saved = std::fs::read_to_string(&plan).unwrap();
+    assert!(saved.contains("state: completed"), "{saved}");
+    assert_eq!(
+        std::fs::read_dir(plan.parent().unwrap()).unwrap().count(),
+        1
+    );
+    let output = host.wait_for_exit(Duration::from_secs(65));
+    assert!(output.status.success(), "{output:?}");
 }
 
 #[test]
@@ -360,7 +461,7 @@ fn acp_agent_plan_execution_notifies_mode_change_once() {
     let options = updates[0]["params"]["update"]["configOptions"]
         .as_array()
         .unwrap();
-    assert_eq!(options.len(), 6);
+    assert_eq!(options.len(), 7);
     assert_eq!(
         options
             .iter()

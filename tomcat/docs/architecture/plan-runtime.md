@@ -16,16 +16,18 @@ Chat ── /plan ──► Plan            planning ── /plan build ──�
                                                            completed
 ```
 
+主会话仅在用户明确要求切换模式时调用 `mode_switch({mode: "chat" | "plan"})`。默认先确认，重复指定当前模式不询问。复用 `/plan` 和 `/plan exit` 的模式迁移；不启动或停放计划。同批调用照常按序执行，每项按实际模式鉴权。
+
 ## 显式开工与执行中提问
 
 ```text
 Build / /plan build ───────────────────────┐
                                           ├─ build_plan：授权、锁、状态、绑定、事件
-start_plan({plan_id?}) → PLAN 内用户确认 ──┘
+start_plan({plan_id?, path?}) → PLAN 确认 ──┘
   └─ 工具入口继续当前回合；不插入新的用户消息
 ```
 
-`start_plan` 只在用户明确要求实施/继续时调用。省略 ID 时沿用当前绑定的 planning/pending 计划及其真实路径；显式 ID 沿用既有解析。写路径授权先于确认，等待确认时不持锁。PLAN 内拒绝/跳过不改变状态；其它模式不额外确认。重复开工、已完成、其他执行中计划等拒绝规则由 `build_plan` 统一负责，子 Agent 仍受现有工具白名单约束。
+`start_plan` 只在用户明确要求实施/继续时调用。依次使用显式 ID、显式文件路径、当前绑定的 planning/pending 计划。匹配当前 ID 时沿用绑定路径，否则从默认目录查 ID。写路径授权先于确认，等待确认时不持锁。PLAN 内拒绝/跳过不改变状态；其它模式不额外确认。重复开工、已完成、其他执行中计划等拒绝规则由 `build_plan` 统一负责，子 Agent 仍受现有工具白名单约束。
 
 同一 AgentLoop 的稳定 system 快照和 tools 不重建，runtime tail 实时切换提醒。供应商适配器会把 tail 合并到 wire 的 system/instructions 中（OpenAI Completions 亦如此），因此**不承诺整个 wire 前缀或缓存命中不变**。PLAN 中开工的首回合仍不显示 `package_install`，下一用户回合刷新工具后恢复。
 
@@ -50,8 +52,8 @@ PlanFile
 - `work` 是普通任务；`acceptance` 仅表示最终验收。一个计划最多一个 acceptance。
 - `unknown` 仅用于反序列化旧 kind。旧计划可显示，但旧行为不会被重新启用。
 - 未知 frontmatter 字段经 flatten 保留，避免读取旧计划失败。
-- 文件写入走 advisory lock、临时文件、fsync 和 rename；工具写入前校验 todo ID、
-  同时进行数量与单一 acceptance。
+- 许可检查通过后，按规范化文件路径的 SHA-256 在 `~/.tomcat/plans/.locks/` 取锁。同目录临时文件同步后，新建时不覆盖，更新时原子替换。
+- Plan 主会话可创建或编辑任何获权的 `<名>.plan.md`，删除范围仍限默认计划目录的 Markdown。执行期间两种模式都禁止直接改写或删除执行文件，其他计划照常鉴权，进度走 `update_plan`。
 
 ## Todo 更新和完成
 

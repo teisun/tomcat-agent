@@ -1,10 +1,10 @@
 # `create_plan`：先保存计划，再按会话策略评审
 
 ```text
-Plan 模式下提交 goal / draft / todos
+Plan 模式下提交 goal / draft / todos / path?
           │
           ▼
-校验 → 带锁保存 PlanFile → 刷新 ActivePlan → plan.create / plan.todos
+校验 → 解析并授权路径 → 带锁新建 PlanFile → 刷新绑定并发事件
           │                              （此时计划已可使用）
           ▼
 评审策略：plan_review（默认 ask）
@@ -19,11 +19,11 @@ Plan 模式下提交 goal / draft / todos
 
 ## 1. 需求背景与边界
 
-`create_plan` 将规划内容保存为 `~/.tomcat/plans/<plan_id>.plan.md`。保存和是否花费模型用量评审是两件事：先保存，再读取本控制连接的评审策略。默认 ask 仍征求同意；显式 auto 是预先同意评审，不是用户批准开发。
+`create_plan` 默认将规划内容保存为 `~/.tomcat/plans/<plan_id>.plan.md`。保存和是否花费模型用量评审是两件事：先保存，再读取本控制连接的评审策略。默认 ask 仍征求同意；显式 auto 是预先同意评审，不是用户批准开发。
 
 - 工具目录保持稳定；handler 只允许 Plan 会话模式调用。非 Plan 返回可操作的拒绝，不能把模式限制说成工具不可见。
 - runtime 从 goal 派生 `plan_id`，调用者不得传 `plan_id`、旧 `body` 或额外顶层字段。
-- 每次创建派生计划身份并更新当前 `ActivePlan`；这不是按指定 ID 重写旧计划的接口。既有待办的增量操作使用 [`update_plan`](./update-plan.md)，正文修订遵守原语的计划文件保护规则。
+- 每次创建派生计划身份并刷新 `ActivePlan`（已有执行中计划时保留原绑定）；这不是按指定 ID 重写旧计划的接口。既有待办的增量操作使用 [`update_plan`](./update-plan.md)，正文修订遵守原语的计划文件保护规则。
 - PlanFile 是生命周期事实源；ActivePlan 是当前文件视图。评审不是第二份状态权威。
 
 事实源：`src/core/tools/plan_tool/create_plan.rs::{CreatePlanArgs,execute,execute_for_tool}`。
@@ -32,7 +32,8 @@ Plan 模式下提交 goal / draft / todos
 
 | 输入 | 当前契约 |
 | --- | --- |
-| `goal` | 非空目标，参与派生身份；文件名由 runtime 决定 |
+| `goal` | 非空目标，参与派生身份；ID 与自定义文件名无关 |
+| `path` | 可选。`docs/login.plan.md` 指定文件；目录以 `/` 或 `\` 结尾，自动生成 `<plan_id>.plan.md`。支持会话相对路径、绝对路径和 `~/` |
 | `draft` | 非空的完整方案正文，不是摘要；可含二级拆解、可选章节与验收，runtime 补外壳，不需重复外层标题 |
 | `todos` | 至少一项；每项包含唯一 id、content，status 默认 pending，kind 默认 work |
 | `todos[].kind` | work 或 acceptance；规范要求 acceptance 用于最终验收，当前校验硬性限制最多一项（不按索引拦截）；runtime 不自动补建 |
@@ -58,7 +59,7 @@ Plan 模式下提交 goal / draft / todos
 - 现有 `code_review_*` 兼容字段仍在类型中，不意味着启用了自动 CodeReviewer 门禁，也不能把它们写成“已全部删除”。
 - 正文使用 `## Goal`、`## Plan`、`## Todos Board` 模板；待办事实以 frontmatter 为准，不手工维护第二套状态。
 
-`write_plan` 完成并释放 advisory 文件锁后，才刷新缓存、记录事件和进入交互。保存失败时不启动评审。不要拿耗时的用户等待或模型请求占用计划写锁。
+工具先授权目标，再由 `create_plan_file` 持锁写同目录临时文件，`sync_all` 后用 `persist_noclobber` 发布。已存在时不覆盖；拒绝授权不建目录或锁。释放锁后才刷新缓存、记录事件和进入交互。评审、编辑权限和评审后回读均使用本次保存的路径，不从 ID 猜测。保存失败时不启动评审。不要拿耗时的用户等待或模型请求占用计划写锁。
 
 ## 3. 会话评审策略
 

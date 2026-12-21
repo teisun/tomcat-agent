@@ -2,6 +2,7 @@ use super::common::*;
 
 fn create_args(todos: Vec<create_plan::TodoArg>) -> create_plan::CreatePlanArgs {
     create_plan::CreatePlanArgs {
+        path: None,
         goal: "simplify close out".into(),
         draft: "Implement the requested delivery flow.".into(),
         todos,

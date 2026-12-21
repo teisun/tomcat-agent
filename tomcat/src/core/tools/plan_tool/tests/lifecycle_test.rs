@@ -4,6 +4,139 @@ use super::common::*;
 use crate::core::plan_runtime::{ActivePlan, ControlSnapshot, ProgressSource};
 
 #[tokio::test]
+async fn custom_file_survives_stop_resume_and_same_id_default_file() {
+    use crate::core::plan_runtime::{Answer, AskQuestionResult, MockAskQuestionPanel};
+    use crate::core::tools::plan_tool::{mode_switch, start_plan};
+    let _guard = home_lock().lock().unwrap();
+    let home = setup_isolated_home();
+    let rt = PlanRuntime::new_with_session_id("project", "sid");
+    let consent = || {
+        AskQuestionResult::answered(vec![Answer {
+            question_id: "mode-switch".into(),
+            option_ids: vec!["switch".into()],
+            custom_text: None,
+            skipped: false,
+            picked_recommended: false,
+        }])
+    };
+    rt.attach_ask_question_panel(std::sync::Arc::new(MockAskQuestionPanel::new(vec![
+        consent(),
+        consent(),
+    ])));
+    let switch = |mode: &'static str| {
+        let rt = rt.clone();
+        async move {
+            mode_switch::execute(
+                &rt,
+                &serde_json::json!({"mode":mode}),
+                Default::default(),
+                None,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(switch("plan").await["changed"], true);
+    let mut args = good_args_with_todo();
+    args.path = Some(
+        home.join("docs/custom.plan.md")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    let out = create_plan::execute(&rt, args).unwrap();
+    let id = out["plan_id"].as_str().unwrap();
+    let external = rt.active_plan_path().unwrap();
+    let default = write_disk_plan(id, PlanFileState::Planning);
+    let before = std::fs::read(&default).unwrap();
+    assert_eq!(switch("chat").await["changed"], true);
+    assert!(rt.executing_plan_id().is_none());
+    let start = |rt: std::sync::Arc<PlanRuntime>| async move {
+        let path = start_plan::resolve_target_plan_path(
+            &rt,
+            &start_plan::StartPlanArgs {
+                plan_id: None,
+                path: None,
+            },
+        )
+        .unwrap();
+        start_plan::execute_at_path(&rt, path, Default::default(), None, false)
+            .await
+            .unwrap();
+    };
+    start(rt.clone()).await;
+    assert_eq!(rt.park_executing_plan().unwrap().as_deref(), Some(id));
+    let resume = || {
+        let restored = PlanRuntime::new_with_session_id("project", "sid");
+        restored.set_max_code_review_rounds(0);
+        restored
+            .attach_from_resume_state(ResumeControlState {
+                seen_plan_current: true,
+                mode: Some(AgentMode::Chat),
+                active_plan: rt.active_plan(),
+            })
+            .unwrap();
+        restored
+    };
+    let restored = resume();
+    start(restored.clone()).await;
+    let update = update_plan::UpdatePlanArgs::from_json(&serde_json::json!({
+        "plan_id":id, "path":default, "ops":[{"kind":"set_status","id":"t1","status":"completed"}]
+    }))
+    .unwrap();
+    update_plan::execute(&restored, update).await.unwrap();
+    assert_eq!(
+        read_plan(&external).unwrap().frontmatter.state,
+        PlanFileState::Completed
+    );
+    std::fs::rename(&external, home.join("moved.plan.md")).unwrap();
+    assert!(resume().active_plan().is_none());
+    assert_eq!(std::fs::read(default).unwrap(), before);
+    cleanup_home(&home);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn plan_tools_keep_one_binding_through_a_directory_symlink() {
+    use crate::core::tools::plan_tool::start_plan::{self, StartPlanArgs};
+    use std::os::unix::fs::symlink;
+
+    let _guard = home_lock().lock().unwrap();
+    let home = setup_isolated_home();
+    let rt = PlanRuntime::new("aliases");
+    rt.enter_plan().unwrap();
+    std::fs::create_dir(home.join("docs")).unwrap();
+    symlink(home.join("docs"), home.join("alias")).unwrap();
+    let alias = "~/alias/nested/shared.plan.md";
+    let mut args = good_args_with_todo();
+    args.path = Some(alias.into());
+    let created = create_plan::execute(&rt, args).unwrap();
+    let target =
+        crate::infra::platform::canonicalize(&home.join("docs/nested/shared.plan.md")).unwrap();
+    assert_eq!(rt.active_plan_path().as_ref(), Some(&target));
+
+    let update = update_plan::UpdatePlanArgs::from_json(&serde_json::json!({
+        "path":alias, "ops":[{"kind":"upsert","id":"t1","content":"revised"}]
+    }))
+    .unwrap();
+    let updated = update_plan::execute(&rt, update).await.unwrap();
+    assert_eq!(updated["path"], created["path"]);
+    assert_eq!(rt.active_plan_path().as_ref(), Some(&target));
+    let start = StartPlanArgs {
+        plan_id: None,
+        path: Some(alias.into()),
+    };
+    assert_eq!(
+        start_plan::resolve_target_plan_path(&rt, &start).unwrap(),
+        target
+    );
+    assert_eq!(
+        read_plan(&target).unwrap().frontmatter.todos[0].content,
+        "revised"
+    );
+    cleanup_home(&home);
+}
+
+#[tokio::test]
 async fn same_project_plan_handoff_keeps_one_file_and_excludes_the_old_planner() {
     use crate::core::tools::plan_tool::start_plan::{self, StartPlanArgs};
     let _g = home_lock().lock().unwrap();
@@ -18,6 +151,7 @@ async fn same_project_plan_handoff_keeps_one_file_and_excludes_the_old_planner()
     let target = start_plan::resolve_target_plan_path(
         &coder,
         &StartPlanArgs {
+            path: None,
             plan_id: Some(approved.frontmatter.plan_id.clone()),
         },
     )
@@ -392,27 +526,45 @@ fn completed_plan_keeps_chat_session_mode_and_active_path() {
 }
 
 #[test]
-fn plan_mode_raw_edit_blocked_for_plan_files_in_planning_and_executing() {
+fn raw_edit_protects_the_execution_target_only() {
     let _g = home_lock().lock().unwrap();
     let home = setup_isolated_home();
     let rt = PlanRuntime::new("session-a");
     write_disk_plan("guarded", PlanFileState::Planning);
     let plan_path = plan_path_for_id("guarded").unwrap();
+    let can_edit = |target: &std::path::Path| {
+        use crate::core::plan_runtime::safety::{enforce_write_path_policy, SubagentKind};
+        let executing = rt.active_plan().filter(ActivePlan::is_executing);
+        enforce_write_path_policy(
+            rt.mode(),
+            executing.as_ref().map(|plan| plan.path.as_path()),
+            SubagentKind::User,
+            target,
+            rt.project_root().as_deref(),
+            None,
+            true,
+        )
+        .is_ok()
+    };
 
     assert_eq!(rt.mode(), AgentMode::Chat);
-    assert!(rt.allow_raw_edit_to_path(&plan_path));
+    assert!(can_edit(&plan_path));
 
     rt.enter_plan().unwrap();
-    assert!(!rt.allow_raw_edit_to_path(&plan_path));
+    assert!(can_edit(&plan_path));
 
     rt.exit_plan().unwrap();
     rt.build_plan("guarded", None, false).unwrap();
-    assert!(!rt.allow_raw_edit_to_path(&plan_path));
+    assert!(!can_edit(&plan_path));
 
     let other = home.join(".tomcat").join("notes.md");
     std::fs::create_dir_all(other.parent().unwrap()).unwrap();
     std::fs::write(&other, "ok").unwrap();
-    assert!(rt.allow_raw_edit_to_path(&other));
+    assert!(can_edit(&other));
+    rt.enter_plan().unwrap();
+    assert!(!can_edit(&plan_path));
+    assert!(can_edit(&home.join("docs/other.plan.md")));
+    assert_eq!(rt.active_plan_path(), Some(plan_path));
     cleanup_home(&home);
 }
 
@@ -424,10 +576,7 @@ fn plan_build_atomic_rollback_on_write_failure() {
     write_disk_plan("rollback", PlanFileState::Planning);
 
     let plan_path = plan_path_for_id("rollback").unwrap();
-    let lock_path = plan_path.with_file_name(format!(
-        "{}.lock",
-        plan_path.file_name().unwrap().to_string_lossy()
-    ));
+    let lock_path = crate::core::plan_runtime::file_store::lock_path_for(&plan_path).unwrap();
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)

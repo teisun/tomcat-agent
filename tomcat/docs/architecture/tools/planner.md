@@ -12,6 +12,7 @@
 
 | 命令 / 事件 | 会话模式 | 计划文件 | transcript |
 |---|---|---|---|
+| `mode_switch({mode})` | 用户明确要求的 `chat` 或 `plan`，默认先确认 | 不改 | 变化时写 `session.agent_mode.changed` |
 | `/plan` | `Chat → Plan` | 不改 | `session.agent_mode.changed { agentMode: "plan" }` |
 | `/plan exit` | `Plan → Chat` | 不改 | `session.agent_mode.changed { agentMode: "chat" }` |
 | `/plan build [target]` | 若当前 Plan，则 `Plan → Chat` | `planning|pending → executing` | `plan.build`；必要时一条 mode changed |
@@ -29,15 +30,15 @@ CLI 显示 `u[Chat]>` 或 `u[Plan]>`，Chat 绑定 executing/pending 计划时�
 ```text
 宿主自定义参数 → tomcat acp → 握手确认 → new/load 应用 → 标准 configOptions
                                              │
-planner（Plan）→ 保存/评审 → 人工批准 → coder（Chat）start_plan(plan_id)
+planner（Plan）→ 保存/评审 → 人工批准 → coder（Chat）start_plan({path})
                                              └─ 更新同一 PlanFile
 ```
 
-ACP 使用 `agent_mode`、`plan_review`、`question_policy`、`plan_start` 四个标准 config options，分别对应 CLI `--mode`、`--plan-review`、`--question-policy`、`--plan-start`。模式值只有 chat/plan；启动未指定模式时恢复已保存模式，新会话默认 Chat。交互策略属于当前控制连接，不属于计划文件；重绑时回到新连接的启动配置或默认 ask/manual/ask。
+ACP 使用 `agent_mode`、`plan_review`、`question_policy`、`plan_start` 和 `mode_switch`，分别对应 CLI `--mode`、`--plan-review`、`--question-policy`、`--plan-start` 和 `--mode-switch`。后者只控制切换确认，不改变模式或开工策略。模式值只有 chat/plan；启动未指定模式时恢复已保存模式，新会话默认 Chat。交互策略属于当前控制连接，不属于计划文件；重绑时回到新连接的启动配置或默认 ask/manual/ask/ask。
 
 `start_plan` 是现有 `/plan build` 生命周期的工具入口，不是第三种模式：Chat 直接按已获授权的目标开工；Plan 默认再询问，显式 `--plan-start=auto` 才省略这一问。保存或自动评审不等于要求实施，仍只有收到明确实施任务时才调用它。开工后照常受工具权限控制。
 
-同机、同 HOME、标准 plans 目录内可从路径读取 `plan_id` 再交接，不增加路径参数或哈希协议。执行归属优先按 session_id 判定；旧 planner 恢复后不能绑定或停放另一 coder 的执行中计划。详情见 [update_plan](./update-plan.md)、[create_plan](./create-plan.md) 与 [共享服务接入](../shared-serve-and-acp-host-integration.md)。
+计划可保存在任意获权路径。跨会话交接外部计划直接传文件路径，不按 ID 复制回默认目录。执行归属优先按 session_id 判定；旧 planner 恢复后不能绑定或停放另一 coder 的执行中计划。详情见 [update_plan](./update-plan.md)、[create_plan](./create-plan.md) 与 [共享服务接入](../shared-serve-and-acp-host-integration.md)。
 
 一体化智能体可在同一任务内写计划、评审并实施；后续任务若仍携带 `--mode=plan`，new/load 会重新进入 Plan。本轮不额外扩展跨任务续接语义。
 
