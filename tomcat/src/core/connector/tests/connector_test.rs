@@ -411,6 +411,11 @@ fn create_and_start_reuses_the_cached_registry_and_is_idempotent() {
     let first = ConnectorRegistry::create_and_start(&cfg, None).expect("first registry");
     let second = ConnectorRegistry::create_and_start(&cfg, None).expect("second registry");
     assert!(Arc::ptr_eq(&first, &second));
+    let previous = Arc::downgrade(&first);
+    drop((first, second));
+    assert!(previous.upgrade().is_none());
+    let reopened = ConnectorRegistry::create_and_start(&cfg, None).unwrap();
+    assert!(!previous.ptr_eq(&Arc::downgrade(&reopened)));
 }
 
 #[tokio::test]

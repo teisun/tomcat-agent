@@ -146,7 +146,7 @@ fn register_duplicate_session_id_rejected() {
     let reg = fresh_registry();
     let _g = reg.register_root_for_test("s1").unwrap();
     let err = reg.register_root_for_test("s1").unwrap_err();
-    matches!(err, RegisterError::DuplicateSessionId(_));
+    assert!(matches!(err, RegisterError::DuplicateSessionId(_)));
 }
 
 #[tokio::test]
@@ -245,10 +245,25 @@ async fn cascade_abort_propagates_to_descendants() {
 async fn max_spawn_depth_enforced() {
     let reg = small_registry(); // max_spawn_depth = 1
     let _g = reg.register_root_for_test("root").unwrap();
-    // depth 0 → 1：允许
+    let nested = Arc::clone(&reg);
     let outcome = reg
-        .spawn_subagent_internal("root", SubagentType::PlanReviewer, |ctx| async move {
-            // 在子内部再 spawn 一层 → depth 2 应拒
+        .spawn_subagent_internal("root", SubagentType::PlanReviewer, move |ctx| async move {
+            // Test the second admission while its actual parent is still registered.
+            assert_eq!(ctx.spawn_depth, 1);
+            let result = nested.admit(
+                &ctx.child_session_id,
+                SubagentType::PlanReviewer,
+                1,
+                None,
+                &[],
+            );
+            assert!(matches!(
+                result,
+                Err(SpawnError::DepthExceeded {
+                    parent_depth: 1,
+                    max: 1
+                })
+            ));
             SubagentOutcome {
                 child_session_id: ctx.child_session_id,
                 subagent_type: ctx.subagent_type,
@@ -259,32 +274,7 @@ async fn max_spawn_depth_enforced() {
         .await
         .unwrap();
     assert_eq!(outcome.outcome_label, SubagentOutcomeLabel::Completed);
-
-    // 直接尝试以子 session_id 作为父 spawn —— 但子已 unregister，故先重建一个 depth=1 的 handle
-    let depth1_handle = Arc::new(AgentHandle {
-        session_id: "deep-1".to_string(),
-        subagent_type: SubagentType::PlanReviewer,
-        spawn_depth: 1,
-        parent_session_id: Some("root".into()),
-        cancel_token: Mutex::new(CancellationToken::new()),
-        children: Mutex::new(Vec::new()),
-        row: Default::default(),
-        finished: Default::default(),
-    });
-    reg.register(depth1_handle).unwrap();
-    let err = reg
-        .spawn_subagent_internal("deep-1", SubagentType::PlanReviewer, |ctx| async move {
-            SubagentOutcome {
-                child_session_id: ctx.child_session_id,
-                subagent_type: ctx.subagent_type,
-                outcome_label: SubagentOutcomeLabel::Completed,
-                error_message: None,
-            }
-        })
-        .await
-        .unwrap_err();
-    matches!(err, SpawnError::DepthExceeded { .. });
-    reg.unregister("deep-1");
+    assert_eq!(reg.active_count(), 1);
 }
 
 #[tokio::test]
@@ -683,7 +673,7 @@ async fn parent_aborted_blocks_new_spawn() {
         })
         .await
         .unwrap_err();
-    matches!(err, SpawnError::ParentAborted(_));
+    assert!(matches!(err, SpawnError::ParentAborted(_)));
 }
 
 #[tokio::test]
@@ -772,7 +762,7 @@ async fn parent_not_found_returns_err() {
         })
         .await
         .unwrap_err();
-    matches!(err, SpawnError::ParentNotFound(_));
+    assert!(matches!(err, SpawnError::ParentNotFound(_)));
 }
 
 #[test]

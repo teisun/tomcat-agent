@@ -53,6 +53,7 @@ fn run_init_returns_ok() {
 #[serial(env_lock)]
 fn run_init_writes_default_model_without_legacy_llm_connection_fields() {
     with_temp_home(|| {
+        let _env = EnvVarGuard::set_many(&[("TOMCAT__LOG__LEVEL", Some("debug"))]);
         run_init().expect("init should succeed");
 
         let config_path = normalize_path(DEFAULT_CONFIG_PATH).expect("config path");
@@ -61,11 +62,11 @@ fn run_init_writes_default_model_without_legacy_llm_connection_fields() {
             !config_text.contains("provider = "),
             "generated config should not persist legacy llm.provider, got:\n{config_text}"
         );
-        assert!(
-            config_text.contains("[context]"),
-            "generated config should persist context overrides, got:\n{config_text}"
-        );
+        let saved = config_text.parse::<toml::Table>().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved["llm"].as_table().unwrap().len(), 1);
         let written: AppConfig = toml::from_str(&config_text).expect("parse generated config");
+        assert_eq!(written.serve.max_sessions, 64);
         assert_eq!(written.llm.max_concurrent_requests, 16);
         assert!(!config_text.contains("title_thinking_level"));
         assert!(!config_text.contains("compaction_thinking_level"));
@@ -77,6 +78,59 @@ fn run_init_writes_default_model_without_legacy_llm_connection_fields() {
             written.context.compaction_model, "",
             "init must not pin compaction to the chosen default, got:\n{config_text}"
         );
+    });
+}
+
+#[test]
+#[serial(env_lock)]
+fn run_init_keeps_saved_choices_and_ignores_temporary_overrides() {
+    with_temp_home(|| {
+        let path = normalize_path(DEFAULT_CONFIG_PATH).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let original = "# local settings\n[serve]\nmax_sessions=16\n[log]\nlevel='info'\n[llm]\ndefault_model='deepseek-v4-pro'\n";
+        std::fs::write(&path, original).unwrap();
+        let _env = EnvVarGuard::set_many(&[
+            ("TOMCAT__LOG__LEVEL", Some("debug")),
+            ("TOMCAT__LLM__DEFAULT_MODEL", Some("gpt-5.6")),
+        ]);
+        run_init().unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+    });
+}
+
+#[test]
+#[serial(env_lock)]
+fn config_set_on_minimal_file_creates_only_known_keys_and_rejects_bad_input() {
+    with_temp_home(|| {
+        let path = normalize_path(DEFAULT_CONFIG_PATH).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "[llm]\ndefault_model='gpt-5.4'\n").unwrap();
+        let set = |key: &str, value: &str| {
+            run_config(
+                ConfigSub::Set {
+                    key: key.into(),
+                    value: value.into(),
+                },
+                &AppConfig::default(),
+            )
+        };
+        set("log.level", "debug").unwrap();
+        set("serve.max_sessions", "32").unwrap();
+        let before = std::fs::read_to_string(&path).unwrap();
+        let saved = before.parse::<toml::Table>().unwrap();
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved["serve"].as_table().unwrap().len(), 1);
+        let cfg: AppConfig = toml::from_str(&before).unwrap();
+        assert_eq!(cfg.log.level, "debug");
+        assert_eq!(cfg.serve.max_sessions, 32);
+        for (key, value) in [
+            ("serve.max_sesions", "32"),
+            ("serve.max_sessions", "bad"),
+            ("llm.proxy", "unset"),
+        ] {
+            assert!(set(key, value).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
     });
 }
 
@@ -98,7 +152,9 @@ fn run_init_migrates_only_old_concurrency_default() {
             );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), data);
             run_init().unwrap();
-            let cfg: AppConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(text.contains("max_concurrent_requests"), value != 4);
+            let cfg: AppConfig = toml::from_str(&text).unwrap();
             assert_eq!(cfg.llm.max_concurrent_requests, expected);
         }
     });
@@ -114,15 +170,17 @@ fn run_init_migrates_legacy_llm_connection_fields_in_existing_config() {
         }
         std::fs::write(
             &config_path,
-            "[llm]\nprovider = \"openai-responses\"\ndefault_model = \"gpt-5.4\"\n",
+            "[llm]\nprovider = 'openai-responses'\napi_base='legacy'\napi_key_env='OLD_KEY'\ndefault_model = 'gpt-5.4'\n",
         )
         .expect("write legacy config");
 
         run_init().expect("init should migrate legacy llm connection fields");
         let config_text = std::fs::read_to_string(&config_path).expect("config text");
         assert!(
-            !config_text.contains("provider = "),
-            "init should drop legacy llm.provider from rewritten config, got:\n{config_text}"
+            !["provider", "api_base", "api_key_env"]
+                .iter()
+                .any(|key| config_text.contains(key)),
+            "init should drop legacy connection fields, got:\n{config_text}"
         );
         let models_path = crate::core::llm::ModelCatalog::default_user_path(&AppConfig::default())
             .expect("models path");

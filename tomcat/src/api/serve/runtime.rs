@@ -158,6 +158,7 @@ impl ServeConnection {
     pub(super) fn begin_disconnect(&self) {
         self.lifetime.cancel();
         self.close_child_view();
+        self.settings_connector.lock().take();
         for slot in self.registry.slots() {
             if *slot.controller.lock() == Some(self.connection_id) {
                 self.ask_question

@@ -25,9 +25,11 @@ pub(crate) use console::prepare_console;
 pub use console::ASYNC_PRINT_DURING_INPUT;
 pub use environment::EnvironmentSnapshot;
 pub use executable::{find_executable, resolve_program};
-pub(crate) use fs::{handle_at_path, is_lock_contended, is_transient_rename_error};
+pub(crate) use fs::{
+    create_file_atomic, handle_at_path, is_lock_contended, is_transient_rename_error,
+};
 pub use fs::{
-    mode_bits, open_no_follow, read_file_utf8, replacement_temp_file, same_file, set_create_mode,
+    mode_bits, open_no_follow, read_file_utf8, same_file, set_create_mode,
     set_private_file_permissions, write_file_atomic, write_file_atomic_with,
     write_private_file_atomic, PermissionSnapshot, NULL_DEVICE,
 };

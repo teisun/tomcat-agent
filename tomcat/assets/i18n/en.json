@@ -479,7 +479,6 @@
   "agentRegistry.internal": "Internal child-spawn error: {detail}",
   "agentRegistry.duplicate": "session_id {id} already exists",
   "configTool.serialize": "Could not serialize config_set result: {detail}",
-  "planStore.noParent": "Plan path has no parent directory",
   "instructions.denied": "Reading is blocked by a Deny rule: {reason}",
   "instructions.outsideRoot": "Path is outside the resource root",
   "instructions.invalidPath": "Invalid path",

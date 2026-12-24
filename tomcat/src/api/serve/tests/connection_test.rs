@@ -986,6 +986,57 @@ fn shared_runtime(max_sessions: usize) -> (Arc<runtime::ServeRuntime>, tempfile:
 }
 
 #[tokio::test]
+#[serial(env_lock)]
+async fn shared_stdio_exits_only_after_last_session_is_closed() {
+    let _key = install_test_api_key();
+    let (runtime, work) = shared_runtime(2);
+    let pid_file = configure_stdio_fixture(work.path());
+    let (state, _) = connect(&runtime);
+    new_shared(&state, work.path(), "first").await;
+    let first = runtime
+        .registry
+        .get(&state.active_session_id().unwrap())
+        .unwrap();
+    let registry = first
+        .ctx
+        .global_services
+        .connector_registry
+        .as_ref()
+        .unwrap();
+    let pid = ready_stdio_pid(registry, &pid_file).await;
+    new_shared(&state, work.path(), "second").await;
+    let second = runtime
+        .registry
+        .get(&state.active_session_id().unwrap())
+        .unwrap();
+    assert_ne!(first.session_id, second.session_id);
+    let shared = second
+        .ctx
+        .global_services
+        .connector_registry
+        .as_ref()
+        .unwrap();
+    assert!(Arc::ptr_eq(registry, shared));
+    cleanup_session_slot(&runtime, &first, SlotCleanup::Close)
+        .await
+        .unwrap();
+    drop(first);
+    assert_eq!(ready_stdio_pid(shared, &pid_file).await, pid);
+    let manager = shared.mcp_manager();
+    let tool = manager.tool_defs("fake")[0].model_name.clone();
+    manager
+        .call_tool("fake", &tool, serde_json::json!({}))
+        .await
+        .unwrap();
+    drop(manager);
+    cleanup_session_slot(&runtime, &second, SlotCleanup::Close)
+        .await
+        .unwrap();
+    drop(second);
+    wait_for_stdio_exit(pid).await;
+}
+
+#[tokio::test]
 #[ignore = "manual isolated memory measurement"]
 async fn measure_idle_slots() {
     let _key = install_test_api_key();

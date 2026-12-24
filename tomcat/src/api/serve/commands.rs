@@ -2671,10 +2671,10 @@ pub(crate) async fn handle_command(
                     return Ok(());
                 }
             };
-            let manager = connector.mcp_manager();
             let login_key = config_key.clone();
             tokio::spawn(async move {
-                if let Err(error) = manager.login_server(&login_key).await {
+                // Keep this login visible to cancellation and logout across workspace changes.
+                if let Err(error) = connector.mcp_manager().login_server(&login_key).await {
                     warn!(config_key = %login_key, error = %error, "connector OAuth login failed");
                 }
             });
@@ -3099,11 +3099,17 @@ fn resolve_connector_registry_for_context(
     let workspace_root = connector_context_workspace_root(context)?;
     // ConnectorRegistry owns the process-wide identity cache. Settings and chat
     // both resolve through it, keyed by the explicit workspace context.
-    ConnectorRegistry::create_and_start_with_environment(
+    let registry = ConnectorRegistry::create_and_start_with_environment(
         &state.cfg,
         workspace_root.as_deref(),
         state.child_environment(),
-    )
+    )?;
+    let mut current = state.settings_connector.lock();
+    // A command racing EOF must not reattach a registry after disconnect.
+    if !state.is_closed() {
+        *current = Some(registry.clone());
+    }
+    Ok(registry)
 }
 
 fn save_task_selection(

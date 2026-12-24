@@ -54,6 +54,48 @@ async fn wait_for_line(
 
 #[tokio::test]
 #[serial(env_lock)]
+async fn settings_without_a_session_share_stdio_until_disconnect() {
+    let work = tempfile::tempdir().unwrap();
+    let cfg = serve_test_config(work.path(), "http://127.0.0.1:1");
+    let pid_file = configure_stdio_fixture(work.path());
+    let (writer, buffer) = spawn_buffered_writer(&cfg.serve);
+    let state = ServeState::new(
+        cfg.clone(),
+        write_test_config(&cfg),
+        writer,
+        build_shared_model_prefs(&cfg).unwrap(),
+    )
+    .unwrap();
+    state.initialized.store(true, Ordering::SeqCst);
+    let mut first_pid = None;
+    for id in ["first", "second"] {
+        handle_command(
+            state.clone(),
+            ServeCommand::ListConnectors {
+                id: Some(id.into()),
+                context: ConnectorContext::default(),
+            },
+        )
+        .await
+        .unwrap();
+        let lines = wait_for_line(&buffer, |line| line["id"] == id).await;
+        let response = lines.iter().find(|line| line["id"] == id).unwrap();
+        assert_eq!(response["success"], true, "{response}");
+        let registry = state.settings_connector.lock().clone().unwrap();
+        let pid = ready_stdio_pid(&registry, &pid_file).await;
+        if let Some(previous) = first_pid {
+            assert_eq!(response["payload"]["connectors"][0]["state"], "connected");
+            assert_eq!(pid, previous);
+        }
+        first_pid = Some(pid);
+    }
+    assert_eq!(state.registry.len(), 0);
+    state.disconnect().await.unwrap();
+    wait_for_stdio_exit(first_pid.unwrap()).await;
+}
+
+#[tokio::test]
+#[serial(env_lock)]
 async fn serve_initialize_control_request_sets_ready_state() {
     let _api_key = install_test_api_key();
     let (state, buffer, _temp, _slot) = build_initialized_state_with_streams(vec![]).await;

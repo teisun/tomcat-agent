@@ -12,14 +12,13 @@
 //! 当前 `schema_version = 1`；未来升级在 `read_plan` 中按版本分支。
 
 use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::infra::platform::{create_file_atomic, write_file_atomic};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
 
 use super::safety::assert_plan_id_safe_for_disk;
 
@@ -397,30 +396,18 @@ pub(super) fn read_plan_with_modified_at(
     Ok((read_plan_file(file)?, modified_at_ms))
 }
 
-fn stage_plan(path: &Path, serialized: &str) -> Result<NamedTempFile, PlanError> {
-    let parent = path.parent().ok_or_else(|| {
-        PlanError::Io(std::io::Error::new(
+fn plan_write_error(error: crate::AppError) -> PlanError {
+    match error {
+        crate::AppError::Io(e) => PlanError::Io(e),
+        other => PlanError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            crate::infra::i18n::tr("planStore.noParent", &[]),
-        ))
-    })?;
-    std::fs::create_dir_all(parent).map_err(PlanError::Io)?;
-    // Keep replacements private while staging. Only new plans use the process umask.
-    let (mut file, original_permissions) =
-        crate::infra::platform::replacement_temp_file(parent, path)?;
-    file.write_all(serialized.as_bytes())?;
-    if let Some(permissions) = original_permissions {
-        file.as_file().set_permissions(permissions)?;
+            other.to_string(),
+        )),
     }
-    file.as_file().sync_all()?;
-    Ok(file)
 }
 
 fn write_serialized_plan_atomic(path: &Path, serialized: &str) -> Result<(), PlanError> {
-    stage_plan(path, serialized)?
-        .persist(path)
-        .map_err(|e| e.error)?;
-    Ok(())
+    write_file_atomic(path, serialized.as_bytes()).map_err(plan_write_error)
 }
 
 /// 读取 plan 文件（不上锁，read-only path）。
@@ -449,22 +436,18 @@ pub fn create_plan_file(
 ) -> Result<(), PlanError> {
     let serialized = serialize_plan_file(plan)?;
     with_advisory_lock(&lock_path_for(path)?, lock_timeout_ms, || {
-        stage_plan(path, &serialized)?
-            .persist_noclobber(path)
-            .map_err(|e| {
-                if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-                    PlanError::Io(std::io::Error::new(
-                        e.error.kind(),
-                        format!(
-                            "Plan already exists: {}. Choose a different name or use edit.",
-                            path.display()
-                        ),
-                    ))
-                } else {
-                    PlanError::Io(e.error)
-                }
-            })?;
-        Ok(())
+        create_file_atomic(path, serialized.as_bytes()).map_err(|error| match error {
+            crate::AppError::Io(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                PlanError::Io(std::io::Error::new(
+                    e.kind(),
+                    format!(
+                        "Plan already exists: {}. Choose a different name or use edit.",
+                        path.display()
+                    ),
+                ))
+            }
+            other => plan_write_error(other),
+        })
     })
 }
 

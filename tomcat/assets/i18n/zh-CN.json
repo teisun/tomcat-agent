@@ -479,7 +479,6 @@
   "agentRegistry.internal": "子 spawn 内部错误: {detail}",
   "agentRegistry.duplicate": "session_id {id} 已存在",
   "configTool.serialize": "序列化 config_set 结果失败: {detail}",
-  "planStore.noParent": "plan 路径无父目录",
   "instructions.denied": "被 Deny 规则禁止读取：{reason}",
   "instructions.outsideRoot": "路径超出资源根",
   "instructions.invalidPath": "非法路径",

@@ -114,9 +114,9 @@ fn plan_file_missing_required_field_returns_error() {
     let yaml_missing_plan_id =
         "---\ngoal: g\nstate: planning\ncreated_at: t\nschema_version: 1\ntodos: []\n---\n";
     let err = parse_plan_file(yaml_missing_plan_id).expect_err("缺 plan_id 应失败");
-    matches!(
-        err,
-        PlanError::YamlParse(_) | PlanError::MissingField { .. }
+    assert!(
+        matches!(&err, PlanError::YamlParse(message) if message.contains("plan_id")),
+        "expected a missing plan_id during YAML deserialization, got {err:?}"
     );
 
     let yaml_empty_plan_id =

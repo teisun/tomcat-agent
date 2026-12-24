@@ -38,7 +38,8 @@ pub fn read_file_utf8(path: &Path) -> Result<String, AppError> {
     String::from_utf8(bytes).map_err(|e| AppError::Config(e.to_string()))
 }
 
-/// 原子写入文件：先写临时文件再重命名，避免写入中途崩溃导致文件损坏。
+/// 同目录写入临时文件并原子替换。Unix 替换保留原有读、写、执行位，
+/// 新建文件由 umask 决定权限。
 ///
 /// # Arguments
 /// * `path` - 目标文件路径。
@@ -78,11 +79,32 @@ pub fn write_private_file_atomic(path: &Path, content: &[u8]) -> Result<(), AppE
     })
 }
 
+/// Publish a complete new file, preserving `AlreadyExists` if another creator wins.
+pub(crate) fn create_file_atomic(path: &Path, content: &[u8]) -> Result<(), AppError> {
+    stage_file(path, false, |writer| {
+        writer.write_all(content).map_err(AppError::Io)
+    })?
+    .persist_noclobber(path)
+    .map_err(|e| AppError::Io(e.error))
+}
+
 fn write_atomic(
     path: &Path,
     private: bool,
     write: impl FnOnce(&mut BufWriter<std::fs::File>) -> Result<(), AppError>,
 ) -> Result<(), AppError> {
+    let mut tmp = stage_file(path, private, write)?;
+    std::fs::rename(&tmp, path)?;
+    // The temporary name is now free. Never unlink a file that reuses it.
+    tmp.disable_cleanup(true);
+    Ok(())
+}
+
+fn stage_file(
+    path: &Path,
+    private: bool,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<(), AppError>,
+) -> Result<tempfile::TempPath, AppError> {
     let parent = path
         .parent()
         .ok_or_else(|| AppError::Config(crate::infra::i18n::tr("platform.noParent", &[])))?;
@@ -91,64 +113,45 @@ fn write_atomic(
     let tmp = parent.join(format!(".{file_name}.{}.tmp", Uuid::new_v4()));
     let mut options = std::fs::OpenOptions::new();
     options.create_new(true).write(true);
-    if private {
-        set_create_mode(&mut options, 0o600);
-    }
-    let file = options.open(&tmp).map_err(AppError::Io)?;
-    let result = (|| {
-        if private {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                // 创建模式受 umask 约束；按句柄补回属主权限，不重新解析临时路径。
-                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-            }
-            // Windows 没有创建时的权限位：在写入第一个字节之前换掉 DACL。
-            #[cfg(windows)]
-            set_private_file_permissions(&tmp)?;
-        }
-        let mut writer = BufWriter::new(file);
-        write(&mut writer)?;
-        writer.flush().map_err(AppError::Io)?;
-        writer.get_ref().sync_all().map_err(AppError::Io)?;
-        drop(writer);
-        std::fs::rename(&tmp, path).map_err(AppError::Io)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
-}
-
-/// 在 `dir` 中为原子替换 `target` 创建临时文件，并返回写完内容后要套用的权限。
-///
-/// Unix：替换已有文件时，临时文件在写入期间保持私有，写完后恢复目标原有的权限位；
-/// 新建文件按 0666 创建，由进程 umask 决定最终权限。Windows 使用默认临时文件，不返回权限。
-pub fn replacement_temp_file(
-    dir: &Path,
-    target: &Path,
-) -> io::Result<(tempfile::NamedTempFile, Option<std::fs::Permissions>)> {
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut builder = tempfile::Builder::new();
-        let mode = match std::fs::metadata(target) {
+    use std::os::unix::fs::PermissionsExt;
+    #[cfg(unix)]
+    let original = if private {
+        None
+    } else {
+        match std::fs::metadata(path) {
+            // Never transfer setuid/setgid to a replacement with different contents.
             Ok(meta) => Some(std::fs::Permissions::from_mode(
                 meta.permissions().mode() & 0o777,
             )),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                builder.permissions(std::fs::Permissions::from_mode(0o666));
-                None
-            }
-            Err(e) => return Err(e),
-        };
-        Ok((builder.tempfile_in(dir)?, mode))
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    #[cfg(unix)]
+    if private || original.is_some() {
+        set_create_mode(&mut options, 0o600);
     }
-    #[cfg(not(unix))]
-    {
-        let _ = target;
-        Ok((tempfile::NamedTempFile::new_in(dir)?, None))
+    let file = options.open(&tmp)?;
+    let tmp = tempfile::TempPath::try_from_path(tmp)?;
+    #[cfg(unix)]
+    if private || original.is_some() {
+        // Restore owner access even under a restrictive umask, using the open handle.
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
+    #[cfg(windows)]
+    if private {
+        set_private_file_permissions(&tmp)?;
+    }
+    let mut writer = BufWriter::new(file);
+    write(&mut writer)?;
+    writer.flush()?;
+    #[cfg(unix)]
+    if let Some(permissions) = original {
+        writer.get_ref().set_permissions(permissions)?;
+    }
+    writer.get_ref().sync_all()?;
+    Ok(tmp)
 }
 
 /// 只读打开文件或目录，最后一级是链接时不跟随、直接报 IO 错误。

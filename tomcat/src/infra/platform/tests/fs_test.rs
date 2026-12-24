@@ -154,6 +154,50 @@ fn temp_files(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+#[cfg(unix)]
+#[test]
+fn atomic_write_preserves_modes_and_uses_umask_for_new_files() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("script");
+    let mode = || fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+    let control = fs::File::create(dir.path().join("control")).unwrap();
+    super::write_file_atomic(&path, b"initial").unwrap();
+    assert_eq!(
+        mode(),
+        control.metadata().unwrap().permissions().mode() & 0o777
+    );
+    for expected in [0o755, 0o600] {
+        fs::set_permissions(&path, Permissions::from_mode(expected)).unwrap();
+        super::write_file_atomic_with(&path, |writer| {
+            let temps = temp_files(dir.path());
+            assert_eq!(temps.len(), 1);
+            assert_private(&temps[0]);
+            writer.write_all(b"updated")?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(mode(), expected);
+        assert_eq!(fs::read(&path).unwrap(), b"updated");
+    }
+}
+
+#[test]
+fn failed_stream_keeps_original_and_cleans_up_staged_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("document");
+    std::fs::write(&path, "original").unwrap();
+    let result = super::write_file_atomic_with(&path, |writer| {
+        writer.write_all(b"partial")?;
+        Err(AppError::Config("cancelled".into()))
+    });
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"original");
+    assert!(temp_files(dir.path()).is_empty());
+}
+
 fn assert_private_write(dir: &Path) {
     let path = dir.join(".env");
 

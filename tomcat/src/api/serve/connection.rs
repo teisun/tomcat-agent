@@ -31,6 +31,9 @@ pub(crate) struct ServeConnection {
     source: RwLock<Option<crate::core::session::SessionOrigin>>,
     selection: RwLock<Selection>,
     pub(super) child_view: parking_lot::Mutex<Option<(String, String)>>,
+    // Settings can manage a workspace without opening a chat session.
+    pub(super) settings_connector:
+        parking_lot::Mutex<Option<Arc<crate::core::connector::ConnectorRegistry>>>,
 }
 
 // A command uses its connection's output/selection and the shared runtime's resources.
@@ -92,6 +95,7 @@ impl ServeConnection {
             source: RwLock::new(source),
             selection: RwLock::new(Selection::default()),
             child_view: Default::default(),
+            settings_connector: Default::default(),
         });
         connection
             .connections

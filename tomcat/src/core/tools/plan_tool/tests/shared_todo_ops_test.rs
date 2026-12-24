@@ -11,10 +11,10 @@ fn from_json_helpers_reject_bad_args() {
         "todos": [],
     }))
     .expect_err("plan_id 旧字段应被拒");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
     let err = update_plan::UpdatePlanArgs::from_json(&serde_json::json!({"ops": "not_array"}))
         .expect_err("ops 必须是数组");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
     let args = todos::TodosArgs::from_json(&serde_json::json!({"draft":"body"})).unwrap();
     assert!(args.ops.is_empty());
     assert_eq!(args.draft.as_deref(), Some("body"));
@@ -88,7 +88,7 @@ fn shared_todo_ops_replace_requires_upsert_only() {
         true,
     )
     .expect_err("replace=true 仅允许 upsert");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }
 
 #[test]

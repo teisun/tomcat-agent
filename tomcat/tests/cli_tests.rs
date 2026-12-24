@@ -1309,10 +1309,10 @@ fn test_init_creates_config_file_in_temp_dir() {
         )));
     assert!(config_path.exists(), "config file should be created");
     let content = fs::read_to_string(&config_path).unwrap();
-    assert!(
-        content.contains("[log]"),
-        "config should contain [log] section"
-    );
+    let saved = content.parse::<toml::Table>().unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved["llm"].as_table().unwrap().len(), 1);
+    assert!(saved["llm"]["default_model"].is_str());
     assert!(models_path.exists(), "models.toml should be created");
     assert_init_default_is_a_written_model(&config_path, &models_path);
 }

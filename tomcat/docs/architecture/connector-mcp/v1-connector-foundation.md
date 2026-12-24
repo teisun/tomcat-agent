@@ -150,7 +150,9 @@ PreSpawn 信任检查（spawn 前唯一关卡，默认无感放行）
 | Connecting | 握手超时 / 进程立即退出 | Failed | 启动期后台任务有限退避；该 server 缺席工具面 | 起不来就记错误，不卡住 agent。 |
 | Ready | 传输断裂（EOF/管道断） | Disconnected | 先撤销 `plugin_id="mcp:{server}"` 的已注册工具，再标记失效；**不 replay**在途调用 | 断了先把失效工具从菜单撤下，别让模型点一个必失败的工具。 |
 | Disconnected | 用户 `/connector test` 或 `/connector reload` | Ready | 重新 `tools/list`，再重新注册工具 | 显式重连时重新取工具，工具可能更新。 |
-| any | 会话关闭 / `McpManager` Drop | (terminated) | 释放 rmcp `RunningService`；Tomcat 未额外配置进程组或行长上限 | 生命周期交给协议库，Tomcat 不重复造一套进程管理。 |
+| any | 最后一个使用者释放 `McpManager` | (terminated) | `Drop` 关闭连接并回收本地 stdio 子进程 | 其他会话仍在使用时，关闭一个会话不会中断共享连接。 |
+
+同一项目、同一配置的会话共享 `ConnectorRegistry`。进程级缓存只保留弱引用，查找时复用存活的实例。即使尚未打开会话，设置页所在的 `ServeConnection` 也能持有最近访问的一个项目的注册表。切换项目会替换它，断开连接会释放它。在途操作结束且所有持有者都释放后，本地 MCP 进程退出。再次打开项目会按需重新启动。ACP 会话私有的 MCP 仍由对应会话单独管理。
 
 ---
 

@@ -633,6 +633,37 @@ async fn edit_file_success() {
     let _ = std::fs::remove_dir(&dir);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn edit_file_preserves_script_execute_bits() {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = crate::infra::platform::canonicalize(temp.path()).unwrap();
+    let path = dir.join("run.sh");
+    fs::write(&path, "#!/bin/sh\necho old\n").unwrap();
+    fs::set_permissions(&path, Permissions::from_mode(0o755)).unwrap();
+    let exec = DefaultPrimitiveExecutor::new(
+        temp_primitive_config(&dir),
+        Arc::new(AllowAllConfirmation),
+        Arc::new(TracingAuditRecorder),
+        make_gate(&dir),
+    );
+    let edits = vec![edit_seg("echo old", "echo updated", false)];
+    exec.edit_file(&path.to_string_lossy(), edits, "p1")
+        .await
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "#!/bin/sh\necho updated\n"
+    );
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}
+
 #[tokio::test]
 async fn edit_file_with_cancel_skips_disk_write() {
     let dir = tempfile::tempdir().expect("tempdir");

@@ -62,7 +62,8 @@ fn call(name: &str, arguments: serde_json::Value) -> ToolCallInfo {
 async fn real_tool_entries_preserve_progress_and_session_stop_isolation() {
     for name in ["tool_call", "tool_run_code"] {
         for stop in [false, true] {
-            let (temp, cfg, manager, log) = vm_fixture(300).await;
+            let (temp, cfg, owner, log) = vm_fixture(300).await;
+            let manager = owner.mcp_manager();
             let registry = ConnectorRegistry::new(&cfg, None).unwrap();
             assert!(Arc::ptr_eq(&manager, &registry.mcp_manager()));
             let cancel = CancellationToken::new();

@@ -35,7 +35,11 @@ pub(crate) fn run_init() -> Result<(), AppError> {
     }
 
     let mut cfg = if config_existed {
-        load_config(Some(&config_file))?
+        // The wizard's preselection may be accepted non-interactively. Use only
+        // the saved choice, even if the shell overrides the default model.
+        let saved = crate::infra::config::load_config_toml_file(&config_file)?;
+        validate_config(&saved)?;
+        saved
     } else {
         AppConfig::default()
     };
@@ -44,23 +48,7 @@ pub(crate) fn run_init() -> Result<(), AppError> {
     let model_choice =
         crate::api::cli::init_model_wizard::run_model_wizard(&mut cfg, &model_catalog)?;
 
-    if let Some(parent) = config_file.parent() {
-        std::fs::create_dir_all(parent).map_err(AppError::Io)?;
-    }
-    // Only init migrates the old serialized default. Don't persist a shell override.
-    let mut migrated_concurrency = false;
-    if config_existed {
-        let saved = crate::infra::config::load_config_toml_file(&config_file)?;
-        migrated_concurrency = saved.llm.max_concurrent_requests == 4;
-        cfg.llm.max_concurrent_requests = if migrated_concurrency {
-            16
-        } else {
-            saved.llm.max_concurrent_requests
-        };
-    }
-    let toml_str = toml::to_string_pretty(&cfg).map_err(|e| AppError::Config(e.to_string()))?;
-    std::fs::write(&config_file, toml_str).map_err(AppError::Io)?;
-    if migrated_concurrency {
+    if crate::infra::config::write_init_model(&config_file, &model_choice.entry.id)? {
         println!("{}", tr("cli.init.concurrencyMigrated", &[]));
     }
 

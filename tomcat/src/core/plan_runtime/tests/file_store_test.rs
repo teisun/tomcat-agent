@@ -64,6 +64,8 @@ fn concurrent_creators_never_replace_a_plan_or_leave_local_locks() {
         [a.join().unwrap(), b.join().unwrap()]
     });
     assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert!(results.iter().any(|r| matches!(r, Err(PlanError::Io(e))
+        if e.kind() == std::io::ErrorKind::AlreadyExists && e.to_string().contains("Plan already exists"))));
     let saved = read_plan(&path).unwrap();
     assert_eq!(
         saved.body.trim(),
@@ -102,7 +104,7 @@ fn write_plan_writes_and_reads_back_atomically() {
         .collect();
     let leftover_tmp: Vec<_> = entries
         .iter()
-        .filter(|name| name.contains(".tmp."))
+        .filter(|name| name.ends_with(".tmp"))
         .collect();
     assert!(
         leftover_tmp.is_empty(),

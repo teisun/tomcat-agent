@@ -31,8 +31,9 @@ fn resolve_toml_key_returns_none_for_missing() {
 #[test]
 fn set_toml_key_changes_string_value() {
     let cfg = AppConfig::default();
-    let mut val = toml::Value::try_from(&cfg).unwrap();
-    let r = set_toml_key(&mut val, "log.level", "debug");
+    let defaults = toml::Value::try_from(&cfg).unwrap();
+    let mut val = toml::Value::Table(Default::default());
+    let r = set_toml_key(&mut val, &defaults, "log.level", "debug");
     assert!(r.is_ok());
     let found = resolve_toml_key(&val, "log.level").unwrap();
     assert_eq!(found.as_str().unwrap(), "debug");
@@ -41,8 +42,14 @@ fn set_toml_key_changes_string_value() {
 #[test]
 fn set_toml_key_changes_integer_value() {
     let cfg = AppConfig::default();
-    let mut val = toml::Value::try_from(&cfg).unwrap();
-    let r = set_toml_key(&mut val, "security.audit_log_retention_days", "30");
+    let defaults = toml::Value::try_from(&cfg).unwrap();
+    let mut val = toml::Value::Table(Default::default());
+    let r = set_toml_key(
+        &mut val,
+        &defaults,
+        "security.audit_log_retention_days",
+        "30",
+    );
     assert!(r.is_ok());
     let found = resolve_toml_key(&val, "security.audit_log_retention_days").unwrap();
     assert_eq!(found.as_integer().unwrap(), 30);
@@ -51,8 +58,9 @@ fn set_toml_key_changes_integer_value() {
 #[test]
 fn set_toml_key_changes_bool_value() {
     let cfg = AppConfig::default();
-    let mut val = toml::Value::try_from(&cfg).unwrap();
-    let r = set_toml_key(&mut val, "log.file_enabled", "true");
+    let defaults = toml::Value::try_from(&cfg).unwrap();
+    let mut val = toml::Value::Table(Default::default());
+    let r = set_toml_key(&mut val, &defaults, "log.file_enabled", "true");
     assert!(r.is_ok());
     let found = resolve_toml_key(&val, "log.file_enabled").unwrap();
     assert!(found.as_bool().unwrap());
@@ -61,8 +69,9 @@ fn set_toml_key_changes_bool_value() {
 #[test]
 fn set_toml_key_rejects_nonexistent_path() {
     let cfg = AppConfig::default();
-    let mut val = toml::Value::try_from(&cfg).unwrap();
-    let r = set_toml_key(&mut val, "nonexistent.key", "val");
+    let defaults = toml::Value::try_from(&cfg).unwrap();
+    let mut val = toml::Value::Table(Default::default());
+    let r = set_toml_key(&mut val, &defaults, "nonexistent.key", "val");
     assert!(r.is_err());
     let msg = r.unwrap_err().to_string();
     assert!(msg.contains(&tr_in(
@@ -75,9 +84,11 @@ fn set_toml_key_rejects_nonexistent_path() {
 #[test]
 fn set_toml_key_rejects_bad_integer() {
     let cfg = AppConfig::default();
-    let mut val = toml::Value::try_from(&cfg).unwrap();
+    let defaults = toml::Value::try_from(&cfg).unwrap();
+    let mut val = toml::Value::Table(Default::default());
     let r = set_toml_key(
         &mut val,
+        &defaults,
         "security.audit_log_retention_days",
         "not_a_number",
     );

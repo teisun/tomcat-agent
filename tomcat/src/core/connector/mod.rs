@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 use async_trait::async_trait;
 use parking_lot::RwLock;
@@ -91,10 +91,11 @@ struct ConnectorRegistryCacheKey {
     mcp: crate::infra::config::McpRuntimeConfig,
 }
 
-fn connector_registry_cache(
-) -> &'static RwLock<HashMap<ConnectorRegistryCacheKey, Arc<ConnectorRegistry>>> {
-    static CACHE: OnceLock<RwLock<HashMap<ConnectorRegistryCacheKey, Arc<ConnectorRegistry>>>> =
-        OnceLock::new();
+// Only live consumers keep transports open. The index shares their identity.
+type RegistryCache = RwLock<HashMap<ConnectorRegistryCacheKey, Weak<ConnectorRegistry>>>;
+
+fn connector_registry_cache() -> &'static RegistryCache {
+    static CACHE: OnceLock<RegistryCache> = OnceLock::new();
     CACHE.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
@@ -166,7 +167,12 @@ impl ConnectorRegistry {
         // Configured MCP remains cwd-shared: the first creator supplies its
         // environment. ACP's session-private servers must never use this cache.
         let key = connector_registry_cache_key(cfg, workspace_root)?;
-        if let Some(existing) = connector_registry_cache().read().get(&key).cloned() {
+        let cache = connector_registry_cache();
+        if let Some(existing) = cache.read().get(&key).and_then(Weak::upgrade) {
+            return Ok(existing);
+        }
+        let mut cache = cache.write();
+        if let Some(existing) = cache.get(&key).and_then(Weak::upgrade) {
             return Ok(existing);
         }
 
@@ -177,11 +183,9 @@ impl ConnectorRegistry {
             mcp: McpManager::new_with_environment(cfg, workspace_root, environment)?,
             started: AtomicBool::new(false),
         });
-        let mut cache = connector_registry_cache().write();
-        Ok(cache
-            .entry(key)
-            .or_insert_with(|| Arc::clone(&created))
-            .clone())
+        cache.retain(|_, registry| registry.strong_count() > 0);
+        cache.insert(key, Arc::downgrade(&created));
+        Ok(created)
     }
 
     /// Revoke this source in every cached workspace sharing its credential store.
@@ -194,7 +198,8 @@ impl ConnectorRegistry {
         let peers = cache
             .iter()
             .filter(|(key, _)| key.global_config_path == scope)
-            .map(|(_, registry)| registry.mcp.clone())
+            .filter_map(|(_, registry)| registry.upgrade())
+            .map(|registry| registry.mcp_manager())
             .collect();
         let result = self.mcp.logout_server_with_peers(identifier, peers);
         drop(cache);
@@ -241,13 +246,10 @@ impl ConnectorRegistry {
         let config_root = normalized_config_path(&global_mcp_path(cfg)?);
         let affected: Vec<_> = connector_registry_cache()
             .read()
-            .values()
-            .filter(|registry| {
-                registry.mcp.project_root() == Some(root)
-                    && global_mcp_path(&registry.config)
-                        .is_ok_and(|path| normalized_config_path(&path) == config_root)
-            })
-            .cloned()
+            .iter()
+            .filter(|(key, _)| key.global_config_path == config_root)
+            .filter_map(|(_, registry)| registry.upgrade())
+            .filter(|registry| registry.mcp.project_root() == Some(root))
             .collect();
         for registry in affected {
             let waiting = registry.mcp.wake_project();
@@ -351,7 +353,7 @@ impl ConnectorRegistry {
         };
         let cache = connector_registry_cache().read();
         let mut registries = Vec::new();
-        for registry in cache.values() {
+        for registry in cache.values().filter_map(Weak::upgrade) {
             // A Tomcat process can host independent AppConfig roots in tests and
             // embedded callers. A Global update crosses workspaces, not roots.
             if normalized_config_path(&global_mcp_path(&registry.config)?) != changed_global_path {
@@ -369,7 +371,7 @@ impl ConnectorRegistry {
                     continue;
                 }
             }
-            registries.push(Arc::clone(registry));
+            registries.push(registry);
         }
         drop(cache);
         for registry in registries {

@@ -1,5 +1,6 @@
 use super::{run_code, truncate_code_result_text, MAX_CODE_RESULT_TEXT_BYTES};
 use crate::core::connector::mcp::manager::{McpCallContext, McpManager, McpToolView, ServerState};
+use crate::core::connector::ConnectorRegistry;
 use crate::ext::PluginEngineConfig;
 use crate::infra::config::get_work_dir;
 use crate::AppConfig;
@@ -12,7 +13,7 @@ pub(in super::super) async fn vm_fixture(
 ) -> (
     tempfile::TempDir,
     AppConfig,
-    Arc<McpManager>,
+    Arc<ConnectorRegistry>,
     std::path::PathBuf,
 ) {
     let temp = tempfile::tempdir().unwrap();
@@ -32,11 +33,9 @@ pub(in super::super) async fn vm_fixture(
         .to_string(),
     )
     .unwrap();
-    let manager = crate::core::connector::ConnectorRegistry::new(&cfg, None)
-        .unwrap()
-        .mcp_manager();
-    manager.connect_server("fake").await.unwrap();
-    (temp, cfg, manager, events)
+    let registry = ConnectorRegistry::new(&cfg, None).unwrap();
+    registry.mcp_manager().connect_server("fake").await.unwrap();
+    (temp, cfg, registry, events)
 }
 
 async fn events(path: &std::path::Path) -> Vec<serde_json::Value> {
@@ -74,7 +73,8 @@ pub(in super::super) fn vm_limits() -> PluginEngineConfig {
 
 #[tokio::test]
 async fn code_vm_fanout_uses_independent_progress_windows_not_vm_wall_time() {
-    let (temp, cfg, manager, log) = vm_fixture(300).await;
+    let (temp, cfg, registry, log) = vm_fixture(300).await;
+    let manager = registry.mcp_manager();
     let gate = temp.path().join("release");
     let a = serde_json::json!({"label":"A", "gateFile":gate, "delayMs":900, "progressMs":40});
     let b = serde_json::json!({"label":"B", "gateFile":gate, "delayMs":900, "progressMs":40});
@@ -115,7 +115,8 @@ async fn code_vm_fanout_uses_independent_progress_windows_not_vm_wall_time() {
 
 #[tokio::test]
 async fn code_vm_polling_and_sibling_progress_cannot_renew_a_wrong_token_call() {
-    let (_temp, cfg, manager, log) = vm_fixture(300).await;
+    let (_temp, cfg, registry, log) = vm_fixture(300).await;
+    let manager = registry.mcp_manager();
     let code = r#"
 const settled = await Promise.allSettled([
   callTool('mcp__fake__capture', {label:'A', delayMs:900, progressMs:40}),
@@ -155,7 +156,8 @@ return settled.map(r => r.status === 'fulfilled'
 
 #[tokio::test]
 async fn equal_host_ids_in_two_vms_remain_isolated_on_stop_and_drop() {
-    let (temp, cfg, manager, log) = vm_fixture(300).await;
+    let (temp, cfg, registry, log) = vm_fixture(300).await;
+    let manager = registry.mcp_manager();
     for drop_caller in [false, true] {
         for index in 0..10 {
             let label_a = format!("A-{drop_caller}-{index}");
@@ -220,7 +222,8 @@ async fn equal_host_ids_in_two_vms_remain_isolated_on_stop_and_drop() {
 
 #[tokio::test]
 async fn returning_throwing_and_busy_vm_drop_reap_unawaited_children() {
-    let (temp, cfg, manager, log) = vm_fixture(300).await;
+    let (temp, cfg, registry, log) = vm_fixture(300).await;
+    let manager = registry.mcp_manager();
     for tail in [
         "return 7;",
         "throw new Error('test throw');",

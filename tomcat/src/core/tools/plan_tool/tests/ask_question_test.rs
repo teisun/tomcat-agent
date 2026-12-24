@@ -290,7 +290,7 @@ async fn ask_question_schema_bounds_questions_count() {
     )
     .await
     .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 
     let many: Vec<_> = (0..5)
         .map(|i| {
@@ -312,7 +312,7 @@ async fn ask_question_schema_bounds_questions_count() {
     )
     .await
     .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }
 
 #[tokio::test]
@@ -325,7 +325,7 @@ async fn ask_question_schema_bounds_options_count() {
     let err = ask_question::execute(&rt, &panel, &args, AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 
     let args = serde_json::json!({"questions": [{
         "id":"q1","prompt":"x","options":[
@@ -339,7 +339,7 @@ async fn ask_question_schema_bounds_options_count() {
     let err = ask_question::execute(&rt, &panel, &args, AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }
 
 #[tokio::test]
@@ -355,7 +355,7 @@ async fn ask_question_requires_exactly_one_recommended() {
     let err = ask_question::execute(&rt, &panel, &args, AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 
     let args = serde_json::json!({"questions": [{
         "id":"q1","prompt":"x","options":[
@@ -366,7 +366,7 @@ async fn ask_question_requires_exactly_one_recommended() {
     let err = ask_question::execute(&rt, &panel, &args, AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }
 
 #[tokio::test]
@@ -382,7 +382,7 @@ async fn ask_question_rejects_reserved_custom_id() {
     let err = ask_question::execute(&rt, &panel, &args, AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }
 
 #[tokio::test]
@@ -496,7 +496,7 @@ async fn ask_question_custom_text_required_when_custom_selected() {
     let err = ask_question::execute(&rt, &panel, &good_args(), AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::Internal(_));
+    assert!(matches!(err, ToolError::Internal(_)));
 }
 
 #[tokio::test]
@@ -516,7 +516,7 @@ async fn ask_question_custom_text_forbidden_otherwise() {
     let err = ask_question::execute(&rt, &panel, &good_args(), AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::Internal(_));
+    assert!(matches!(err, ToolError::Internal(_)));
 }
 
 #[tokio::test]
@@ -651,5 +651,5 @@ async fn ask_question_duplicate_question_id_rejected() {
     let err = ask_question::execute(&rt, &panel, &args, AskQuestionTermination::default())
         .await
         .unwrap_err();
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }

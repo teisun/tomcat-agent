@@ -154,7 +154,7 @@ api/chat/context.rs：装配会话服务、role dispatcher、事件投影
 | 普通子 Agent（Plan / Code Reviewer、Explorer、Verifier） | 全局 **128**（`MAX_CONCURRENT_AGENTS`）、每个直接父级 **8**（`MAX_CHILDREN_PER_AGENT`） | 同一注册表内有父会话且非 Worker 的在册任务；取消后仍在清理的任务继续占额 |
 | Worker | 跨进程 **80**、每会话 **16** | 见下段 |
 
-`serve.max_sessions` 的默认值只在配置未写该项时生效。`tomcat init` 会写入完整配置，旧文件里显式的 `16` 不会自动迁移；它只限制可驻留的会话数，不影响评审名额。需要 64 时自行修改并重启服务。
+首次 `tomcat init` 只在主配置写入选定的模型。未设置 `serve.max_sessions` 时，服务采用当前版本的默认值 64。旧配置中显式写入的 `16` 会保留，只限制根会话驻留数，不影响评审名额。要跟随版本默认值，请删除该项并重启共享服务。要固定为 64，可执行 `tomcat config set serve.max_sessions 64` 后重启共享服务。
 
 Worker 并发有两个独立上限：`subagents.worker.max_per_session` 默认 **16**，`subagents.worker.max_total` 默认 **80**。总量按 `~/.tomcat/worktrees/slots` 的文件锁计数：共用该目录且启动时总上限相同的 CLI / Serve 才共享同一配额。只有新建和重新启动需要名额，向运行中的 Worker 追加指令不需要。不会挤占 Explorer、Reviewer 或主会话名额。
 

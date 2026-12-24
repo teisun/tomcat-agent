@@ -22,22 +22,33 @@ pub(crate) fn resolve_toml_key<'a>(val: &'a toml::Value, key: &str) -> Option<&'
 
 pub(crate) fn set_toml_key(
     val: &mut toml::Value,
+    defaults: &toml::Value,
     key: &str,
     raw_value: &str,
 ) -> Result<(), AppError> {
     let segments: Vec<&str> = key.split('.').collect();
-    if segments.is_empty() {
+    if segments.iter().any(|s| s.is_empty()) {
         return Err(AppError::Config(tr("cli.config.emptyPath", &[])));
     }
 
     let mut current = val;
-    for (i, seg) in segments.iter().enumerate() {
+    let mut schema = Some(defaults);
+    for (i, &seg) in segments.iter().enumerate() {
+        let table = current
+            .as_table_mut()
+            .ok_or_else(|| AppError::Config(tr("cli.config.notTable", &[("name", seg)])))?;
+        let fallback = schema.and_then(|v| v.get(seg));
         if i == segments.len() - 1 {
-            let table = current
-                .as_table_mut()
-                .ok_or_else(|| AppError::Config(tr("cli.config.notTable", &[("name", seg)])))?;
-            let entry = table.get(seg.to_owned()).ok_or_else(|| {
-                let available: Vec<&String> = table.keys().collect();
+            let entry = table.get(seg).or(fallback).ok_or_else(|| {
+                let available: std::collections::BTreeSet<_> = table
+                    .keys()
+                    .chain(
+                        schema
+                            .and_then(toml::Value::as_table)
+                            .into_iter()
+                            .flat_map(|t| t.keys()),
+                    )
+                    .collect();
                 AppError::Config(tr(
                     "cli.config.keyMissing",
                     &[("name", seg), ("siblings", &format!("{available:?}"))],
@@ -68,9 +79,16 @@ pub(crate) fn set_toml_key(
             table.insert(seg.to_string(), new_val);
             return Ok(());
         }
-        current = current.get_mut(*seg).ok_or_else(|| {
-            AppError::Config(tr("cli.config.intermediateMissing", &[("name", seg)]))
-        })?;
+        if !table.contains_key(seg) && !fallback.is_some_and(toml::Value::is_table) {
+            return Err(AppError::Config(tr(
+                "cli.config.intermediateMissing",
+                &[("name", seg)],
+            )));
+        }
+        current = table
+            .entry(seg)
+            .or_insert_with(|| toml::Value::Table(Default::default()));
+        schema = fallback;
     }
     Ok(())
 }
@@ -154,7 +172,9 @@ pub(crate) fn run_config(sub: ConfigSub, cfg: &AppConfig) -> Result<(), AppError
                 let mut val: toml::Value = content
                     .parse()
                     .map_err(|e: toml::de::Error| AppError::Config(e.to_string()))?;
-                set_toml_key(&mut val, &key, &value)?;
+                let defaults = toml::Value::try_from(AppConfig::default())
+                    .map_err(|e| AppError::Config(e.to_string()))?;
+                set_toml_key(&mut val, &defaults, &key, &value)?;
                 let new_toml =
                     toml::to_string_pretty(&val).map_err(|e| AppError::Config(e.to_string()))?;
                 let check: Result<AppConfig, _> = toml::from_str(&new_toml);

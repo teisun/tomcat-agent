@@ -124,7 +124,7 @@ xattr -dr com.apple.quarantine ./tomcat
 "$HOME/.local/bin/tomcat" init
 ```
 
-`tomcat init` writes the default config, creates the working directory structure, deploys embedded assets, and configures API keys. After initialization, continue with [Section 2](#2-initialization-and-environment-checks) and [Section 6](#6-chat-modes).
+`tomcat init` saves your model choice, creates the working directory structure, deploys embedded assets, and configures API keys. After initialization, continue with [Section 2](#2-initialization-and-environment-checks) and [Section 6](#6-chat-modes).
 
 ### Windows x64
 
@@ -260,16 +260,15 @@ Quick glossary: `agent_workspace_dir` is the working directory bound to the curr
 tomcat init
 ```
 
-`tomcat init` is an **interactive, model-first** three-step wizard. The main config file `tomcat.config.toml` now only handles:
+On the first run, `tomcat init` saves only the selected `llm.default_model` in `tomcat.config.toml`. Omitted settings follow the defaults of the installed version. Run `tomcat config get` to see effective values, including temporary `TOMCAT__*` overrides. The wizard does not save those overrides.
 
-- which model to use: `default_model`, `vision_model`, and `title_model` under `[llm]`
-- global runtime knobs: concurrency, retry, timeout, proxy, files, continuity, and so on
+Running the wizard again preserves your other settings, including an explicit `serve.max_sessions = 16`. Remove that setting and restart the shared service to follow the current default of 64. The wizard also removes obsolete connection fields and the old `llm.max_concurrent_requests = 4` default, so the current limit of 16 applies.
 
 Connection details for models (`api`, `provider`, `base_url`, `api_key_env`) have all moved into `~/.tomcat/models.toml`.
 
 The three steps are:
 
-1. **[1/3] Environment initialization**: ensure that `~/.tomcat/models.toml` contains the managed preset entries released from the embedded `builtin_models.toml` preset source (15 presets, listed under [models.toml](#modelstoml---addremove-models-and-mimo-token-plan) below), then load the model catalog and enter interactive model selection; after that, write `~/.tomcat/tomcat.config.toml` if it does not already exist, create the directory structure, extract embedded assets (modules and so on), create a stable `~/.local/bin/tomcat` command entry when the current binary comes from a local build, prune old tomcat-injected `target/*` PATH exports, and append the stable line `export PATH="$HOME/.local/bin:$PATH"` to the right startup files (`~/.zprofile` + `~/.zshrc` for zsh, `~/.bashrc` for bash while keeping `~/.bash_profile` sourcing both `.profile` and `.bashrc`, or `~/.profile` for other shells)
+1. **[1/3] Environment initialization**: ensure that `~/.tomcat/models.toml` contains the managed preset entries released from the embedded `builtin_models.toml` preset source (15 presets, listed under [models.toml](#modelstoml---addremove-models-and-mimo-token-plan) below), then load the model catalog and enter interactive model selection; then save your choice in `~/.tomcat/tomcat.config.toml`, create the directory structure, extract embedded assets (modules and so on), create a stable `~/.local/bin/tomcat` command entry when the current binary comes from a local build, prune old tomcat-injected `target/*` PATH exports, and append the stable line `export PATH="$HOME/.local/bin:$PATH"` to the right startup files (`~/.zprofile` + `~/.zshrc` for zsh, `~/.bashrc` for bash while keeping `~/.bash_profile` sourcing both `.profile` and `.bashrc`, or `~/.profile` for other shells)
 2. **[2/3] Asset checks**: the same checks as `tomcat doctor` (config validity, embedded assets, asset versions, and so on), **excluding** `.env` permissions and `OPENAI_API_KEY` environment variable reminders
 3. **[3/3] API key setup**: first prompt for the credential variable that matches the default model you selected in the wizard (for example `OPENAI_API_KEY`, `OPENAI_GATEWAY_API_KEY`, `DEEPSEEK_API_KEY`, `MIMO_API_KEY`, `ANTHROPIC_API_KEY`), then optionally let you add keys for other providers. You can press Enter to skip; **skipping does not write an empty key**. Later you can run `tomcat init` again, edit `~/.tomcat/assets/.env` yourself, or use `tomcat model key set`
 
@@ -516,7 +515,7 @@ When you explicitly ask to implement or resume a saved plan, the agent can call 
 tomcat config get
 ```
 
-This prints the full TOML content of the current configuration:
+The output shows effective settings in TOML format. A typical excerpt looks like this.
 
 ```toml
 [log]
@@ -532,7 +531,7 @@ compaction_model = ""   # empty: compaction follows the conversation model
 ...
 ```
 
-Note: `tomcat config get` only shows `tomcat.config.toml`. Model connection details (`api`, `provider`, `base_url`, `api_key_env`) live in `~/.tomcat/models.toml` and do not appear here.
+`tomcat config get` merges built-in defaults, settings in `tomcat.config.toml`, and environment overrides. Model connection details (`api`, `provider`, `base_url`, `api_key_env`) live in `~/.tomcat/models.toml` and do not appear here.
 
 ### serve Gateway
 
@@ -608,7 +607,9 @@ tomcat config set log.file_enabled true
 # sets log.file_enabled = true
 ```
 
-Value types are inferred automatically: integers, booleans (`true` / `false`), and strings. After each change, tomcat validates the updated configuration.
+`tomcat config set` can add a setting with a known default even when its section is missing. For example, `tomcat config set serve.max_sessions 32` creates `[serve]` if needed. Restart the shared service to apply the new limit.
+
+Tomcat infers the type from the saved value or the built-in default and validates the result before saving. Unknown keys and invalid values leave the file unchanged. Use `tomcat config edit` for optional settings such as `llm.proxy` that have neither a saved value nor a default.
 
 ### Startup Preflight and Search-Tool Installation
 

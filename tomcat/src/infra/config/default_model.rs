@@ -198,6 +198,46 @@ pub(crate) fn write_selection(
     })
 }
 
+/// Apply the wizard choice to the latest disk document. Only init migrates the
+/// old concurrency default. Return whether that migration was performed.
+pub(crate) fn write_init_model(path: &Path, model: &str) -> Result<bool, AppError> {
+    use toml_edit::{value, DocumentMut, Item, Table};
+
+    with_config_lock(path, || {
+        let mut doc = match std::fs::read_to_string(path) {
+            Ok(text) => text
+                .parse::<DocumentMut>()
+                .map_err(|e| AppError::Config(e.to_string()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => DocumentMut::new(),
+            Err(e) => return Err(e.into()),
+        };
+        let llm = doc
+            .as_table_mut()
+            .entry("llm")
+            .or_insert(Item::Table(Table::new()))
+            .as_table_like_mut()
+            .ok_or_else(|| AppError::Config(tr("config.sectionTable", &[("section", "llm")])))?;
+        if llm.get("default_model").and_then(Item::as_str) != Some(model) {
+            llm.insert("default_model", value(model));
+        }
+        for key in ["provider", "api_base", "api_key_env"] {
+            llm.remove(key);
+        }
+        let migrated = llm
+            .get("max_concurrent_requests")
+            .and_then(Item::as_integer)
+            == Some(4);
+        if migrated {
+            llm.remove("max_concurrent_requests");
+        }
+        let rendered = doc.to_string();
+        let saved = toml::from_str(&rendered).map_err(|e| AppError::Config(e.to_string()))?;
+        validate_config(&saved)?;
+        write_file_atomic(path, rendered.as_bytes())?;
+        Ok(migrated)
+    })
+}
+
 pub fn write_llm_model_key(
     path: &Path,
     key: &str,

@@ -124,7 +124,7 @@ xattr -dr com.apple.quarantine ./tomcat
 "$HOME/.local/bin/tomcat" init
 ```
 
-`tomcat init` 会完成默认配置写入、工作目录创建、资源部署与 API Key 配置。初始化完成后，可继续阅读 [第 2 节](#2-初始化与环境检测) 与 [第 6 节](#6-对话模式)。
+`tomcat init` 会保存选定的模型、创建工作目录、部署资源并配置 API Key。初始化完成后，可继续阅读 [第 2 节](#2-初始化与环境检测) 与 [第 6 节](#6-对话模式)。
 
 ### Windows x64
 
@@ -260,16 +260,15 @@ tomcat 默认将所有数据存放在 `~/.tomcat/`。可在 `tomcat.config.toml`
 tomcat init
 ```
 
-`tomcat init` 为**交互式 model-first** 三步向导。当前主配置 `tomcat.config.toml` 只负责：
+首次运行 `tomcat init` 时，主配置 `tomcat.config.toml` 只写入向导中选定的 `llm.default_model`。其余设置随安装版本采用相应的默认值。运行 `tomcat config get` 可查看生效值，包括 `TOMCAT__*` 环境变量的临时覆盖。向导不会把这些临时值写进文件。
 
-- 选哪个模型：`[llm].default_model` / `vision_model` / `title_model`
-- 全局运行时旋钮：并发、重试、超时、proxy、files、continuity 等
+再次运行向导会保留其他设置，包括旧配置中显式写入的 `serve.max_sessions = 16`。删除这一项并重启共享服务即可使用当前默认值 64。向导还会清理旧连接字段，移除旧默认项 `llm.max_concurrent_requests = 4`，让当前默认上限 16 生效。
 
 模型怎么连（`api` / `provider` / `base_url` / `api_key_env`）已经全部迁到 `~/.tomcat/models.toml`。
 
 三步流程如下：
 
-1. **[1/3] 环境初始化**：先确保 `~/.tomcat/models.toml` 含由内嵌 `builtin_models.toml` 预置源释放出的受管预置条目（共 15 项，见下文 [models.toml](#modelstoml--增删模型与-mimo-token-plan)），再加载模型 catalog 进入交互式选模；随后写入 `~/.tomcat/tomcat.config.toml`（若尚不存在）、创建目录结构、释放内嵌资源（modules 等）、在当前二进制来自本地构建时创建稳定的 `~/.local/bin/tomcat` 命令入口、清理旧的 tomcat 注入过的 `target/*` PATH 垃圾，然后把稳定行 `export PATH="$HOME/.local/bin:$PATH"` 追加到正确的启动文件（zsh 写 `~/.zprofile` + `~/.zshrc`；bash 写 `~/.bashrc`，并保持 `~/.bash_profile` 同时 source `.profile` 与 `.bashrc`；其它 shell 写 `~/.profile`）
+1. **[1/3] 环境初始化**：先确保 `~/.tomcat/models.toml` 含由内嵌 `builtin_models.toml` 预置源释放出的受管预置条目（共 15 项，见下文 [models.toml](#modelstoml--增删模型与-mimo-token-plan)），再加载模型 catalog 进入交互式选模；随后将所选模型写入 `~/.tomcat/tomcat.config.toml`、创建目录结构、释放内嵌资源（modules 等）、在当前二进制来自本地构建时创建稳定的 `~/.local/bin/tomcat` 命令入口、清理旧的 tomcat 注入过的 `target/*` PATH 垃圾，然后把稳定行 `export PATH="$HOME/.local/bin:$PATH"` 追加到正确的启动文件（zsh 写 `~/.zprofile` + `~/.zshrc`；bash 写 `~/.bashrc`，并保持 `~/.bash_profile` 同时 source `.profile` 与 `.bashrc`；其它 shell 写 `~/.profile`）
 2. **[2/3] 资源检查**：与 `tomcat doctor` 相同的检查项（配置合法、内嵌资源、资源版本等），**不包含** `.env` 权限与 `OPENAI_API_KEY` 环境变量提示
 3. **[3/3] API Key 配置**：先按你在向导里选中的默认模型提示对应的凭证变量（例如 `OPENAI_API_KEY` / `OPENAI_GATEWAY_API_KEY` / `DEEPSEEK_API_KEY` / `MIMO_API_KEY` / `ANTHROPIC_API_KEY`），再可选顺手补其它 provider 的 key。可回车跳过；**跳过不会写入空 Key**。后续可再次运行 `tomcat init`、自行编辑 `~/.tomcat/assets/.env`，或直接执行 `tomcat model key set`
 
@@ -514,7 +513,7 @@ Settings 保存后当前窗口及 Serve 原地切换，无需重启会话；其�
 tomcat config get
 ```
 
-输出当前配置的完整 TOML 内容：
+命令用 TOML 格式显示当前生效的设置。以下是输出节选。
 
 ```toml
 [log]
@@ -530,7 +529,7 @@ compaction_model = ""   # 留空：压缩跟随对话模型
 ...
 ```
 
-注意：`tomcat config get` 只显示 `tomcat.config.toml`；模型连接细节（`api` / `provider` / `base_url` / `api_key_env`）在 `~/.tomcat/models.toml`，不会出现在这里。
+`tomcat config get` 会合并程序默认值、`tomcat.config.toml` 中的设置和环境变量覆盖。模型连接细节（`api` / `provider` / `base_url` / `api_key_env`）在 `~/.tomcat/models.toml`，不会出现在这里。
 
 ### serve 网关
 
@@ -588,7 +587,9 @@ tomcat config set log.file_enabled true
 # 已设置 log.file_enabled = true
 ```
 
-值类型自动推断：整数、布尔（`true`/`false`）、字符串。修改后程序会对新配置做合法性校验。
+有默认值的常规设置可以直接用 `tomcat config set` 添加。即使文件里还没有 `[serve]`，执行 `tomcat config set serve.max_sessions 32` 也会自动创建该节并写入上限。重启共享服务后新上限生效。
+
+Tomcat 根据已有值或程序默认值判断类型，校验通过才保存。键名拼错或值不合法时文件保持原样。对于 `llm.proxy` 这类既未写入文件又没有默认值的可选项，请使用 `tomcat config edit`。
 
 ### 启动预检与搜索工具安装
 

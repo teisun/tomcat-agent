@@ -23,6 +23,9 @@ mod confirmation_test;
 mod connection_test;
 mod control_test;
 mod event_pump_test;
+#[path = "../../../../tests/support/fixture_process.rs"]
+mod fixture_process;
+use fixture_process::fixture_process_alive;
 mod instruction_prompt_test;
 mod ndjson_test;
 mod registry_test;
@@ -34,6 +37,44 @@ mod session_files_test;
 mod session_job_test;
 mod stdin_test;
 mod writer_test;
+
+fn configure_stdio_fixture(work: &std::path::Path) -> std::path::PathBuf {
+    let server = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/mcp/fake_stdio_server.mjs");
+    let pid = work.join("stdio.pid");
+    let config = serde_json::json!({"mcpServers": {"fake": {
+        "command": "node", "args": [server, "--pid-file", pid]
+    }}});
+    std::fs::write(work.join("mcp.json"), config.to_string()).unwrap();
+    pid
+}
+
+async fn ready_stdio_pid(
+    registry: &crate::core::connector::ConnectorRegistry,
+    path: &std::path::Path,
+) -> u32 {
+    let manager = registry.mcp_manager();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while manager.tool_defs("fake").is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("stdio catalog ready");
+    let pid = std::fs::read_to_string(path).unwrap().parse().unwrap();
+    assert!(fixture_process_alive(pid));
+    pid
+}
+
+async fn wait_for_stdio_exit(pid: u32) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while fixture_process_alive(pid) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("stdio child exits after the last owner releases it");
+}
 
 fn seed_main_usage(slot: &SessionSlot) {
     let mut state = slot.turn_state.lock();

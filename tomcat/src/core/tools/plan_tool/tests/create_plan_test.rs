@@ -356,7 +356,7 @@ fn create_plan_rejects_empty_goal() {
         }],
     };
     let err = create_plan::execute(&rt, args).expect_err("空 goal 应被拒");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
     cleanup_home(&home);
 }
 
@@ -381,7 +381,7 @@ fn create_plan_rejects_empty_draft_or_todos() {
         },
     )
     .expect_err("空 draft 应被拒");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
     let err = create_plan::execute(
         &rt,
         create_plan::CreatePlanArgs {
@@ -392,7 +392,7 @@ fn create_plan_rejects_empty_draft_or_todos() {
         },
     )
     .expect_err("空 todos 应被拒");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
     cleanup_home(&home);
 }
 
@@ -405,14 +405,14 @@ fn create_plan_from_json_rejects_legacy_plan_id_and_body() {
         "todos": [],
     }))
     .expect_err("旧字段 plan_id 应被拒");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
     let err = create_plan::CreatePlanArgs::from_json(&serde_json::json!({
         "goal": "g",
         "body": "old",
         "todos": [],
     }))
     .expect_err("旧字段 body 应被拒");
-    matches!(err, ToolError::BadArgs(_));
+    assert!(matches!(err, ToolError::BadArgs(_)));
 }
 
 #[test]
