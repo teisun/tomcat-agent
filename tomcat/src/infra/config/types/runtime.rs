@@ -24,8 +24,9 @@ pub struct ServeConfig {
     pub schema_out_dir: Option<String>,
 }
 
+/// 驻留的根会话上限，与子 Agent 配额无关。
 fn default_serve_max_sessions() -> usize {
-    crate::core::agent_registry::MAX_CONCURRENT_AGENTS as usize
+    64
 }
 
 fn default_serve_delta_coalesce_ms() -> u32 {

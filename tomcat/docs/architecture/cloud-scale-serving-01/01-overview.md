@@ -190,7 +190,7 @@ src/cloud/sandbox/*
 
 | 现状 | 代码证据 | 影响 | 说人话 |
 |------|----------|------|--------|
-| 会话上限默认 16 | `src/api/serve/registry.rs`、`src/core/agent_registry/mod.rs`、`src/infra/config/types/runtime.rs` | 从入口就不允许海量会话常驻 | 现在的目标从来不是“云端百万会话”。 |
+| 驻留会话上限默认 64；普通子 Agent 全局上限 128，两者分开计数 | `src/api/serve/registry.rs`、`src/core/agent_registry/mod.rs`、`src/infra/config/types/runtime.rs` | 从入口就不允许海量会话常驻 | 现在的目标从来不是“云端百万会话”。 |
 | EventBus 按事件名挂 `Vec<listener>`，`emit_sync` 写锁 + sort + 全量遍历 | `src/infra/event_bus/mod.rs` | 高频流式事件下 O(L log L) 且全局锁竞争明显 | 一条 token 更新也要先把同名 listener 全扫一遍。 |
 | serve 每会话注册 48 白名单 listener + 1 ask listener | `src/api/serve/event_pump.rs`、`src/api/serve/mod.rs` | 会话数一大，listener 数和回调数线性膨胀 | 不是你的会话的事件，也先回调你再说“不是我”。 |
 | 热态成本在 `ContextState.messages` 与 `messages.clone()` | `src/core/session/manager/types.rs`、`src/core/agent_loop/reasoning_loop.rs` | 一旦热会话太多，内存和 clone CPU 都很贵 | 历史对话越长，热会话越重。 |
@@ -231,7 +231,7 @@ src/cloud/sandbox/*
 | R3 进程拓扑 | 是把 `serve` 无限做大，还是拆 Gateway / Worker | **采用** Gateway 控制面 + Worker 数据面；**保留**本地 stdio `serve` 作为兼容入口；**拒绝**“一个超级 `serve` 进程同时管一切”。 | 本仓：`docs/architecture/agent-server-and-ui-gateway.md`、`src/api/serve/*`；外部：`openclaw/src/gateway/worker-environments/placement-dispatch.ts`、`codex-rs/core/src/thread_manager.rs` | 设计：本地模式保留，云端模式拆层；理由：网关更适合鉴权/订阅/回放，worker 更适合执行和持有热态。 | 未入选：继续单进程承载路由、执行、存储、回放、隔离；拒因：职责过重，无法水平扩展。 | 一台总管机器什么都做，迟早又慢又脆；应该把“前台接待”和“后厨做饭”分开。 |
 | R4 持久化边界 | 继续直接读写本机文件，还是抽 Storage trait | **采用** `Storage trait` 抽象，推荐 `Postgres + object store` 终态，Phase A 先用本地 FS/SQLite backend；**拒绝**把云端恢复逻辑直接耦合到现有目录结构。 | 本仓：`src/core/session/*`、`src/core/checkpoint/*`、`src/core/plan_runtime/*`；外部：`codex-rs/thread-store/src/store.rs`、`langgraph/libs/checkpoint/langgraph/checkpoint/base/__init__.py` | 设计：统一 `SessionCatalog / Transcript / Blob / Checkpoint / Plan` trait；理由：先分边界，后换 backend，演进最稳。 | 未入选：直接把现有 `~/.tomcat` 目录挂远端共享盘；拒因：并发写、锁、索引、回放都不可控。 | 先把“存什么”定义清楚，再决定“存哪儿”，别让目录结构绑死架构。 |
 | R5 路由键与回放 | 路由靠 `sessionId` 还是更强主键 | **采用** `sessionKey + runId + seq` 三元组；**拒绝**只靠裸 `sessionId` 做全系统寻址。 | 本仓：`src/infra/events/mod.rs`、`src/api/serve/types.rs`；外部：`openclaw/src/gateway/server-session-key.ts`、`langgraph/libs/sdk-py/langgraph_sdk/schema.py` | 设计：`sessionKey` 管归属，`runId` 管一次执行，`seq` 管重放续流；理由：这三层语义不能混在一个 ID 里。 | 未入选：只沿用 `sessionId`；拒因：多租户下容易冲突，也不利于跨连接回放和审计。 | “是谁家的哪个会话、这次是哪一轮、流发到第几条了”是三件不同的事。 |
-| R6 调度与配额 | 并发限制放在哪里 | **采用** gateway admission + worker turn scheduler + tenant/global quota 三层联合；**拒绝**只靠 `busy` 标志和 LLM semaphore。 | 本仓：`src/api/serve/commands.rs`、`src/core/agent_registry/mod.rs`、`src/core/llm/openai.rs`；外部：`openclaw/src/process/gateway-work-admission.ts`、`langgraph/libs/sdk-py/langgraph_sdk/schema.py` | 设计：前门拦过载、worker 排队、公平调度、对租户设预算；理由：云端要管“谁先跑、谁不能抢太多”。 | 未入选：继续沿用 `MAX_CONCURRENT_AGENTS=16` + per-session busy；拒因：既不公平也不可多租户治理。 | 不是“能跑就跑”，而是要有人排队、有人记账、有人限流。 |
+| R6 调度与配额 | 并发限制放在哪里 | **采用** gateway admission + worker turn scheduler + tenant/global quota 三层联合；**拒绝**只靠 `busy` 标志和 LLM semaphore。 | 本仓：`src/api/serve/commands.rs`、`src/core/agent_registry/mod.rs`、`src/core/llm/openai.rs`；外部：`openclaw/src/process/gateway-work-admission.ts`、`langgraph/libs/sdk-py/langgraph_sdk/schema.py` | 设计：前门拦过载、worker 排队、公平调度、对租户设预算；理由：云端要管“谁先跑、谁不能抢太多”。 | 未入选：继续沿用 `MAX_CONCURRENT_AGENTS=128`（仅限普通子 Agent）+ per-session busy；拒因：既不公平也不可多租户治理。 | 不是“能跑就跑”，而是要有人排队、有人记账、有人限流。 |
 | R7 传输协议 | 云端首发要不要继续只做 stdio | **采用** 语义统一、传输多态：本地继续 `stdio NDJSON`，云端主推 `HTTP command + WS event`；**拒绝** 为云端另造一套事件语义。 | 本仓：`src/api/serve/*`、`docs/architecture/agent-server-and-ui-gateway.md`；外部：`langgraph/libs/sdk-py/langgraph_sdk/stream/transport/ws.py`、`codex-rs/app-server/src/transport.rs` | 设计：一套 envelope，多种 transport adapter；理由：本地和云端是部署形态不同，不是产品语义不同。 | 未入选：本地一套、云端一套完全不同协议；拒因：客户端和服务端都要双倍维护。 | 管道和 WebSocket 只是“走哪条路”，不该变成“说两种语言”。 |
 | R8 沙箱隔离 | 用共享宿主工作区还是每会话独立执行环境 | **采用** `SandboxProvider` 抽象；近端推荐 gVisor/容器池，硬隔离租户可升级 Firecracker；**拒绝**继续让 primitive 直接命中宿主共享文件系统。 | 本仓：`src/infra/net_guard.rs`、`src/core/tools/primitive/*`、`docs/architecture/work-dir-and-data-layout.md`；外部：`openclaw/deploy/*`、`openclaw/docker-compose.yml`、`codex` 的 thread/process 隔离经验 | 设计：每会话自己的 workspace overlay、凭证、网络策略和资源配额；理由：云端安全边界必须以会话为最小单位。 | 未入选：共享宿主目录 + 逻辑权限判断；拒因：一旦工具或插件出错，跨会话污染和越权风险太高。 | 云端里每个会话都该有独立工位，不能把所有人都扔进同一间机房随便碰。 |
 | R9 故障恢复 | 失败后从哪儿恢复、如何续流 | **采用** `checkpoint + pending writes + seq replay`；**拒绝**只依赖 transcript 尾部和最佳努力补写。 | 本仓：`src/core/checkpoint/*`、`src/core/session/resume_index.rs`；外部：`langgraph/libs/checkpoint/README.md`、`openclaw/src/gateway/worker-environments/live-events.ts` | 设计：turn 内局部成果先写 pending，再在完成时提升为 durable state；理由：要避免重复执行已成功工具。 | 未入选：worker 挂了就让用户重试；拒因：多工具链路下重复执行代价和风险都太高。 | 坏了能接着跑，不是从头再来，更不是让用户赌运气。 |
@@ -264,7 +264,7 @@ src/cloud/sandbox/*
 
 - 从 `EventBus -> event_pump -> writer` 改为 `AgentLoop -> SessionMailbox -> writer`。
 - 引入 `cold / warm / hot` 和 idle unload。
-- 把 `serve.max_sessions` 与 `MAX_CONCURRENT_AGENTS` 解耦。
+- `serve.max_sessions` 与 `MAX_CONCURRENT_AGENTS` 已解耦（根会话默认 64，普通子 Agent 全局 128）；在此基础上再拆热态数和运行数预算。
 - 给每个 turn 引入 `runId`，给每条会话事件引入 `seq`。
 - turn 调度从“来就跑”升级为“能 queue、能 reject、能 interrupt”。
 

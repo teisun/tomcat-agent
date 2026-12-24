@@ -430,7 +430,7 @@ storage key:
 | 变量 / 配置 | 取值 | 含义 | 优先级 | 说人话 |
 |-------------|------|------|--------|--------|
 | `[serve].transport` | `stdio` / `ws` | 现有 edge 传输形态；Phase B 后 `ws` 从“预留”转“可用” | config | 先保留本地 `stdio`，再逐步放开 `ws`。 |
-| `[serve].max_sessions` | `usize` | 现状 live session 上限；Phase A 起语义过渡为“兼容别名” | config | 旧名字先兼容，但不再代表真正的容量模型。 |
+| `[serve].max_sessions` | `usize` | 现状 live session 上限（默认 64，不含子 Agent）；Phase A 起语义过渡为“兼容别名” | config | 旧名字先兼容，但不再代表真正的容量模型。 |
 | `[serve].max_hot_sessions_per_worker` | `usize` | Phase A 新增；单 worker 热会话硬配额 | env / config | 真正限制内存和 runtime 的是它。 |
 | `[serve].session_idle_unload_ms` | `u32` | 从 TODO 变成真实行为：会话空闲多久降级 warm/cold | env / config | 热会话多久不活跃就卸载。 |
 | `[serve].delta_coalesce_ms` | `u32` | delta 合并窗口 | config | 慢消费者时把碎片流合一合。 |

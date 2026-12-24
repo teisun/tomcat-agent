@@ -96,6 +96,29 @@ fn worker_limits_default_independently_and_write_only_the_requested_field() {
 }
 
 #[test]
+fn session_limit_defaults_and_overrides_do_not_touch_subagent_limits() {
+    use crate::core::agent_registry::AgentRegistryConfig;
+    let parse = |text: &str| toml::from_str::<AppConfig>(text).unwrap();
+    for (config, sessions) in [
+        (AppConfig::default(), 64),
+        (parse("[serve]\ndelta_coalesce_ms = 25\n"), 64),
+        // `tomcat init` used to write the old default out; it stays an explicit choice.
+        (parse("[serve]\nmax_sessions = 16\n"), 16),
+    ] {
+        assert_eq!(config.serve.max_sessions, sessions);
+        let limits = AgentRegistryConfig::from(&config.subagents.worker);
+        assert_eq!(
+            (limits.max_concurrent_agents, limits.max_children_per_agent),
+            (128, 8)
+        );
+        assert_eq!(
+            (limits.worker_total.get(), limits.worker_per_session.get()),
+            (80, 16)
+        );
+    }
+}
+
+#[test]
 fn default_model_write_creates_only_the_requested_key_and_preserves_other_tables() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("nested/config.toml");

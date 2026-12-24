@@ -79,7 +79,7 @@ Hermes 在 `hermes-agent/tools/delegate_tool_toolsets.py` 从父工具减去不�
 
 | `dispatch_agent` 字段 | 类型 / 默认 | 约束 |
 |---|---|---|
-| `tasks` | 必填非空数组 | Explorer 整批准入；Worker 逐项返回票据或带索引的错误。注册表限制每父 8、总数 16，并检查深度。 |
+| `tasks` | 必填非空数组 | Explorer 整批准入；Worker 逐项返回票据或带索引的错误。注册表限制普通子 Agent 每父 8、全局 128（不含根会话和 Worker），Worker 另计（见 §6），并检查深度。 |
 | `tasks[].type` | 必填字符串 | `explorer` 或 `worker`，两者不能混批。PLAN 模式仅允许 Explorer。 |
 | `tasks[].description`、`prompt` | 必填非空字符串 | 标题单行、最多 120 字符；完整指令单独交给 child。 |
 | `tasks[].repo` | Worker 新建时可选 | 一个 Worker 一个 Git 仓库，默认父工作目录；名字由运行时按界面语言从内置名单分配，只用于显示。 |
@@ -145,6 +145,16 @@ api/chat/context.rs：装配会话服务、role dispatcher、事件投影
 查「为什么停不掉」先看 handle 和监督任务；查「为什么没续跑」看批次资格、父队列和控制连接；只有服务行正确但界面不对时才看扩展投影。
 
 ## 6. 配置
+
+三类配额互不占用：
+
+| 对象 | 上限 | 计数口径 |
+|---|---|---|
+| 根会话 | `serve.max_sessions`，默认 **64** | Serve 进程驻留的会话数，不占子 Agent 名额 |
+| 普通子 Agent（Plan / Code Reviewer、Explorer、Verifier） | 全局 **128**（`MAX_CONCURRENT_AGENTS`）、每个直接父级 **8**（`MAX_CHILDREN_PER_AGENT`） | 同一注册表内有父会话且非 Worker 的在册任务；取消后仍在清理的任务继续占额 |
+| Worker | 跨进程 **80**、每会话 **16** | 见下段 |
+
+`serve.max_sessions` 的默认值只在配置未写该项时生效。`tomcat init` 会写入完整配置，旧文件里显式的 `16` 不会自动迁移；它只限制可驻留的会话数，不影响评审名额。需要 64 时自行修改并重启服务。
 
 Worker 并发有两个独立上限：`subagents.worker.max_per_session` 默认 **16**，`subagents.worker.max_total` 默认 **80**。总量按 `~/.tomcat/worktrees/slots` 的文件锁计数：共用该目录且启动时总上限相同的 CLI / Serve 才共享同一配额。只有新建和重新启动需要名额，向运行中的 Worker 追加指令不需要。不会挤占 Explorer、Reviewer 或主会话名额。
 

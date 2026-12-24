@@ -164,7 +164,7 @@ M6 上线与 GA
 ##### 详细 Todo
 
 - [ ] 补 `emit_sync`、writer、hydrate、queue 深度指标
-- [ ] 记录现状 16 session / 16 agent limit 的基线表现
+- [ ] 记录现状 64 session / 128 普通子 Agent limit 的基线表现
 - [ ] 固化 `runId/seq` 新字段样例
 - [ ] 设计 replay fixture 文件格式
 - [ ] 为后续新模块保留 `cloud/*` 目录规划

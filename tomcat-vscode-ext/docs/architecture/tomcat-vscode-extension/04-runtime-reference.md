@@ -18,7 +18,7 @@
 | `tomcat.session.defaultCwd`（扩展设置） | string | 新会话默认工作目录 | 扩展设置 < `new_session.params.cwd` | 新对话默认在哪干活。 |
 | `TOMCAT_SESSION_MODE`（env） | `code`/`claw` | 会话默认模式 | env（最高，见 `serve/mod.rs::default_mode`） | 环境变量直接钉死模式。 |
 | `[serve] transport`（Tomcat 配置） | `stdio`/`ws` | 传输；本扩展固定 `--stdio` 覆盖 | 命令行 `--stdio` > config | 我们只用 stdio。 |
-| `[serve] max_sessions`（Tomcat 配置） | usize | 并发会话上限（默认=`MAX_CONCURRENT_AGENTS`） | config | 最多同时开几个对话。 |
+| `[serve] max_sessions`（Tomcat 配置） | usize（默认 64） | 驻留会话上限，不含子 Agent | config | 最多同时开几个对话。 |
 | `[serve] delta_coalesce_ms`（Tomcat 配置） | u32（默认 25） | 相邻 delta 合并窗口 | config | 多少毫秒内的增量合并成一帧。 |
 | `[serve] max_buffered_frames`（Tomcat 配置） | usize（默认 64） | 背压缓冲上限，超限丢 delta | config | 缓冲满了就丢中间字。 |
 | `[serve] schema_out_dir`（Tomcat 配置） | path | `--print-schema` 输出目录（默认 `<agent_trail_dir>/serve-schema`） | config | 生成的类型放哪。 |

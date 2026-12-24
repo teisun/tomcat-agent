@@ -219,7 +219,7 @@ prompt{params.attachments} ─► commands.rs 解析 ─► [text part + image/f
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | `AgentLoop` 无全局单例，可按 `session_id` 多实例并发 | `api/chat/run_loop/mod.rs`；`chat_loop` 每输入 `AgentLoop::new().run()`                                           | codex 每 thread session loop                                  |
 | 事件已按会话打信封                               | `ScopedEventEmitter::emit → WireEnvelope.sessionId`（`src/infra/event_bus/mod.rs` / `events/mod.rs`）         | codex `ThreadScopedSender`、pi-acp `session/update.sessionId` |
-| 进程级注册 + 级联中止 + 并发上限**已实现**              | `src/core/agent_registry/mod.rs`：`AgentRegistry`、`register_root`、`cascade_abort`、`MAX_CONCURRENT_AGENTS=16` | codex `ThreadManager` + 子 agent 上限                           |
+| 进程级注册 + 级联中止 + 并发上限**已实现**              | `src/core/agent_registry/mod.rs`：`AgentRegistry`、`register_root`、`cascade_abort`、`MAX_CONCURRENT_AGENTS=128`（普通子 Agent，不含根会话和 Worker） | codex `ThreadManager` + 子 agent 上限                           |
 | 重资源进程级共享、会话级隔离                          | `GlobalServices`（`Arc<dyn LlmProvider/PrimitiveExecutor/EventBus>`）共享；`ScopeServices/SessionRuntime` per 会话 | codex 共享 auth/models/MCP（MA7）                                |
 
 
@@ -285,7 +285,7 @@ prompt{params.attachments} ─► commands.rs 解析 ─► [text part + image/f
 
 #### 3.3.5 资源治理（见[多 Agent 风险与边界](../multi-agent.md#9-风险与边界)）
 
-- **会话数上限**：serve 进程 `serve.max_sessions`（默认与 `MAX_CONCURRENT_AGENTS=16` 对齐；注意该上限是「会话 + 所有子 Agent」总和，子 Agent 派发会占额）。
+- **会话数上限**：serve 进程 `serve.max_sessions`（默认 64，显式配置优先）只限驻留的根会话。普通子 Agent 另计：同一注册表全局 `MAX_CONCURRENT_AGENTS=128`、每个直接父级 8；Worker 使用自己的配额。三者互不占用。
 - **空闲回收**：共享服务达到槽数上限时，按最近使用时间回收符合条件、无人查看的空闲槽；显式 `close_session` 也可释放。没有按时长卸载的配置。
 - **panic 隔离**：每会话 run 已由 `AgentRegistry::spawn_subagent_internal` 的 `tokio::spawn + JoinHandle` 模式覆盖子 Agent；serve 的会话 `run_task` 同样 `tokio::spawn` + `catch_unwind` 收口（对齐 R8），单会话 panic 仅转该会话 `error`（即 `agent_end{error}`，见 §7），不波及 writer/其它会话与主循环。
 

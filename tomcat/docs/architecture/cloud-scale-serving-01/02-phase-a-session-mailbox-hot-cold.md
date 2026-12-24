@@ -60,8 +60,8 @@ src/infra/event_bus/mod.rs
   └─ emit_sync = write lock + sort + invoke all listeners
 
 src/core/agent_registry/mod.rs
-  └─ MAX_CONCURRENT_AGENTS = 16
-     根 session handle 与 child handle 共用一套上限
+  └─ MAX_CONCURRENT_AGENTS = 128
+     只计普通 child handle；根 session 与 Worker 各有配额
 
 ─────────────────────── Phase A 目标代码边界 ───────────────────────────────
 
@@ -93,10 +93,10 @@ src/infra/event_bus/mod.rs                降级
      不再承担用户可见主事件通道
 
 src/core/agent_registry/mod.rs            改语义
-  └─ session count 与 running roots / child agents 解耦
+  └─ session count 与 child agents 已解耦；再拆出 running roots
 ```
 
-读图导读（说人话）：这张图最重要的是把 `SessionSlot` 这个“大壳子”拆开。当前 `SessionSlot` 把“会话存在”“会话热态”“会话执行中”全糊在一块，所以才会出现 `max_sessions` 跟 `MAX_CONCURRENT_AGENTS` 默认绑死、根 handle 长期占着名额、会话空闲也不卸载的问题。Phase A 的实质，就是把这几个概念拆开并恢复正确边界。
+读图导读（说人话）：这张图最重要的是把 `SessionSlot` 这个“大壳子”拆开。当前 `SessionSlot` 把“会话存在”“会话热态”“会话执行中”全糊在一块，所以会话空闲也不卸载，热态数和运行数也没有各自的预算。（`max_sessions` 跟 `MAX_CONCURRENT_AGENTS` 默认绑死、根 handle 长期占着子 Agent 名额的问题已先行修复。）Phase A 的实质，就是把这几个概念拆开并恢复正确边界。
 
 ### B. 状态机：单机会话热度与 turn 调度
 
@@ -178,7 +178,7 @@ src/core/agent_registry/mod.rs            改语义
 | A1 会话主事件通路 | 用户可见事件继续走 EventBus 还是改 mailbox | **采用** `SessionMailbox` 作为主事件通路；**拒绝**继续让 `EventBus` 承担 UI fan-out。 | 本仓：`src/api/serve/event_pump.rs`、`src/infra/event_bus/mod.rs`；外部：`codex-rs/app-server/src/thread_state.rs`、`langchain/libs/core/langchain_core/runnables/base.py` | 设计：用户可见事件直接写入会话 mailbox；理由：复杂度和锁竞争都可控。 | 未入选：保留 event_pump 白名单监听；拒因：listener 数和 emit 成本仍然按会话数线性增长。 | 一条会话就该走一条专线，不该挤总线。 |
 | A2 EventBus 职责 | EventBus 要不要被删除 | **保留** EventBus，但降级为内部钩子、插件与 metrics 总线；**拒绝**删掉它或继续让它做主数据通路。 | 本仓：`src/ext/dispatcher/ops.rs`、`src/api/chat/events/stderr.rs`；外部：`langchain` callback manager、`LangGraph` hooks | 设计：不推翻已有插件/工具钩子生态；理由：内部可观测与用户可见推流是两类问题。 | 未入选：彻底删除 EventBus；拒因：插件、stderr、ask_question 等现有扩展点会被迫全部重写。 | 总线还有用，但只该做“内部通知”，不该做“前台大喇叭”。 |
 | A3 热度模型 | 是否引入 warm 层 | **采用** `cold / warm / hot / degraded` 四态；**拒绝**只保留 `loaded/unloaded` 二态。 | 本仓：`src/core/session/manager/context.rs`、`src/api/serve/registry.rs`；外部：`codex-rs` delayed unload、`LangGraph` lazy checkpoint hydrate | 设计：warm 保留轻量 anchor 与 queue stub；理由：回热成本和彻底冷启动成本不同，值得拆开。 | 未入选：只有 hot/cold；拒因：要么频繁全量 hydrate，要么长期占着重 runtime。 | “半热”这层很值钱，它让会话醒得快但又不太贵。 |
-| A4 会话上限语义 | `max_sessions` 是否继续等于并发 agent 数 | **采用** 拆成 `max_live_sessions`、`max_hot_sessions`、`max_running_turns`、`max_child_agents_per_root`；**拒绝**沿用 `max_sessions == MAX_CONCURRENT_AGENTS`。 | 本仓：`src/api/serve/registry.rs`、`src/core/agent_registry/mod.rs`；外部：`codex-rs/core/src/thread_manager.rs`、`openclaw` 的 admission / placement 分层 | 设计：会话存在数、热态数、正在运行数、子 agent 数是四个不同预算；理由：它们消耗的是不同资源。 | 未入选：继续共用 16；拒因：空闲根 session 会把 child budget 吃光。 | “能开多少会话”和“能同时跑多少 agent”根本不是一个问题。 |
+| A4 会话上限语义 | `max_sessions` 是否继续等于并发 agent 数 | **采用** 拆成 `max_live_sessions`、`max_hot_sessions`、`max_running_turns`、`max_child_agents_per_root`；**拒绝**退回 `max_sessions == MAX_CONCURRENT_AGENTS`（现已分开：64 / 128）。 | 本仓：`src/api/serve/registry.rs`、`src/core/agent_registry/mod.rs`；外部：`codex-rs/core/src/thread_manager.rs`、`openclaw` 的 admission / placement 分层 | 设计：会话存在数、热态数、正在运行数、子 agent 数是四个不同预算；理由：它们消耗的是不同资源。 | 未入选：根会话与子 Agent 共用一个上限（旧实现共用 16）；拒因：空闲根 session 会把 child budget 吃光。 | “能开多少会话”和“能同时跑多少 agent”根本不是一个问题。 |
 | A5 调度策略 | 同会话忙时，第二个 turn 怎么办 | **采用** `TurnScheduler + MultitaskPolicy`；默认兼容现状：`prompt=reject`、`follow_up/steer=enqueue`，并为未来开放 `interrupt`。 | 本仓：`src/api/serve/commands.rs`、`src/api/chat/run_loop/mod.rs`；外部：`LangGraph` multitask strategy、`codex-rs` per-thread serialization | 设计：先兼容当前交互，再把策略做成显式配置；理由：本地 IDE 体验不能一下大变，但内部要先有统一调度器。 | 未入选：继续散落在 `commands.rs` 里手写分支；拒因：语义零散，未来没法统一迁到 gateway。 | 先保持用户手感，再把底层调度变成正规军。 |
 | A6 run identity | 是否在本地就引入 `runId / seq / runGeneration` | **采用** 本地即引入；**拒绝**等 Phase B/Phase C 再补。 | 本仓：`src/api/serve/types.rs`、`src/infra/events/mod.rs`；外部：`openclaw` live events seq window、`LangGraph` thread/run resume | 设计：本地与云端共用事件身份语义；理由：后加这些字段最容易引起兼容事故。 | 未入选：本地先不加；拒因：将来 replay、dedupe、interrupt 都得再破一次协议。 | 事件编号要早点长出来，别等以后再给每条消息补身份证。 |
 | A7 背压 | 慢客户端时怎么处理 | **采用** bounded mailbox + delta coalescing + drop notice + lossless/lossy 分级；**拒绝**无限缓冲。 | 本仓：`src/api/serve/writer.rs`、`src/api/chat/cli_turn_renderer.rs`；外部：`openclaw/src/gateway/server-chat.ts`、`codex-rs` lossless/best-effort 分级 | 设计：生命周期事件必达，增量文字可合并可丢；理由：慢消费者不能把内存吃爆。 | 未入选：所有帧无脑堆队列；拒因：本地一样会 OOM，只是规模没那么快显现。 | 该省的流量省，该保的结局保住。 |
@@ -244,12 +244,12 @@ HotSessionRuntime
 
 #### 3.2.3 A3：把 budget 拆开
 
-当前问题是：
+当前状态是：
 
-- `max_sessions` 限制会话壳数；
-- `MAX_CONCURRENT_AGENTS` 限制根 + 子 agent handle 总数；
-- 两者默认都等于 16；
-- 根会话 handle 常驻，导致子 agent budget 被平白吞掉。
+- `max_sessions` 限制会话壳数，默认 64；
+- `MAX_CONCURRENT_AGENTS` 只限普通子 agent，全局 128（每个直接父级 8），不含根会话和 Worker；
+- 根会话 handle 常驻不再吞掉子 agent budget；
+- 仍缺热态数和运行 turn 数的独立预算。
 
 Phase A 的定稿是：
 

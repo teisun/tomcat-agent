@@ -6,6 +6,7 @@
 //! - `cascade_abort_propagates_to_descendants`
 //! - `max_spawn_depth_enforced`
 //! - `max_concurrent_agents_enforced`
+//! - `subagent_and_worker_quotas_are_exact_and_independent`
 //! - `max_children_per_agent_enforced`
 //! - `subagent_panic_does_not_kill_parent`
 //! - `subagent_completes_unregisters_and_decrements_active`
@@ -36,6 +37,14 @@ fn small_registry() -> Arc<AgentRegistry> {
     })
 }
 
+/// One ordinary slot: a second admission proves the first one was given back.
+fn single_slot_registry() -> Arc<AgentRegistry> {
+    AgentRegistry::with_config(AgentRegistryConfig {
+        max_concurrent_agents: 1,
+        ..Default::default()
+    })
+}
+
 #[test]
 fn worker_quota_is_atomic_and_independent_of_other_roles() {
     let reg = fresh_registry();
@@ -54,16 +63,72 @@ fn worker_quota_is_atomic_and_independent_of_other_roles() {
     reg.admit("b", SubagentType::Worker, 1, None, &[]).unwrap();
     reg.admit("a", SubagentType::Explorer, 8, None, &[])
         .unwrap();
-    assert!(matches!(
-        reg.admit("a", SubagentType::Explorer, 1, None, &[]),
-        Err(SpawnError::ChildrenPerAgentExceeded { max: 8, .. })
-    ));
-    reg.admit("b", SubagentType::Explorer, 6, None, &[])
+}
+
+#[test]
+fn subagent_and_worker_quotas_are_exact_and_independent() {
+    let reg = fresh_registry();
+    let _roots: Vec<_> = (1..=17)
+        .map(|i| reg.register_root_for_test(format!("p{i}")).unwrap())
+        .collect();
+
+    // A parent full of Workers still has all of its ordinary slots.
+    reg.admit("p1", SubagentType::Worker, 16, None, &[])
+        .unwrap();
+    let first = reg
+        .admit("p1", SubagentType::PlanReviewer, 8, None, &[])
         .unwrap();
     assert!(matches!(
-        reg.admit("b", SubagentType::Explorer, 1, None, &[]),
-        Err(SpawnError::GlobalConcurrencyExceeded { max: 16, .. })
+        reg.admit("p1", SubagentType::PlanReviewer, 1, None, &[]),
+        Err(SpawnError::ChildrenPerAgentExceeded {
+            current: 8,
+            max: 8,
+            ..
+        })
     ));
+
+    // Every ordinary role draws from the same pool: 8 + 14 * 8 + 7 = 127.
+    let roles = [
+        SubagentType::CodeReviewer,
+        SubagentType::Explorer,
+        SubagentType::Verifier,
+    ];
+    for i in 2..=15usize {
+        reg.admit(&format!("p{i}"), roles[i % 3], 8, None, &[])
+            .unwrap();
+    }
+    reg.admit("p16", SubagentType::Explorer, 7, None, &[])
+        .unwrap();
+
+    // A batch that does not fit is refused whole and leaves nothing behind.
+    let before = reg.active_count();
+    assert_eq!(before, 17 + 16 + 127);
+    assert!(matches!(
+        reg.admit("p17", SubagentType::Explorer, 2, None, &[]),
+        Err(SpawnError::GlobalConcurrencyExceeded {
+            current: 127,
+            max: 128
+        })
+    ));
+    assert_eq!(reg.active_count(), before);
+    assert!(!reg.has_children("p17"));
+    reg.admit("p17", SubagentType::Explorer, 1, None, &[])
+        .unwrap();
+
+    // Ordinary pool full: only ordinary subagents are refused.
+    assert!(matches!(
+        reg.admit("p17", SubagentType::PlanReviewer, 1, None, &[]),
+        Err(SpawnError::GlobalConcurrencyExceeded {
+            current: 128,
+            max: 128
+        })
+    ));
+    reg.admit("p17", SubagentType::Worker, 1, None, &[])
+        .unwrap();
+
+    reg.unregister(&first[0].session_id);
+    reg.admit("p17", SubagentType::PlanReviewer, 1, None, &[])
+        .unwrap();
 }
 
 #[test]
@@ -228,8 +293,13 @@ async fn max_concurrent_agents_enforced() {
     let _g1 = reg.register_root_for_test("a").unwrap();
     let _g2 = reg.register_root_for_test("b").unwrap();
     let _g3 = reg.register_root_for_test("c").unwrap();
+    // Three roots use no quota; three children fill it.
+    reg.admit("a", SubagentType::Explorer, 2, None, &[])
+        .unwrap();
+    reg.admit("b", SubagentType::Explorer, 1, None, &[])
+        .unwrap();
     let err = reg
-        .spawn_subagent_internal("a", SubagentType::PlanReviewer, |ctx| async move {
+        .spawn_subagent_internal("c", SubagentType::PlanReviewer, |ctx| async move {
             SubagentOutcome {
                 child_session_id: ctx.child_session_id,
                 subagent_type: ctx.subagent_type,
@@ -239,7 +309,10 @@ async fn max_concurrent_agents_enforced() {
         })
         .await
         .unwrap_err();
-    matches!(err, SpawnError::GlobalConcurrencyExceeded { .. });
+    assert!(matches!(
+        err,
+        SpawnError::GlobalConcurrencyExceeded { current: 3, max: 3 }
+    ));
 }
 
 #[tokio::test]
@@ -289,7 +362,14 @@ async fn max_children_per_agent_enforced() {
         })
         .await
         .unwrap_err();
-    matches!(err, SpawnError::ChildrenPerAgentExceeded { .. });
+    assert!(matches!(
+        err,
+        SpawnError::ChildrenPerAgentExceeded {
+            current: 2,
+            max: 2,
+            ..
+        }
+    ));
 
     // 释放阻塞任务
     release.notify_waiters();
@@ -325,18 +405,15 @@ fn concurrent_preflight_and_register_respects_global_limit_atomically() {
         }
     }
 
-    assert_eq!(
-        successes.len(),
-        1,
-        "root 已占 1 个全局槽位时，并发注册至多只能再成功 1 个子"
-    );
+    assert_eq!(successes.len(), 2, "root 不占名额，2 个名额应恰好全部发出");
+    assert_eq!(errors.len(), 6);
     assert!(
         errors
             .iter()
             .all(|err| matches!(err, SpawnError::GlobalConcurrencyExceeded { .. })),
         "其余并发注册都应因全局并发配额被拒，实际 = {errors:?}"
     );
-    assert_eq!(reg.active_count(), 2);
+    assert_eq!(reg.active_count(), 3, "root + 2 个子");
     for child in successes {
         reg.unregister(&child.session_id);
     }
@@ -414,6 +491,13 @@ async fn whole_batch_admission_and_prior_turn_cancellation() {
         .unwrap();
     assert_ne!(children[0].id, children[1].id);
     reg.rearm_root("root", CancellationToken::new()).unwrap();
+    assert!(
+        matches!(
+            reg.admit("root", SubagentType::Explorer, 1, None, &[]),
+            Err(SpawnError::ChildrenPerAgentExceeded { current: 2, .. })
+        ),
+        "上一回合的子 Agent 仍占名额"
+    );
     reg.cascade_abort("root");
     for child in children {
         assert_eq!(
@@ -422,11 +506,14 @@ async fn whole_batch_admission_and_prior_turn_cancellation() {
         );
     }
     assert!(!reg.has_children("root"));
+    reg.rearm_root("root", CancellationToken::new()).unwrap();
+    reg.admit("root", SubagentType::Explorer, 2, None, &[])
+        .unwrap();
 }
 
 #[tokio::test]
 async fn dropped_spawn_future_cancels_and_unregisters_child() {
-    let registry = fresh_registry();
+    let registry = single_slot_registry();
     let _root = registry.register_root_for_test("root-drop").unwrap();
     let started = Arc::new(tokio::sync::Notify::new());
     let started_in_child = Arc::clone(&started);
@@ -459,13 +546,21 @@ async fn dropped_spawn_future_cancels_and_unregisters_child() {
         2,
         "dropping the waiter cannot release a cleaning child's quota"
     );
+    let _other = registry.register_root_for_test("other").unwrap();
+    assert!(matches!(
+        registry.admit("other", SubagentType::Explorer, 1, None, &[]),
+        Err(SpawnError::GlobalConcurrencyExceeded { current: 1, max: 1 })
+    ));
     release.send(()).unwrap();
     registry.wait_for_children("root-drop").await;
     assert_eq!(
         registry.active_count(),
-        1,
-        "only root must remain after dropped future"
+        2,
+        "only the two roots must remain after dropped future"
     );
+    registry
+        .admit("other", SubagentType::Explorer, 1, None, &[])
+        .unwrap();
     assert!(registry
         .handles
         .read()
@@ -478,7 +573,7 @@ async fn dropped_spawn_future_cancels_and_unregisters_child() {
 
 #[tokio::test]
 async fn subagent_panic_does_not_kill_parent() {
-    let reg = fresh_registry();
+    let reg = single_slot_registry();
     let _g = reg.register_root_for_test("root").unwrap();
     let err = reg
         .spawn_subagent_internal("root", SubagentType::PlanReviewer, |_ctx| async move {
@@ -493,7 +588,7 @@ async fn subagent_panic_does_not_kill_parent() {
         })
         .await
         .unwrap_err();
-    matches!(err, SpawnError::Panic(_));
+    assert!(matches!(err, SpawnError::Panic(_)));
 
     // 父侧 active count 已回到 1（panic 路径也走 unregister）
     assert_eq!(reg.active_count(), 1);

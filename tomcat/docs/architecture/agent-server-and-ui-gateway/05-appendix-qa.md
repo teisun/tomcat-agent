@@ -163,7 +163,7 @@ send({ type: "prompt", id: "c1", text: "..." });
 
 - `AgentLoop` 无全局单例，可按 `session_id` 多实例并发；
 - 事件已按会话打信封——`ScopedEventEmitter::emit → WireEnvelope.sessionId`（`src/infra/event_bus/mod.rs`、`src/infra/events/mod.rs`），命名与 pi 家族一致；
-- `AgentRegistry`（`src/core/agent_registry/mod.rs`）**已实现**进程级登记、`cascade_abort` 级联中止、`MAX_CONCURRENT_AGENTS=16` 并发上限；
+- `AgentRegistry`（`src/core/agent_registry/mod.rs`）**已实现**进程级登记、`cascade_abort` 级联中止、普通子 Agent 并发上限 `MAX_CONCURRENT_AGENTS=128`（不含根会话和 Worker）；
 - 重资源（`LlmProvider`/`PrimitiveExecutor`/`EventBus`）已是进程级 `Arc<dyn …>` 共享，会话级状态隔离（`ScopeServices`/`SessionRuntime`）。
 
 缺的只有 **serve 传输层那一层壳**（全部新增在 `src/api/serve/`，`AgentLoop` 一行不改）：

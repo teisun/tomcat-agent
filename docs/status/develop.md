@@ -1,6 +1,13 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-17 19:28 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-24 10:21 +0800 | ACTIVE | develop | - |
+
+### 开发记录：根会话、子 Agent 与 Worker 配额隔离（未发布）
+
+- **DONE**：共享服务中空闲驻留的根会话不再占用子 Agent 名额，修复多个会话打开后 Plan Reviewer、Code Reviewer、Explorer 报“当前 16 / 上限 16”而无法启动的问题。三类额度互不影响：根会话默认 64，普通子 Agent 全局 128、每个父 Agent 8，Worker 仍为全局 80、每会话 16。
+- **INTERFACE**：`serve.max_sessions` 默认值由 16 改为 64，`MAX_CONCURRENT_AGENTS` 由 16 改为 128，只统计有父会话且不是 Worker 的任务。删除 `AgentRegistry` 内冗余的 `active` 计数，`active_count()` 改为返回注册表中的全部条目，不参与准入。`agentRegistry.concurrent` 中英文报错注明不含根会话和 Worker。配置中已显式写 `max_sessions = 16` 的不自动迁移，只限制驻留会话数。
+- **BLOCKED**：无。需用新构建重启共享服务才生效；默认额度变大，资源峰值可能上升。
+- **验证范围**：修复前新用例复现 16/16 拒绝，修复后通过；128 个根会话驻留时评审仍可启动，第 129 个普通子任务和单个父 Agent 的第 9 个子任务被拒。Intel Mac `gate-fast` 中库测试 3687 通过、1 失败，集成并行 400 通过、2 失败，串行 115 项全部通过，Clippy 报 1 处问题；这 4 项在未改动的 `e2c01413` 上同样失败，未测覆盖率。
 
 ### 发版：CLI 0.2.29 / EXT 0.2.48
 

@@ -835,6 +835,43 @@ async fn reviewer_panic_returns_cause_and_releases_quota() {
     assert_eq!(fx.registry.active_count(), 1);
 }
 
+/// Resident roots are registrations, not subagents: a full house must not block reviews.
+/// The root count follows the subagent limit, so raising the limit alone cannot pass this.
+#[tokio::test]
+async fn plan_reviewer_runs_while_resident_roots_fill_the_subagent_limit() {
+    let _g = home_lock().lock().unwrap();
+    let (provider, requests) = RecordingProvider::success(
+        "fcodex",
+        "<review>\nsummary: ok\nchanges_summary: none\napplied_changes: false\n</review>",
+    );
+    let (other, unused) = RecordingProvider::success("deepseek", "unused");
+    let fx = build_fixture(provider, other, requests.clone(), unused, false);
+    let limit = fx.registry.config().max_concurrent_agents;
+    // The fixture's own parent is the first root.
+    let _roots: Vec<_> = (1..limit)
+        .map(|i| fx.registry.register_root(format!("resident-{i}")).unwrap())
+        .collect();
+    assert_eq!(fx.registry.active_count(), limit);
+
+    let review = ProdPlanReviewerDispatcher::new("resident_roots", reviewer_deps(&fx, None))
+        .dispatch(
+            "binding_plan",
+            &plan_path_for_id("binding_plan").unwrap(),
+            "## Goal\nbinding\n",
+            true,
+        )
+        .await;
+
+    assert!(
+        !review.aborted,
+        "stop_reason={}, summary={}",
+        review.reviewer_stop_reason, review.summary
+    );
+    assert!(!review.child_session_id.is_empty());
+    assert_eq!(requests.lock().len(), 1);
+    assert_eq!(fx.registry.active_count(), limit, "all roots stay resident");
+}
+
 #[tokio::test]
 async fn explorer_panic_stops_its_live_private_shell() {
     let _g = home_lock().lock().unwrap();

@@ -471,7 +471,7 @@
   "summary.purpose.one": "Used {count} tool for {purpose}",
   "summary.purpose.other": "Used {count} tools for {purpose}",
   "agentRegistry.depth": "Spawn depth exceeded: parent depth {depth} + 1 > {max}",
-  "agentRegistry.concurrent": "Global Agent concurrency exceeded: current {current} / limit {max}",
+  "agentRegistry.concurrent": "Global subagent concurrency exceeded (root sessions and Workers not counted): current {current} / limit {max}",
   "agentRegistry.children": "Parent Agent {parent} child limit exceeded: current {current} / limit {max}",
   "agentRegistry.parentMissing": "Parent Agent {id} is not in the registry (unregistered or never registered)",
   "agentRegistry.parentAborted": "Parent Agent {id} has been asked to abort; refusing to spawn a new child",

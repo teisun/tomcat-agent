@@ -8,7 +8,8 @@
 //! - **CascadeAbort**：父 Agent 持层级化 `CancellationToken`；子 Agent 由
 //!   `child_token()` 派生。父 `cancel()` 一次立即扩散到所有后代（无需逐级通知）。
 //! - **资源限流**：`MAX_SPAWN_DEPTH`、`MAX_CONCURRENT_AGENTS`、`MAX_CHILDREN_PER_AGENT`
-//!   三道闸门防止 fork bomb / 内存膨胀。
+//!   三道闸门防止 fork bomb / 内存膨胀。后两道只计普通子 Agent：根会话由 `serve.max_sessions` 限制，
+//!   Worker 使用自己的配额。
 //! - **panic 隔离**：子 spawn 走 `tokio::spawn + JoinHandle.await`；JoinError 转 `SpawnError::Panic`，
 //!   父循环继续；不会因为子 panic 杀掉父进程。
 //! - **生命周期事件**：`SubAgentStart` / `SubAgentEnd` 通过 `EventBus::emit`；不阻塞父循环。
@@ -18,7 +19,6 @@
 
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -36,9 +36,9 @@ mod tests;
 
 /// 派生深度上限：root chat_loop=0 / reviewer=1 / reviewer 内套娃=2 拒。
 pub const MAX_SPAWN_DEPTH: u32 = 2;
-/// 全局并发 Agent 数上限（顶层 + 所有子）。
-pub const MAX_CONCURRENT_AGENTS: u32 = 16;
-/// 单一父 Agent 可同时持有的直接子数量。
+/// 普通子 Agent 全局上限，不含根会话和 Worker。
+pub const MAX_CONCURRENT_AGENTS: u32 = 128;
+/// 单一父 Agent 可同时持有的直接普通子 Agent 数量，不含 Worker。
 pub const MAX_CHILDREN_PER_AGENT: u32 = 8;
 
 /// Registry 内部限流配置（可注入；测试用低阈值）。
@@ -252,8 +252,6 @@ impl StartedChild {
 pub struct AgentRegistry {
     handles: RwLock<HashMap<String, Arc<AgentHandle>>>,
     child_exited: tokio::sync::Notify,
-    /// 全局并发计数（O(1) 累计，避免每次 spawn 都 lock handles）。
-    active: AtomicU32,
     config: AgentRegistryConfig,
     /// 事件总线；用于 `SubAgentStart` / `SubAgentEnd`。`None` 表示禁用事件（单元测试默认）。
     event_bus: Option<Arc<dyn EventBus>>,
@@ -262,7 +260,7 @@ pub struct AgentRegistry {
 impl std::fmt::Debug for AgentRegistry {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentRegistry")
-            .field("active", &self.active.load(Ordering::Relaxed))
+            .field("active", &self.active_count())
             .field("config", &self.config)
             .field(
                 "session_ids",
@@ -288,7 +286,6 @@ impl AgentRegistry {
         Arc::new(Self {
             handles: RwLock::new(HashMap::new()),
             child_exited: Default::default(),
-            active: AtomicU32::new(0),
             config,
             event_bus: None,
         })
@@ -300,7 +297,6 @@ impl AgentRegistry {
         Arc::new(Self {
             handles: RwLock::new(std::mem::take(&mut *self.handles.write())),
             child_exited: Default::default(),
-            active: AtomicU32::new(self.active.load(Ordering::Relaxed)),
             config: self.config,
             event_bus: Some(bus),
         })
@@ -310,9 +306,9 @@ impl AgentRegistry {
         self.config
     }
 
-    /// 当前活跃 Agent 数。
+    /// 全部在册 Agent 数（含根会话和 Worker）；不用于准入。
     pub fn active_count(&self) -> u32 {
-        self.active.load(Ordering::Relaxed)
+        self.handles.read().len() as u32
     }
 
     /// 注册 handle；返回 `RegistrationGuard`，Drop 时自动 unregister，避免泄漏。
@@ -328,7 +324,6 @@ impl AgentRegistry {
             return Err(RegisterError::DuplicateSessionId(handle.session_id.clone()));
         }
         handles.insert(handle.session_id.clone(), Arc::clone(&handle));
-        self.active.fetch_add(1, Ordering::Relaxed);
         Ok(RegistrationGuard {
             registry: Arc::clone(self),
             session_id: handle.session_id.clone(),
@@ -348,7 +343,6 @@ impl AgentRegistry {
                 }
                 self.child_exited.notify_waiters();
             }
-            self.active.fetch_sub(1, Ordering::Relaxed);
         }
     }
 
@@ -651,12 +645,15 @@ impl AgentRegistry {
             });
         }
 
-        // 4) 全局并发：与 insert 共持 `handles.write()`，避免多个并发 spawn 同时越过配额。
+        // 4) 普通子 Agent 全局并发：根会话和 Worker 不占额。
+        //    与 insert 共持 `handles.write()`，避免多个并发 spawn 同时越过配额。
         let worker = subagent_type == SubagentType::Worker;
         if !worker {
             let current = handles
                 .values()
-                .filter(|h| h.subagent_type != SubagentType::Worker)
+                .filter(|h| {
+                    h.parent_session_id.is_some() && h.subagent_type != SubagentType::Worker
+                })
                 .count();
             if current.saturating_add(count) > self.config.max_concurrent_agents as usize {
                 return Err(SpawnError::GlobalConcurrencyExceeded {
@@ -740,7 +737,6 @@ impl AgentRegistry {
             children.push(child_session_id);
             admitted.push(child);
         }
-        self.active.fetch_add(count as u32, Ordering::Relaxed);
         Ok(admitted)
     }
 
