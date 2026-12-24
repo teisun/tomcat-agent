@@ -1,18 +1,31 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-24 10:24 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-24 12:17 +0800 | ACTIVE | develop | - |
 
-### 开发记录：根会话、子 Agent 与 Worker 配额隔离（未发布）
+### 发版 · CLI 0.2.33 / EXT 0.2.52
+
+- [0.2.52 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0252) 以 `ext-v0.2.51` 为基线，涵盖会话与子 Agent 配额隔离、项目 MCP 进程回收、脚本执行权限和初始化配置。平台 VSIX 内置 CLI `0.2.33`，纯扩展需更新外部 CLI。
+- 按已发布标签补齐 EXT 0.1.11、0.1.15、0.1.16 和 0.1.87 的历史说明，保留原有条目和发布资产。
+- 升版前在 Intel Mac 上运行 `gate-fast`，Clippy 全目标通过，库测试 3,695 项通过、14 项忽略，并行集成 402 项通过、30 项跳过，串行集成 115 项通过、3 项跳过。合计 4,212 项通过，0 项失败。
+
+### 开发记录 · 配额隔离后的资源回收与配置写入（CLI 0.2.33 / EXT 0.2.52）
+
+- **DONE** 项目连接器由会话和设置页所在连接持有。最后一个使用者释放后，MCP 子进程退出。编辑工具和计划文件共用原子写入，Unix 覆盖保留读写和执行位。补齐 23 处错误类型断言，含复核时发现的跨行断言。派生深度测试在一级子任务仍在册时检查二次准入。
+- **INTERFACE** `tomcat init` 新建主配置只保存模型选择。`config set` 可添加具有默认值的常规设置。原有 `serve.max_sessions = 16` 继续生效。三类配额和协议保持不变。
+- **BLOCKED** 运行中的共享服务需更新并重启才会使用新逻辑。旧配置可删除 `serve.max_sessions` 以跟随版本默认值。
+- **验证范围** 覆盖同项目双会话和无会话设置页的真实测试进程、配置迁移与错误输入、脚本执行位、凭据权限、计划并发创建和 Agent 准入。
+
+### 开发记录 · 根会话、子 Agent 与 Worker 配额隔离（CLI 0.2.33 / EXT 0.2.52）
 
 - **DONE**：共享服务中空闲驻留的根会话不再占用子 Agent 名额，修复多个会话打开后 Plan Reviewer、Code Reviewer、Explorer 报“当前 16 / 上限 16”而无法启动的问题。三类额度互不影响：根会话默认 64，普通子 Agent 全局 128、每个父 Agent 8，Worker 仍为全局 80、每会话 16。
 - **INTERFACE**：`serve.max_sessions` 默认值由 16 改为 64，`MAX_CONCURRENT_AGENTS` 由 16 改为 128，只统计有父会话且不是 Worker 的任务。删除 `AgentRegistry` 内冗余的 `active` 计数，`active_count()` 改为返回注册表中的全部条目，不参与准入。`agentRegistry.concurrent` 中英文报错注明不含根会话和 Worker。配置中已显式写 `max_sessions = 16` 的不自动迁移，只限制驻留会话数。
 - **BLOCKED**：无。需用新构建重启共享服务才生效；默认额度变大，资源峰值可能上升。
 - **验证范围**：修复前新用例复现 16/16 拒绝，修复后通过；128 个根会话驻留时评审仍可启动，第 129 个普通子任务和单个父 Agent 的第 9 个子任务被拒。未测覆盖率。
 
-### 开发记录：恢复 `gate-fast` 全绿（未发布）
+### 开发记录 · 恢复 `gate-fast` 全绿（CLI 0.2.33 / EXT 0.2.52）
 
 - **DONE**：修复 `7d7ed78b` 遗留的 4 处门禁失败。计划文件原子写入时的 Unix 权限处理移入平台层，行为不变；`create_plan`、`update_plan` 去掉与参数说明重复的描述，工具定义 Chat 从 33490 降到 32862、全部从 38035 降到 37407，上限同步下调；删除测试中一处多余借用。
-- **INTERFACE**：新增 `infra::platform::replacement_temp_file`。两个计划工具的描述文案变短，参数和行为不变；`docs/tool-catalog.md` 已重新生成。
+- **INTERFACE** 此次修复引入的 `replacement_temp_file` 在随后统一原子写入时已移除。两个计划工具的描述文案变短，参数和行为不变。已重新生成 `docs/tool-catalog.md`。
 - **BLOCKED**：无。Windows 分支只在本机编译检查，未在 Windows 上运行。
 - **验证范围**：包含上一条配额修复时，Intel Mac `gate-fast` 退出码 0：Clippy 通过，库测试 3688 通过、14 忽略，集成并行 402、串行 115 项全部通过。未测覆盖率。
 

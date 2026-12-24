@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.52
+
+- Keeping several chats open no longer uses up slots for Explorers and reviewers. The shared service can keep 64 chats open by default, up from 16. Explorers and other non-Worker subagents share 128 slots, with up to 8 per parent. Worker limits are unchanged.
+- An existing `serve.max_sessions = 16` still limits open chats. To follow the new default, remove `max_sessions` from `[serve]` in `tomcat.config.toml` and restart the shared service.
+- Chats in the same project can keep using a shared MCP server when one chat closes. Tomcat stops the local server once the last chat or settings connection releases it and pending calls finish.
+- On macOS and Linux, scripts keep their executable permissions when Tomcat edits them.
+- On first setup, `tomcat init` saves only your model choice in `tomcat.config.toml`. Other settings follow the installed version’s defaults. Use `tomcat config set` to add a setting even if its section is missing.
+- Platform-specific packages bundle CLI 0.2.33. If you use the pure extension, update your external CLI to 0.2.33. Let active tasks finish before restarting the shared service to pick up the new CLI.
+
 ## 0.2.51
 
 - In Plan mode, ask Tomcat to save a plan as `docs/login.plan.md` or give it a folder such as `docs/plans/` to choose a filename. Creating a plan never overwrites an existing file. To revise or resume it in another chat, give Tomcat the file path. Relative paths start in the session directory, and normal write permissions apply.
@@ -333,6 +342,22 @@ Includes the changes prepared for the unpublished 0.1.98 extension release.
 - Keep the bundled Tomcat CLI pinned to 0.1.73. Marketplace targets are darwin-arm64, darwin-x64 and linux-x64; the pure extension remains a GitHub download, not a universal Marketplace fallback.
 - Known issue retained with bundled CLI 0.1.73: permission-refused writes can be incorrectly labelled Created after history reload. The write remains refused and the file is not created. The release owner deferred this presentation repair; native acceptance reports it explicitly rather than claiming it was fixed.
 
+## 0.1.87
+
+- Pin or delete chats in the session picker, choose English or Simplified Chinese in **Settings → General**, and track tasks and changed files in the **Todos / Files** panel.
+- Answer pending questions above the composer. After saving a plan, choose whether to run a review or open it immediately.
+- Platform-specific packages bundle CLI 0.1.73.
+
+## 0.1.16
+
+- Platform-specific packages bundle CLI 0.1.13, which shortens the built-in instructions and tool descriptions sent with model requests.
+
+## 0.1.15
+
+- Preview `.plan.md` files in VS Code, send selected lines to chat, and start a build from the preview.
+- Use **Restore Checkpoint** in the transcript to return workspace files to a checkpoint from the current session. Tomcat rejects checkpoints from other sessions.
+- Platform-specific packages bundle CLI 0.1.12.
+
 ## 0.1.14
 
 - Fix the newly sent prompt drifting back down instead of staying pinned to the top ("reveal-to-top") in the real webview. The true trigger was a viewport-height change: when `busy` flips true the composer grows, so the stream container's `clientHeight` increases mid-reveal. The reveal spacer was sized for the old (smaller) viewport and never recomputed, so the scroll clamped to the bottom and the resulting scroll event flipped the mode into bottom-follow — abandoning the pin. The reveal now survives `clientHeight` changes: the `ResizeObserver` re-pins (recomputing/growing the spacer) on any viewport resize while revealing, and a resize-induced clamp to the bottom re-pins instead of falling into bottom-follow as long as the latest turn still fits. This path was invisible to jsdom tests, which mock `clientHeight` as a constant; new regression tests drive a changing viewport height.
@@ -340,6 +365,12 @@ Includes the changes prepared for the unpublished 0.1.98 extension release.
 ## 0.1.13
 
 - Fix the newly sent prompt not scrolling to the top of the transcript ("reveal-to-top") in the real webview. The reveal trigger and the session-reset handler previously lived in two `useLayoutEffect`s that shared the same tracking ref, so a `resetKey` change landing in the same commit as a new user message could silently eat the reveal — a timing race invisible to jsdom unit tests. Both are now merged into a single deterministic effect keyed on `resetKey / latestUserMessageId / oldestItemKey / userMessageCount`, so a session load/switch is authoritative (lands at the bottom) while an in-conversation send always reveals to the top.
+
+## 0.1.11
+
+- Type `@` in the composer to search for files and folders and add them to your message.
+- Inspect edits inline in the transcript or open **View diff** for a side-by-side comparison in VS Code.
+- Platform-specific packages bundle CLI 0.1.11.
 
 ## 0.1.5
 
