@@ -34,10 +34,10 @@ const SYSTEM_TEMPLATES: &[(&str, PromptKey)] = &[
     ("workspace_state", PromptKey::SystemWorkspaceState),
 ];
 
-// Includes the longer `todos` description for per-item start and completion timing.
-// Keep each ceiling one character above its measured footprint (32,996 / 37,541).
-const BASELINE_CHAT_TOOLDEFS: usize = 32_997;
-const BASELINE_FULL_TOOLDEFS: usize = 37_542;
+// Includes plan `path` targets and `mode_switch`, paid for by shorter plan tool descriptions.
+// Keep each ceiling one character above its measured footprint (32,862 / 37,407).
+const BASELINE_CHAT_TOOLDEFS: usize = 32_863;
+const BASELINE_FULL_TOOLDEFS: usize = 37_408;
 
 #[test]
 fn print_prompt_static_sizes() {

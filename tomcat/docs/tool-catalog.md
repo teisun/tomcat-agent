@@ -432,7 +432,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `plan create planning goal draft todos reviewer`
 
-Create a new plan file (default `~/.tomcat/plans/<slug>_<hash>.plan.md`, PLAN mode only). Pass `goal` (short objective), `draft` (plan-body content), and an initial flat `todos` list; the runtime derives `plan_id` from goal (do NOT pass plan_id), preserves the complete `draft` and its heading levels between the generated `## Plan` and `## Todos Board` headings (stripping only legacy wrappers), and writes frontmatter under an advisory lock. A coding plan may include one final todo with kind `acceptance`; the runtime does not append todos. The runtime then asks the user whether to run an independent advisory review, explaining its benefits, additional model usage and potentially several minutes or longer of waiting. Review runs only with explicit consent; skipping leaves the saved plan available immediately. The result is returned in the tool's `review` field. Reviewer output is advisory only and does NOT gate `/plan build`. Calling outside Planning returns a tool error.
+Create a plan file (PLAN mode only; default `~/.tomcat/plans/`). The runtime derives `plan_id` from `goal` (do NOT pass it), preserves the complete `draft` and its heading levels between the generated `## Plan` and `## Todos Board` headings, and writes frontmatter under an advisory lock. A coding plan may end with one `acceptance` todo; the runtime does not append todos. The runtime then asks whether to run an advisory review (extra model usage, may take minutes); it runs only with explicit consent, returns in `review`, and never gates `/plan build`.
 
 Parameters:
 
@@ -574,7 +574,7 @@ Parameters:
 - Destructive: `false`
 - Search hint: `plan update todos upsert set_status remove replace`
 
-Apply incremental todo-only ops (`upsert` / `set_status` / `remove`) to the specified or active plan, persisted to its `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. `plan_id` and `path` target the plan; `replace=true` swaps the entire todo list with the provided upsert results. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence` instead. A plan completes when it has at least one todo and every todo is completed or cancelled. Starting a final `acceptance` todo returns a verify-skill hint; only frontmatter.todos is mutated.
+Apply todo-only ops (`upsert` / `set_status` / `remove`) to the specified or active plan's `.plan.md` frontmatter under an advisory lock. Visible in CHAT / PLAN / EXEC. In EXEC, an existing work todo's `content` is frozen; record progress and verification in `set_status.evidence`. A plan completes when it has todos and all are completed or cancelled. Starting the final `acceptance` todo returns a verify-skill hint.
 
 Parameters:
 

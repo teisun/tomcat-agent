@@ -405,31 +405,12 @@ fn stage_plan(path: &Path, serialized: &str) -> Result<NamedTempFile, PlanError>
         ))
     })?;
     std::fs::create_dir_all(parent).map_err(PlanError::Io)?;
-    #[cfg(unix)]
-    let (mut file, original_mode) = {
-        use std::os::unix::fs::PermissionsExt;
-
-        // Keep replacements private while staging. Only new plans use the process umask.
-        let mut builder = tempfile::Builder::new();
-        let mode = match std::fs::metadata(path) {
-            Ok(meta) => Some(std::fs::Permissions::from_mode(
-                meta.permissions().mode() & 0o777,
-            )),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                builder.permissions(std::fs::Permissions::from_mode(0o666));
-                None
-            }
-            Err(e) => return Err(e.into()),
-        };
-        (builder.tempfile_in(parent)?, mode)
-    };
-    #[cfg(not(unix))]
-    let mut file = NamedTempFile::new_in(parent)?;
-
+    // Keep replacements private while staging. Only new plans use the process umask.
+    let (mut file, original_permissions) =
+        crate::infra::platform::replacement_temp_file(parent, path)?;
     file.write_all(serialized.as_bytes())?;
-    #[cfg(unix)]
-    if let Some(mode) = original_mode {
-        file.as_file().set_permissions(mode)?;
+    if let Some(permissions) = original_permissions {
+        file.as_file().set_permissions(permissions)?;
     }
     file.as_file().sync_all()?;
     Ok(file)

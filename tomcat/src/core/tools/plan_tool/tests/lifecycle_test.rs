@@ -111,7 +111,7 @@ async fn plan_tools_keep_one_binding_through_a_directory_symlink() {
     args.path = Some(alias.into());
     let created = create_plan::execute(&rt, args).unwrap();
     let target =
-        crate::infra::platform::canonicalize(&home.join("docs/nested/shared.plan.md")).unwrap();
+        crate::infra::platform::canonicalize(home.join("docs/nested/shared.plan.md")).unwrap();
     assert_eq!(rt.active_plan_path().as_ref(), Some(&target));
 
     let update = update_plan::UpdatePlanArgs::from_json(&serde_json::json!({

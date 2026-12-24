@@ -120,6 +120,37 @@ fn write_atomic(
     result
 }
 
+/// 在 `dir` 中为原子替换 `target` 创建临时文件，并返回写完内容后要套用的权限。
+///
+/// Unix：替换已有文件时，临时文件在写入期间保持私有，写完后恢复目标原有的权限位；
+/// 新建文件按 0666 创建，由进程 umask 决定最终权限。Windows 使用默认临时文件，不返回权限。
+pub fn replacement_temp_file(
+    dir: &Path,
+    target: &Path,
+) -> io::Result<(tempfile::NamedTempFile, Option<std::fs::Permissions>)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut builder = tempfile::Builder::new();
+        let mode = match std::fs::metadata(target) {
+            Ok(meta) => Some(std::fs::Permissions::from_mode(
+                meta.permissions().mode() & 0o777,
+            )),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                builder.permissions(std::fs::Permissions::from_mode(0o666));
+                None
+            }
+            Err(e) => return Err(e),
+        };
+        Ok((builder.tempfile_in(dir)?, mode))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = target;
+        Ok((tempfile::NamedTempFile::new_in(dir)?, None))
+    }
+}
+
 /// 只读打开文件或目录，最后一级是链接时不跟随、直接报 IO 错误。
 ///
 /// Unix 用 `O_NOFOLLOW`（链接报 ELOOP）。Windows 打开链接本身而不是目标，再拒绝任何

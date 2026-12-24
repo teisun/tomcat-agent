@@ -1,13 +1,20 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-24 10:21 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-24 10:24 +0800 | ACTIVE | develop | - |
 
 ### 开发记录：根会话、子 Agent 与 Worker 配额隔离（未发布）
 
 - **DONE**：共享服务中空闲驻留的根会话不再占用子 Agent 名额，修复多个会话打开后 Plan Reviewer、Code Reviewer、Explorer 报“当前 16 / 上限 16”而无法启动的问题。三类额度互不影响：根会话默认 64，普通子 Agent 全局 128、每个父 Agent 8，Worker 仍为全局 80、每会话 16。
 - **INTERFACE**：`serve.max_sessions` 默认值由 16 改为 64，`MAX_CONCURRENT_AGENTS` 由 16 改为 128，只统计有父会话且不是 Worker 的任务。删除 `AgentRegistry` 内冗余的 `active` 计数，`active_count()` 改为返回注册表中的全部条目，不参与准入。`agentRegistry.concurrent` 中英文报错注明不含根会话和 Worker。配置中已显式写 `max_sessions = 16` 的不自动迁移，只限制驻留会话数。
 - **BLOCKED**：无。需用新构建重启共享服务才生效；默认额度变大，资源峰值可能上升。
-- **验证范围**：修复前新用例复现 16/16 拒绝，修复后通过；128 个根会话驻留时评审仍可启动，第 129 个普通子任务和单个父 Agent 的第 9 个子任务被拒。Intel Mac `gate-fast` 中库测试 3687 通过、1 失败，集成并行 400 通过、2 失败，串行 115 项全部通过，Clippy 报 1 处问题；这 4 项在未改动的 `e2c01413` 上同样失败，未测覆盖率。
+- **验证范围**：修复前新用例复现 16/16 拒绝，修复后通过；128 个根会话驻留时评审仍可启动，第 129 个普通子任务和单个父 Agent 的第 9 个子任务被拒。未测覆盖率。
+
+### 开发记录：恢复 `gate-fast` 全绿（未发布）
+
+- **DONE**：修复 `7d7ed78b` 遗留的 4 处门禁失败。计划文件原子写入时的 Unix 权限处理移入平台层，行为不变；`create_plan`、`update_plan` 去掉与参数说明重复的描述，工具定义 Chat 从 33490 降到 32862、全部从 38035 降到 37407，上限同步下调；删除测试中一处多余借用。
+- **INTERFACE**：新增 `infra::platform::replacement_temp_file`。两个计划工具的描述文案变短，参数和行为不变；`docs/tool-catalog.md` 已重新生成。
+- **BLOCKED**：无。Windows 分支只在本机编译检查，未在 Windows 上运行。
+- **验证范围**：包含上一条配额修复时，Intel Mac `gate-fast` 退出码 0：Clippy 通过，库测试 3688 通过、14 忽略，集成并行 402、串行 115 项全部通过。未测覆盖率。
 
 ### 发版：CLI 0.2.29 / EXT 0.2.48
 
