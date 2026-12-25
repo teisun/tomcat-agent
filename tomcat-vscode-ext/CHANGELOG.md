@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.53
+
+- Right-click a saved file’s editor tab or its contents and choose **Add File to Tomcat Chat** to insert a file reference.
+- Follow Multica and other tasks in linked Git worktrees from the main checkout. Hover over the `worktree` badge in the session list or the selected chat to see the task directory. `tomcat session list` and `tomcat session search` also show the worktree path. Each checkout keeps its own current session.
+- Relative links and images resolve from the session’s directory. Click an image outside the chat panel’s allowed folders to open it in VS Code.
+- If a worktree is removed, you can still read the history, stop a running task you control and delete queued messages. Drafts and edits stay visible. Chat and plan preview explain why input is disabled.
+- If a worktree disappears before Tomcat can process a child task’s report, Multica now receives a failure result and you can delete the session. The Stop button stays visible even in a narrow sidebar.
+- Older sessions keep their original visibility and receive no badge. Separate clones, submodules and directories outside Git keep their own session lists.
+- Platform-specific packages bundle CLI 0.2.34. If you use the pure extension, update your external CLI to 0.2.34 for worktree support. Let active tasks finish before restarting the shared service to pick up the new CLI.
+
 ## 0.2.52
 
 - Keeping several chats open no longer uses up slots for Explorers and reviewers. The shared service can keep 64 chats open by default, up from 16. Explorers and other non-Worker subagents share 128 slots, with up to 8 per parent. Worker limits are unchanged.
