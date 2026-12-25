@@ -253,6 +253,7 @@ export function SessionBar({
                         }`}
                         className="tc-session-item"
                         data-testid="session-option"
+                        data-session-id={session.sessionId}
                         onClick={() => handlePick(session.sessionId)}
                         title={sessionTooltip(session)}
                         type="button"

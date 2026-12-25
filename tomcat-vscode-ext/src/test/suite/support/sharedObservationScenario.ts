@@ -68,7 +68,8 @@ export async function assertWorktreeObservation(getApi: () => Promise<TomcatExte
     await frame.click("session-select");
     await until(() => marked("session-option"), "worktree row fits narrow panel");
     await frame.capture(path.join(artifacts, "worktree-list.png"));
-    const index = await frame.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(row => row.title.includes(${JSON.stringify(task)}))`);
+    const index = await frame.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(row => row.dataset.sessionId === ${JSON.stringify(sessionId)})`);
+    assert.ok(index >= 0, "Worktree session must be rendered");
     await frame.click("session-option", index);
     const view = () => state().sessionViews[sessionId];
     await until(() => state().activeSessionId === sessionId && view()?.access === "observe" && view().timeline.some(m => m.type === "message" && m.text === prefix), "live output in the main window");

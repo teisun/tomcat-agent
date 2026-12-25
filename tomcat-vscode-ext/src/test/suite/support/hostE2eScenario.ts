@@ -111,8 +111,7 @@ export async function assertSessionMenuDismissalFlow(api: TomcatExtensionApi): P
       }
     }
     await openMenu();
-    const title = api.__testing.getWebviewState().sessions.find(session => session.sessionId === target)?.title ?? target;
-    const index = await chat.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(row => row.getAttribute('title') === ${JSON.stringify(title)})`);
+    const index = await chat.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(row => row.dataset.sessionId === ${JSON.stringify(target)})`);
     assert.ok(index >= 0, "Target session must be rendered");
     await chat.click("session-option", index);
     await waitFor(() => api.__testing.getWebviewState().activeSessionId === target);
@@ -168,7 +167,7 @@ export async function assertSessionSettingsLanguageFlow(api: TomcatExtensionApi)
   };
   const rowAction = async (icon: "pin" | "pinned" | "trash") => {
     if (!await chat.evaluate<boolean>("!!document.querySelector('[data-testid=\"session-dropdown\"]')")) await chat.click("session-select");
-    assert.equal(await chat.evaluate<boolean>(`(() => { const row = [...document.querySelectorAll('.tc-session-row')].find(row => row.querySelector('[data-testid="session-option"]')?.getAttribute('title') === ${JSON.stringify(target)}); const button = row?.querySelector('.codicon-${icon}')?.closest('button'); if (!button || button.disabled) return false; button.click(); return true; })()`), true);
+    assert.equal(await chat.evaluate<boolean>(`(() => { const row = [...document.querySelectorAll('.tc-session-row')].find(row => row.querySelector('[data-testid="session-option"]')?.dataset.sessionId === ${JSON.stringify(target)}); const button = row?.querySelector('.codicon-${icon}')?.closest('button'); if (!button || button.disabled) return false; button.click(); return true; })()`), true);
   };
   let failed = false;
   try {
@@ -4555,8 +4554,7 @@ export async function assertLongConversationResidency(api: TomcatExtensionApi): 
   const chat = await SettingsFrameDriver.connectFromEnvironment(".tc-shell");
   try {
     await chat.click("session-select");
-    const title = host.getWebviewState().sessions.find(s => s.sessionId === long)?.title ?? long;
-    const index = await chat.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(e => e.getAttribute('title') === ${JSON.stringify(title)})`);
+    const index = await chat.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(row => row.dataset.sessionId === ${JSON.stringify(long)})`);
     assert.ok(index >= 0);
     const start = performance.now();
     await chat.click("session-option", index);

@@ -95,14 +95,15 @@ describe("SessionBar settings entry", () => {
   it.each(["s0", "s1"])("closes when selecting %s and returns focus without waiting for the host", (sessionId) => {
     const choose = vi.fn();
     const now = Date.now();
-    const sessions = ["s0", "s1"].map((id) => ({ sessionId: id, title: `Session ${id}`, updatedAt: now, busy: false, isCurrent: id === "s0", ownedByThisFrontend: true }));
+    const sessions = ["s0", "s1"].map((id) => ({ sessionId: id, title: "Same title", cwd: "/project", updatedAt: now, busy: false, isCurrent: id === "s0", ownedByThisFrontend: true }));
     const props = { sessions, ready: true, onOpenSettings: vi.fn(), onNewSession: vi.fn(), onSwitchSession: choose };
     const view = render(<SessionBar {...props} activeSessionId="s0" />);
     const trigger = screen.getByTestId("session-select");
     const originalLabel = trigger.textContent;
     fireEvent.click(trigger);
-    const index = sessions.findIndex(session => session.sessionId === sessionId);
-    const option = screen.getAllByTestId("session-option")[index];
+    const optionForId = () => screen.getAllByTestId("session-option").find(row => row.dataset.sessionId === sessionId)!;
+    const option = optionForId();
+    expect(option.title).toBe("Same title\n/project");
     option.focus();
     fireEvent.click(option);
     expect(choose).toHaveBeenCalledExactlyOnceWith(sessionId);
@@ -113,7 +114,7 @@ describe("SessionBar settings entry", () => {
     view.rerender(<SessionBar {...props} activeSessionId={sessionId} />);
     expect(screen.queryByTestId("session-dropdown")).toBeNull();
     fireEvent.click(trigger);
-    expect(screen.getAllByTestId("session-option")[index].getAttribute("aria-current")).toBe("true");
+    expect(optionForId().getAttribute("aria-current")).toBe("true");
   });
 
   it("keeps unpin, expansion and scrolling inside the open panel", () => {
