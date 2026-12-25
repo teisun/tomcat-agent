@@ -612,6 +612,91 @@ fn create_session_via_cli(work_dir: &Path) -> String {
         .expect("session new must bind its new session")
 }
 
+#[test]
+#[serial(env_lock)]
+fn session_cli_worktrees_share_queries_but_keep_separate_current_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = tomcat::infra::canonicalize(dir.path()).unwrap();
+    let main = root.join("main");
+    let task = root.join("task");
+    let other = root.join("other");
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(&root)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    git(&["init", "main"]);
+    git(&["init", "other"]);
+    git(&["-C", "main", "commit", "--allow-empty", "-m", "fixture"]);
+    git(&["-C", "main", "worktree", "add", "--detach", "../task"]);
+    let run = |cwd: &Path, args: &[&str]| {
+        let output = isolated_cmd(&root)
+            .current_dir(cwd)
+            .env("TOMCAT__STORAGE__WORK_DIR", &root)
+            .arg("session")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let create = |cwd: &Path| {
+        run(cwd, &["new"]);
+        let mut cfg = AppConfig::default();
+        cfg.storage.work_dir = Some(root.to_string_lossy().into_owned());
+        SessionManager::new_scoped(
+            tomcat::resolve_sessions_dir(&cfg).unwrap(),
+            tomcat::session_key_for(tomcat::SessionMode::Code, cwd),
+        )
+        .current_session_id()
+        .unwrap()
+        .unwrap()
+    };
+    let local = create(&main);
+    let first = create(&task);
+    let second = create(&task);
+    let foreign = create(&other);
+    let list = run(&main, &["list"]);
+    assert_eq!(list.matches("[worktree]").count(), 2);
+    assert_eq!(list.lines().filter(|l| l.starts_with('*')).count(), 1);
+    assert!(list
+        .lines()
+        .any(|l| l.starts_with('*') && l.contains(&local) && !l.contains("[worktree]")));
+    assert!(!list.contains(&foreign));
+    assert!(run(&main, &["search", &first]).contains(&format!("[worktree] {}", task.display())));
+    assert!(run(&main, &["switch", &first]).contains(task.to_str().unwrap()));
+    git(&["-C", "main", "worktree", "remove", "../task"]);
+    assert_eq!(run(&main, &["list"]), list);
+    run(&main, &["archive", &first]);
+    run(&main, &["delete", &second]);
+    let remaining = run(&main, &["list"]);
+    assert!(remaining
+        .lines()
+        .any(|l| l.starts_with('*') && l.contains(&local)));
+    assert!(!remaining.contains("[worktree]"));
+    for op in ["archive", "delete"] {
+        isolated_cmd(&root)
+            .current_dir(&main)
+            .env("TOMCAT__STORAGE__WORK_DIR", &root)
+            .args(["session", op, &foreign])
+            .assert()
+            .failure();
+    }
+    assert!(run(&other, &["list"]).contains(&foreign));
+    assert!(!task.exists());
+}
+
 fn write_skill_fixture(workspace: &Path, name: &str, description: &str, user_only: bool) {
     let skill_dir = workspace.join(".agents").join("skills").join(name);
     fs::create_dir_all(&skill_dir).expect("create skill dir");

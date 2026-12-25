@@ -155,6 +155,8 @@ export function reconcileSessionSnapshot(
     previous.ownedByThisFrontend === next.ownedByThisFrontend &&
     previous.access === next.access &&
     previous.controllerName === next.controllerName &&
+    previous.cwd === next.cwd &&
+    previous.cwdMissing === next.cwdMissing &&
     previous.origin === origin &&
     previous.sessionId === next.sessionId &&
     previous.timeline === timeline &&

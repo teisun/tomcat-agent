@@ -3,7 +3,7 @@ use std::process::Command;
 
 use super::super::scope::{
     fnv1a_hex, project_root, resolve_session_mode, session_key_for, session_key_for_agent,
-    SessionMode,
+    SessionMode, SessionScope,
 };
 
 #[test]
@@ -23,6 +23,63 @@ fn code_uses_same_key_for_repo_root_and_subdir() {
     let root_key = session_key_for(SessionMode::Code, &repo);
     let nested_key = session_key_for(SessionMode::Code, &nested);
     assert_eq!(root_key, nested_key);
+}
+
+#[test]
+fn linked_worktrees_share_visibility_only_with_their_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("main");
+    std::fs::create_dir(&repo).unwrap();
+    let resolve = |path: &Path| SessionScope::resolve("main", SessionMode::Code, path);
+    let plain = resolve(&repo);
+    assert!(plain.repository.is_none());
+    run_git(&repo, &["init"]);
+    run_git(
+        &repo,
+        &[
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.org",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "init",
+        ],
+    );
+    run_git(&repo, &["worktree", "add", "--detach", "../task"]);
+    let task = dir.path().join("task");
+    for root in [&repo, &task] {
+        std::fs::create_dir(root.join("sub")).unwrap();
+        assert_eq!(resolve(root), resolve(&root.join("sub")));
+    }
+    let main = resolve(&repo);
+    let linked = resolve(&task);
+    assert_eq!(plain.key, main.key);
+    assert!(main.sees(&plain) && !linked.sees(&plain));
+    assert_ne!(main.key, linked.key);
+    assert!(main.sees(&linked) && linked.sees(&main));
+    assert!(!main.repository.unwrap().worktree);
+    assert!(linked.repository.as_ref().unwrap().worktree);
+    assert!(SessionScope::resolve("main", SessionMode::Claw, &task)
+        .repository
+        .is_none());
+    run_git(
+        &repo,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "./",
+            "mod",
+        ],
+    );
+    let module = resolve(&repo.join("mod"));
+    assert!(!linked.sees(&module));
+    assert!(!module.repository.unwrap().worktree);
 }
 
 #[test]

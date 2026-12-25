@@ -162,6 +162,22 @@ fn connection_command(command: &ServeCommand) -> bool {
     )
 }
 
+/// New execution commands require a working directory by default.
+pub(super) fn requires_cwd(command: &ServeCommand) -> bool {
+    !(observer_command(command)
+        || connection_command(command)
+        || shared_input_command(command)
+        || matches!(
+            command,
+            ServeCommand::DeleteSession { .. }
+                | ServeCommand::StopBackground { .. }
+                | ServeCommand::ControlResponse { .. }
+                | ServeCommand::ControlCancel { .. }
+                | ServeCommand::DiscardDetachedSession { .. }
+                | ServeCommand::LoadExternalSession { .. }
+        ))
+}
+
 pub(super) fn authorize(state: &ServeState, command: &ServeCommand) -> Result<Admission, AppError> {
     if !state.shared {
         return Ok(Admission::Allowed);
@@ -200,9 +216,7 @@ pub(super) fn authorize(state: &ServeState, command: &ServeCommand) -> Result<Ad
                     // Check before read-only admission as well as control acquisition:
                     // knowing a live ID must not expose another project's history.
                     if !state.is_acp()
-                        && !state.current_scope().is_some_and(|scope| {
-                            scope.key == slot.ctx.session_runtime.session.current_session_key()
-                        })
+                        && !state.current_scope().is_some_and(|scope| scope.sees(&slot))
                     {
                         state.writer.send(OutFrame::Response(ResponseFrame::error(
                             command.command_id().map(str::to_owned),
@@ -227,22 +241,25 @@ pub(super) fn authorize(state: &ServeState, command: &ServeCommand) -> Result<Ad
                         false
                     }
                 }
-                // Cold opens already validate the same key in open_existing_session_slot.
+                // Cold opens validate visibility in open_existing_session_slot.
                 None if observer_command(command) => true,
                 None => {
                     // Existing disk-only native operations remain scoped to this connection's
                     // own project, never to a different project it happened to observe.
                     super::scoped_session_manager(state)
                         .map(|manager| -> Result<bool, AppError> {
-                            let Some(entry) = manager.get_session_by_id(&id)? else {
-                                // Deleting an already-gone session remains an idempotent no-op.
-                                // The deletion boundary revalidates scope before any mutation.
-                                return Ok(matches!(command, ServeCommand::DeleteSession { .. }));
-                            };
-                            if entry.session_key != manager.current_session_key() {
-                                return Ok(false);
+                            match manager.manager_for_visible(&id) {
+                                Ok(Some(target)) => {
+                                    Ok(target.read_session_header_for_session(&id)?.is_some())
+                                }
+                                Ok(None) => {
+                                    Ok(matches!(command, ServeCommand::DeleteSession { .. }))
+                                }
+                                Err(AppError::Config(code)) if code == "session_scope_mismatch" => {
+                                    Ok(false)
+                                }
+                                Err(err) => Err(err),
                             }
-                            Ok(manager.read_session_header_for_session(&id)?.is_some())
                         })
                         .transpose()?
                         .unwrap_or(false)

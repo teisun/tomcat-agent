@@ -1,4 +1,5 @@
 import { t } from "../../../../src/shared/i18n";
+import { decodeLocalPath } from "../../../../src/shared/linkTarget";
 import type { WebviewMediaRoot } from "../../types";
 
 const WINDOWS_DRIVE_RE = /^[a-z]:[\\/]/iu;
@@ -89,13 +90,17 @@ function resolveAgainstRoot(
 export function resolveLocalImageSrc(
   rawSrc: string,
   roots: WebviewMediaRoot[],
+  base?: string,
 ): string | null {
   const trimmed = rawSrc.trim();
-  if (!trimmed || hasUriScheme(trimmed)) {
-    return null;
-  }
+  return hasUriScheme(trimmed) ? null : resolveImagePath(decodeLocalPath(trimmed), roots, base);
+}
+
+function resolveImagePath(file: string, roots: WebviewMediaRoot[], base?: string): string | null {
+  if (!file) return null;
+  const candidate = base && !file.startsWith("/") && !WINDOWS_DRIVE_RE.test(file) ? `${base}/${file}` : file;
   for (const root of roots) {
-    const resolved = resolveAgainstRoot(trimmed, root);
+    const resolved = resolveAgainstRoot(candidate, root);
     if (resolved) {
       return resolved;
     }
@@ -106,6 +111,7 @@ export function resolveLocalImageSrc(
 function createBlockedImageReplacement(
   image: HTMLImageElement,
   rawSrc: string,
+  external: boolean,
 ): HTMLAnchorElement {
   const link = image.ownerDocument.createElement("a");
   link.className = "tc-blocked-image";
@@ -115,7 +121,7 @@ function createBlockedImageReplacement(
   const label = suppliedLabel || t("image.label");
   link.textContent = label;
   link.title = label;
-  if (hasUriScheme(rawSrc)) {
+  if (external) {
     link.href = rawSrc;
   } else {
     link.href = "#";
@@ -127,10 +133,14 @@ function createBlockedImageReplacement(
 export function rewriteLocalImages(
   container: HTMLElement,
   roots: WebviewMediaRoot[],
+  base?: string,
 ): void {
   for (const image of [...container.querySelectorAll<HTMLImageElement>("img")]) {
     const rawSrc = image.getAttribute("src")?.trim() ?? "";
-    const resolved = resolveLocalImageSrc(rawSrc, roots);
+    // Classify once, before decoding. Encoded punctuation cannot create a command URL.
+    const external = hasUriScheme(rawSrc);
+    const target = external ? rawSrc : decodeLocalPath(rawSrc);
+    const resolved = external ? null : resolveImagePath(target, roots, base);
     if (resolved) {
       image.classList.add("tc-inline-image");
       image.dataset.tcImageSrc = resolved;
@@ -138,6 +148,6 @@ export function rewriteLocalImages(
       image.src = resolved;
       continue;
     }
-    image.replaceWith(createBlockedImageReplacement(image, rawSrc));
+    image.replaceWith(createBlockedImageReplacement(image, target, external));
   }
 }

@@ -1092,6 +1092,7 @@ export const zhCN = {
   "session.runningElsewhere": "正在其他窗口或客户端中运行",
   "session.runningIn": "正在 {host} 中运行",
   "session.readOnly": "只读观察",
+  "session.cwdMissing": "工作目录已删除，只能查看历史。",
   "session.readOnlyFrom": "只读观察 · 来自 {source}",
   "session.observerCanAnswer": "旁观中；可回答当前问题，不能发送任务或停止执行。",
   "session.acpClient": "ACP 客户端",

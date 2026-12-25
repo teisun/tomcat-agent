@@ -46,6 +46,8 @@ impl SessionStore {
 pub struct SessionEntry {
     #[serde(default)]
     pub session_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<super::scope::Repository>,
     /// 当前 transcript 文件 id，对应 `<sessionId>.jsonl`
     pub session_id: String,
     pub updated_at: i64,
@@ -90,6 +92,13 @@ pub struct SessionEntry {
 }
 
 impl SessionEntry {
+    pub fn scope(&self) -> super::SessionScope {
+        super::SessionScope {
+            key: self.session_key.clone(),
+            repository: self.repository.clone(),
+        }
+    }
+
     pub(crate) fn usage(&self) -> Option<crate::core::llm::UsageSnapshot> {
         let input_tokens = self.input_tokens?;
         let (cache_read_tokens, cache_observed_input_tokens) = self

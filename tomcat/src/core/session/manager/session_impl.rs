@@ -33,6 +33,7 @@ use crate::core::session::transcript::{
     ThinkingLevelChangeEntry, ThinkingTraceEntry, TranscriptEntry, TranscriptPage,
 };
 use crate::core::session::usage_guard::SessionUsageGuard;
+use crate::core::session::SessionScope;
 use crate::infra::error::AppError;
 use crate::infra::events::ToolDisplay;
 use crate::infra::platform::normalize_path;
@@ -284,8 +285,7 @@ pub struct SessionManager {
     sessions_dir: PathBuf,
     /// sessions.json 完整路径
     store_path: PathBuf,
-    /// 当前 manager 绑定的 scope key。
-    session_key: String,
+    scope: SessionScope,
     /// 运行中 live 会话的进程内绑定；仅对当前 manager 自己的 session_key 生效。
     ///
     /// 这允许磁盘 `current[key]` 继续承担“跨进程默认指针”的角色，同时保证已启动
@@ -299,7 +299,7 @@ impl Clone for SessionManager {
         Self {
             sessions_dir: self.sessions_dir.clone(),
             store_path: self.store_path.clone(),
-            session_key: self.session_key.clone(),
+            scope: self.scope.clone(),
             pinned_session: Arc::clone(&self.pinned_session),
             append_in_flight: Arc::clone(&self.append_in_flight),
         }
@@ -313,12 +313,12 @@ impl SessionManager {
     }
 
     /// 从已展开的 sessions_dir 路径创建一个绑定 scope 的 manager。
-    pub fn new_scoped(sessions_dir: PathBuf, session_key: impl Into<String>) -> Self {
+    pub fn new_scoped(sessions_dir: PathBuf, scope: impl Into<SessionScope>) -> Self {
         let store_path = sessions_dir.join(SESSIONS_FILE);
         Self {
             sessions_dir: sessions_dir.clone(),
             store_path,
-            session_key: session_key.into(),
+            scope: scope.into(),
             pinned_session: Arc::new(parking_lot::RwLock::new(None)),
             append_in_flight: Arc::new(AtomicUsize::new(0)),
         }
@@ -679,7 +679,29 @@ impl SessionManager {
 
     /// 当前会话 key。
     pub fn current_session_key(&self) -> &str {
-        &self.session_key
+        &self.scope.key
+    }
+
+    pub fn scope(&self) -> &SessionScope {
+        &self.scope
+    }
+
+    /// Validate against the caller's scope, then operate on the target's own current map.
+    pub fn manager_for_visible(&self, id: &str) -> Result<Option<Self>, AppError> {
+        Ok(self
+            .visible_entry(id)?
+            .map(|entry| Self::new_scoped(self.sessions_dir.clone(), entry.scope())))
+    }
+
+    pub(crate) fn visible_entry(&self, id: &str) -> Result<Option<SessionEntry>, AppError> {
+        let entry = self.get_session_by_id(id)?;
+        if entry
+            .as_ref()
+            .is_some_and(|entry| !self.scope.sees(&entry.scope()))
+        {
+            return Err(AppError::Config("session_scope_mismatch".into()));
+        }
+        Ok(entry)
     }
 
     /// Bind identity and occupancy together. Acquire the new guard before releasing the old one.
@@ -755,11 +777,14 @@ impl SessionManager {
         store.sessions.get(&session_id).cloned()
     }
 
-    fn scope_entries(store: &SessionStore, session_key: &str) -> Vec<(String, SessionEntry)> {
+    fn scope_entries(
+        store: &SessionStore,
+        include: impl Fn(&SessionEntry) -> bool,
+    ) -> Vec<(String, SessionEntry)> {
         let mut entries: Vec<(String, SessionEntry)> = store
             .sessions
             .iter()
-            .filter(|(_, entry)| entry.session_key == session_key)
+            .filter(|(_, entry)| include(entry))
             .map(|(session_id, entry)| (session_id.clone(), entry.clone()))
             .collect();
         entries.sort_by(|(_, left), (_, right)| {
@@ -783,7 +808,7 @@ impl SessionManager {
         if !current_matches {
             return;
         }
-        let replacement = Self::scope_entries(store, session_key)
+        let replacement = Self::scope_entries(store, |entry| entry.session_key == session_key)
             .into_iter()
             .map(|(session_id, _)| session_id)
             .next();
@@ -877,6 +902,12 @@ impl SessionManager {
         write_header(&path, &header)?;
         let entry = SessionEntry {
             session_key: session_key.to_string(),
+            repository: self
+                .scope
+                .repository
+                .as_ref()
+                .filter(|_| session_key == self.scope.key)
+                .cloned(),
             session_id: session_id.clone(),
             updated_at: now,
             session_file: Some(path.to_string_lossy().to_string()),
@@ -1016,7 +1047,9 @@ impl SessionManager {
     /// 列出当前 scope 下的所有 session（按 updated_at 倒序）。
     pub fn list_sessions(&self) -> Result<Vec<(String, SessionEntry)>, AppError> {
         let store = self.load_store()?;
-        Ok(Self::scope_entries(&store, self.current_session_key()))
+        Ok(Self::scope_entries(&store, |entry| {
+            self.scope.sees(&entry.scope())
+        }))
     }
 
     /// 更新某 sessionKey 当前指向会话的元数据（如 model_override、cwd）。

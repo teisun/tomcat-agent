@@ -1,7 +1,7 @@
 /**
  * A Markdown link target after separating URL navigation from a local file
  * reference. Relative-file resolution deliberately stays with each caller:
- * chat is relative to the workspace, whereas a plan preview is relative to
+ * chat is relative to the session directory and a plan preview is relative to
  * the plan file that contains the link.
  */
 export type LinkTarget =
@@ -35,6 +35,13 @@ export function splitPathLocation(value: string): { line?: number; path: string 
   return { path: trimmed.split("#", 1)[0] };
 }
 
+/** Decode URI escapes once, preserving literal percent signs and invalid UTF-8. */
+export function decodeLocalPath(value: string): string {
+  return value.replace(/(?:%[0-9a-f]{2})+/giu, part => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+}
+
 export function classifyLink(href: string): LinkTarget {
   const trimmed = href.trim();
   if (!trimmed || trimmed.startsWith("#")) {
@@ -44,5 +51,5 @@ export function classifyLink(href: string): LinkTarget {
     return { href: trimmed, kind: "external" };
   }
   const location = splitPathLocation(trimmed);
-  return location.path ? { kind: "file", ...location } : { kind: "ignore" };
+  return location.path ? { kind: "file", ...location, path: decodeLocalPath(location.path) } : { kind: "ignore" };
 }

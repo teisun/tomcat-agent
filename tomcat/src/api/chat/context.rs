@@ -25,10 +25,9 @@ use crate::infra::{
 };
 use crate::{
     resolve_agent_definition_dir, resolve_agent_trail_dir, resolve_model_thinking_path,
-    resolve_plugins_dir, resolve_sessions_dir, resolve_workspace_roots_paths,
-    session_key_for_agent, AppConfig, DefaultPrimitiveExecutor, DefaultToolRegistry,
-    ModelPrefsStore, PrimitiveExecutor, SessionEntry, SessionManager, SessionMode, ThinkingLevel,
-    Tool, ToolExecutor, ToolRegistry,
+    resolve_plugins_dir, resolve_sessions_dir, resolve_workspace_roots_paths, AppConfig,
+    DefaultPrimitiveExecutor, DefaultToolRegistry, ModelPrefsStore, PrimitiveExecutor,
+    SessionEntry, SessionManager, SessionMode, ThinkingLevel, Tool, ToolExecutor, ToolRegistry,
 };
 
 use crate::core::llm::{LlmScene, ResolvedCall};
@@ -627,8 +626,22 @@ impl ChatContext {
         let cwd_for_key = overrides.session_cwd_override.clone().unwrap_or_else(|| {
             std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."))
         });
-        let session_key = session_key_for_agent(&config.agent.id, mode, &cwd_for_key);
-        let session = SessionManager::new_scoped(sessions_path, session_key);
+        let existing = overrides
+            .session_id_override
+            .as_deref()
+            .map(|id| {
+                SessionManager::new(sessions_path.clone())
+                    .get_session_by_id(id)?
+                    .ok_or_else(|| AppError::Config("unknown_session".into()))
+            })
+            .transpose()?;
+        let scope = existing
+            .as_ref()
+            .map(SessionEntry::scope)
+            .unwrap_or_else(|| {
+                crate::core::session::SessionScope::resolve(&config.agent.id, mode, &cwd_for_key)
+            });
+        let session = SessionManager::new_scoped(sessions_path, scope);
         let message_append_sink: Arc<dyn crate::core::session::manager::MessageAppendSink> =
             Arc::new(session.clone());
         let session_cwd = Some(cwd_for_key.to_string_lossy().to_string());
@@ -638,11 +651,8 @@ impl ChatContext {
         std::fs::create_dir_all(&agent_trail_dir).map_err(AppError::Io)?;
         // CLI startup owns its cwd; persist it as the explicit project root rather
         // than later treating the backend process cwd as an implicit fallback.
-        let current_session_entry = if let Some(id) = overrides.session_id_override.as_deref() {
-            session
-                .get_session_by_id(id)?
-                .filter(|entry| entry.session_key == session.current_session_key())
-                .ok_or_else(|| AppError::Config("unknown_session".into()))?
+        let current_session_entry = if let Some(entry) = existing {
+            entry
         } else {
             session.ensure_current_session_with_project_root(
                 session_cwd.clone(),

@@ -663,6 +663,19 @@ tomcat session new --scope claw
 # 已创建会话: 1773299946709_70b6fc3c6c5723b2  agent:main:main
 ```
 
+### 在主仓库查找 worktree 里的任务
+
+```bash
+tomcat session list --scope code
+tomcat session search 177329 --scope code
+```
+
+主仓库和同一仓库的各个工作树共享会话列表。`[worktree]` 后面是任务的工作目录，`*` 只标出本工作树的当前会话。要用 `switch` 切换到另一个工作树的会话，请在该工作树执行。可以直接在主仓库用 `delete` 删除或用 `archive` 归档可见会话。
+
+在 VS Code 主仓库窗口里，展开会话列表即可旁观 Multica 的 worktree 任务。悬停在会话标题上可以查看目录。任务结束后，如果 Multica 删除了工作树，仍可查看历史，无法继续执行。
+
+同一个远程仓库的不同克隆、子模块各有自己的列表。没有 Git 时只共享同一目录的会话，上下级目录彼此独立。升级前的会话仍按原目录归属，不补记仓库信息或 worktree 标记。
+
 ### 列出当前 scope 的会话
 
 ```bash

@@ -681,6 +681,19 @@ tomcat session new --scope claw
 # creates session: 1773299946709_70b6fc3c6c5723b2  agent:main:main
 ```
 
+### Find a task in a Git worktree
+
+```bash
+tomcat session list --scope code
+tomcat session search 177329 --scope code
+```
+
+The main checkout and its linked worktrees share a session list. `[worktree]` and the path identify where a session runs. `*` marks the current session in your checkout. `switch` only changes that checkout’s current session. To switch to a session in another worktree, run the command there. You can delete or archive a visible session from either checkout.
+
+In VS Code, open the session from the main checkout to follow a running task. Hover over its title to see the directory. If the host removes the worktree, you can still read the history. Tomcat blocks further execution there.
+
+Separate clones and submodules have their own lists. Outside Git, only the same directory shares sessions. Sessions created before repository tracking remain visible under their original directory key and have no worktree label.
+
 ### List Sessions in the Current Scope
 
 ```bash

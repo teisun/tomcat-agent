@@ -1189,6 +1189,7 @@ fn chat_message_assistant_tool_calls_null_content_when_empty() {
 #[test]
 fn effective_model_uses_session_override() {
     let entry = SessionEntry {
+        repository: None,
         session_key: crate::DEFAULT_SESSION_KEY.to_string(),
         session_id: "s1".into(),
         updated_at: 0,
@@ -1221,6 +1222,7 @@ fn effective_model_uses_session_override() {
 #[test]
 fn effective_model_uses_global_when_no_override() {
     let entry = SessionEntry {
+        repository: None,
         session_key: crate::DEFAULT_SESSION_KEY.to_string(),
         session_id: "s2".into(),
         updated_at: 0,

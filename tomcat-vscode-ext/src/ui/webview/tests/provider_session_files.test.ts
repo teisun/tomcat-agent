@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 import { TomcatWebviewViewProvider } from "../provider";
 import { isWebviewIntent } from "../protocol";
+import { translate } from "../../../shared/i18n";
 
 const __testing = (vscode as typeof vscode & {
   __testing: { fireDidSaveTextDocument(document: vscode.TextDocument): void };
@@ -22,6 +23,16 @@ function fixture(supported = true) {
 }
 
 describe("session files host state",()=>{
+  it.each(["restoreSessionFiles", "keepSessionFiles"] as const)("refreshes a removed worktree after %s fails", async type => {
+    const f = fixture();
+    try {
+      f[type].mockRejectedValue(new Error("session_cwd_missing"));
+      f.host.deps.sessionRouter.getState = vi.fn().mockResolvedValue({ sessionId: "s1", cwdMissing: true });
+      await f.host.handleIntent({ messageId: "removed", type, data: { sessionId: "s1", sourceTurnId: "u1", paths: ["/workspace/a.ts"], requestId: "r" } });
+      expect(f.host.postEvent).toHaveBeenCalledWith(expect.objectContaining({ success: false, error: translate("en", "session.cwdMissing") }));
+      expect(f.provider.currentState().sessionViews.s1.cwdMissing).toBe(true);
+    } finally { f.provider.dispose(); }
+  });
   it("keeps question results, accepts an empty same-turn list, and replaces the whole turn",async()=>{
     const f=fixture();try {
       await f.host.refreshSessionFiles("s1");

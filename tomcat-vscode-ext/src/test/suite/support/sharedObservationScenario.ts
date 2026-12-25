@@ -5,9 +5,10 @@ import * as vscode from "vscode";
 import type { TomcatExtensionApi } from "../../../extension";
 import { TEST_PATH_ENV, TEST_DEFAULT_CWD_ENV } from "../../../constants";
 import { startAcpTestHost } from "./acpTestHost";
+import { removeWorktreeFixture, worktreeImage } from "./worktreeFixture";
 import { spawnScriptedOpenAiStreamServer, sseDelta, sseToolCall, sseFinish, sseDone, sseUsage } from "./scriptedModel";
 import { resolvePlanPath } from "../../../shared/homePath";
-import { SettingsFrameDriver } from "./workbenchFindDriver";
+import { captureWorkbenchArtifacts, SettingsFrameDriver } from "./workbenchFindDriver";
 import { translate } from "../../../shared/i18n";
 
 async function until(predicate: () => boolean | Promise<boolean>, description: string, timeoutMs = 20_000): Promise<void> {
@@ -17,6 +18,140 @@ async function until(predicate: () => boolean | Promise<boolean>, description: s
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   throw new Error(`Observation journey timed out: ${description}`);
+}
+
+export async function assertWorktreeObservation(getApi: () => Promise<TomcatExtensionApi>): Promise<void> {
+  const binary = process.env[TEST_PATH_ENV];
+  const cwd = process.env[TEST_DEFAULT_CWD_ENV];
+  const task = process.env.TOMCAT_E2E_WORKTREE;
+  const artifacts = process.env.TOMCAT_VSIX_VISUAL_ARTIFACTS_DIR;
+  const port = Number(process.env.TOMCAT_E2E_OBSERVATION_MODEL_PORT);
+  assert.ok(binary && cwd && task && artifacts && port > 0);
+  const prefix = "Reviewing the worktree changes.";
+  const suffix = " All checks passed.";
+  const image = `\n\n![Result](<${worktreeImage}>)`;
+  const running = "Checking the remaining files.";
+  let releaseStop!: () => void;
+  const untilStopped = new Promise<void>(resolve => { releaseStop = resolve; });
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const model = await spawnScriptedOpenAiStreamServer([
+    { parts: [sseDelta(prefix), { body: "", waitFor: hold }, sseDelta(suffix + image), sseFinish("stop"), sseDone()] },
+    { parts: [sseDelta(running), { body: "", waitFor: untilStopped }, sseFinish("stop"), sseDone()] },
+  ], [], port);
+  const host = startAcpTestHost(binary, task, process.env);
+  let chat: SettingsFrameDriver | undefined;
+  try {
+    const api = (await getApi()).__testing;
+    await api.focusWebview();
+    await api.waitForWebviewReady();
+    const state = () => api.getWebviewState();
+    await until(() => state().ready && !!state().activeSessionId, "local session");
+    const local = state().activeSessionId!;
+    await host.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "multica-agent-sdk", version: "1" } });
+    const { sessionId } = await host.request<{ sessionId: string }>("session/new", { cwd: task, mcpServers: [] });
+    const turn = host.request("session/prompt", { sessionId, prompt: [{ type: "text", text: "Review the changes on the feature branch and report the result of the checks." }] }, 90_000);
+    void turn.catch(() => undefined);
+    await until(() => JSON.stringify(host.updates).includes(prefix), "ACP stream started");
+    chat = await SettingsFrameDriver.connectFromEnvironment(".tc-shell");
+    const frame = chat;
+    await api.executeCommand("notifications.hideToasts");
+    await api.executeCommand("workbench.action.maximizeAuxiliaryBar");
+    await frame.setViewport(390, 844);
+    await frame.waitForSnapshot(s => s.viewport.width > 0 && s.viewport.width <= 390, "narrow worktree panel");
+    const marked = (testId: string) => frame.evaluate<boolean>(`[...document.querySelectorAll('[data-testid="${testId}"]')].some(node => {
+      const badge = node.querySelector('.tc-worktree');
+      if (!badge || !node.title.includes(${JSON.stringify(task)}) || !node.getAttribute('aria-label')?.includes('worktree')) return false;
+      const rect = badge.getBoundingClientRect();
+      return rect.width > 0 && rect.right <= Math.min(innerWidth, node.getBoundingClientRect().right) && badge.scrollWidth <= badge.clientWidth;
+    })`);
+    await frame.click("session-select");
+    await until(() => marked("session-option"), "worktree row fits narrow panel");
+    await frame.capture(path.join(artifacts, "worktree-list.png"));
+    const index = await frame.evaluate<number>(`[...document.querySelectorAll('[data-testid="session-option"]')].findIndex(row => row.title.includes(${JSON.stringify(task)}))`);
+    await frame.click("session-option", index);
+    const view = () => state().sessionViews[sessionId];
+    await until(() => state().activeSessionId === sessionId && view()?.access === "observe" && view().timeline.some(m => m.type === "message" && m.text === prefix), "live output in the main window");
+    await until(() => marked("session-select"), "selected worktree badge");
+    await frame.capture(path.join(artifacts, "worktree-live.png"));
+    await frame.setViewport(1440, 900);
+    await frame.waitForSnapshot(s => s.viewport.width >= 1000 && s.text.includes(prefix), "desktop worktree panel");
+    await until(() => marked("session-select"), "desktop worktree badge");
+    await frame.capture(path.join(artifacts, "worktree-desktop.png"));
+    await frame.setViewport(390, 844);
+    release();
+    assert.equal((await turn).stopReason, "end_turn");
+    await until(() => !view().busy && view().timeline.some(m => m.type === "message" && m.text === prefix + suffix + image), "complete stream");
+    if (process.platform === "darwin") {
+      await until(() => frame.evaluate<boolean>(`document.querySelector('[data-testid="blocked-inline-image"]')?.textContent === ${JSON.stringify(worktreeImage)}`), "worktree image link");
+      await frame.capture(path.join(artifacts, "worktree-image-link.png"));
+      // Leave room for VS Code's image editor alongside the original chat.
+      await frame.setViewport(1440, 900);
+      await frame.click("blocked-inline-image");
+      await until(() => {
+        const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        return input instanceof vscode.TabInputCustom && input.uri.fsPath === path.join(task, worktreeImage);
+      }, "image preview tab belongs to the worktree");
+      assert.equal(await frame.evaluate<boolean>(`performance.getEntriesByType('resource').some(entry =>
+        entry.name === new URL(${JSON.stringify(worktreeImage)}, document.baseURI).href)`), false, "chat fetched the unresolved image");
+      await captureWorkbenchArtifacts(path.join(artifacts, "worktree-image-preview.png"));
+      await api.executeCommand("workbench.action.closeActiveEditor");
+      await api.focusWebview();
+      await frame.setViewport(390, 844);
+    }
+    const select = (id: string) => api.sendWebviewIntent({ type: "switchSession", messageId: `select-${id}`, data: { sessionId: id } });
+    const draft = "Keep this unsent note.";
+    // On macOS the worktree can disappear while the ACP process still has it as its cwd.
+    const active = process.platform === "darwin" ? host.request("session/prompt", {
+      sessionId, prompt: [{ type: "text", text: "Check the remaining files." }],
+    }, 90_000) : undefined;
+    if (active) {
+      void active.catch(() => undefined);
+      await until(() => view().busy && view().timeline.some(m => m.type === "message" && m.text === running), "task running before removal");
+      await frame.fill('[data-testid="composer-input"]', draft);
+      await until(() => frame.evaluate<boolean>(`document.querySelector('[data-testid="composer-input"]')?.textContent.includes(${JSON.stringify(draft)})`), "unsent note");
+    } else await host.close();
+    await select(local);
+    await until(() => state().activeSessionId === local, "return to main session");
+    await removeWorktreeFixture(cwd, task, process.env);
+    await select(sessionId);
+    await until(() => state().activeSessionId === sessionId && !!view().cwdMissing, "deleted worktree state");
+    await until(() => frame.evaluate<boolean>(`document.querySelector('[data-testid="observer-notice"]')?.textContent === ${JSON.stringify(translate("en", "session.cwdMissing"))}
+      && document.querySelector('[data-testid="composer-input"]')?.getAttribute('contenteditable') === 'false'
+      && document.body.innerText.includes(${JSON.stringify(prefix + suffix)})`), "readable history with disabled input");
+    if (active) {
+      await until(() => frame.evaluate<boolean>(`document.querySelector('[data-testid="stop-button"]')?.disabled === false
+        && document.querySelector('[data-testid="composer-input"]')?.textContent.includes(${JSON.stringify(draft)})`), "Stop remains available with an unsent note");
+      await until(() => marked("session-select"), "worktree badge fits beside the editor");
+      assert.ok(await frame.evaluate<boolean>(`(() => {
+        const mode = document.querySelector('[data-testid="mode-select"] .tc-topbar__trigger-label');
+        return !!mode && mode.clientWidth > 0 && mode.scrollWidth <= mode.clientWidth;
+      })()`), "the composer mode fits in the narrow sidebar");
+      const panel = await frame.capture(path.join(artifacts, "worktree-stop.png"));
+      const stop = panel.buttons.find(b => b.testId === "stop-button");
+      assert.ok(stop && stop.width > 0 && stop.height > 0 && stop.x >= 0 && stop.y >= 0
+        && stop.x + stop.width <= panel.viewport.width && stop.y + stop.height <= panel.viewport.height,
+        "Stop is fully visible before clicking");
+      await frame.click("stop-button");
+      assert.equal((await active).stopReason, "cancelled");
+      releaseStop();
+      await until(() => !view().busy && !!view().cwdMissing, "removed task stopped");
+      await host.close();
+      await until(() => frame.evaluate<boolean>(`document.querySelector('[data-testid="send-button"]')?.disabled === true
+        && document.querySelector('[data-testid="composer-input"]')?.textContent.includes(${JSON.stringify(draft)})`), "draft preserved after Stop");
+    }
+    assert.equal((await api.listSessions("disk")).activeSessionId, local);
+    await frame.capture(path.join(artifacts, "worktree-removed.png"));
+    await assert.rejects(fs.stat(task), { code: "ENOENT" });
+  } catch (error) {
+    await chat?.capture(path.join(artifacts, "worktree-failure.png")).catch(e => console.warn("Failure capture", e));
+    throw error;
+  } finally {
+    release();
+    releaseStop();
+    chat?.close();
+    try { await host.close(); } finally { await model.close(); }
+  }
 }
 
 /** Real CLI, real shared service, real webview; only the external LLM is scripted. */

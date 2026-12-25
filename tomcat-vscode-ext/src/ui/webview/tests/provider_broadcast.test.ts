@@ -1,4 +1,6 @@
+import * as fs from "node:fs";
 import * as os from "node:os";
+import * as path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
@@ -306,6 +308,28 @@ describe("provider broadcast frames", () => {
     );
 
     provider.dispose();
+  });
+
+  it("maps canonical paths to the granted symlink URI once per webview grant", () => {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), "tomcat-media-"));
+    const alias = path.join(parent, "alias");
+    const real = path.join(parent, "actual");
+    try {
+      fs.mkdirSync(real);
+      fs.symlinkSync(real, alias, "junction");
+      const canonical = fs.realpathSync.native(alias);
+      workspace.workspaceFolders = [makeWorkspaceFolder(alias)];
+      const { provider } = createProvider();
+      const resolve = vi.spyOn(fs.realpathSync, "native");
+      try {
+        const roots = provider.currentState().mediaRoots!;
+        const webviewBase = vscode.Uri.file(alias).toString();
+        expect(roots).toContainEqual({ fsPath: alias, webviewBase });
+        expect(roots).toContainEqual({ fsPath: canonical, webviewBase });
+        expect(provider.currentState().mediaRoots).toEqual(roots);
+        expect(resolve).not.toHaveBeenCalledWith(alias);
+      } finally { resolve.mockRestore(); provider.dispose(); }
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   });
 
   it("reloads resource roots when workspace folders change", () => {

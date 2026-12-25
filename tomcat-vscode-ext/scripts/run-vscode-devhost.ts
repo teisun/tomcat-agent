@@ -9,6 +9,7 @@ import { runCommand } from "./runCommand";
 import { minimumVsCodeVersion, runVsCodeGuiTests, windowTestProxy } from "./vscodeLaunchEnv";
 import { setupRealServeFixture, serveFixtureEnvironment } from "./realServeFixture";
 import { setupSharedServiceLifecycle } from "./sharedServiceLifecycle";
+import { createWorktreeFixture } from "../src/test/suite/support/worktreeFixture";
 import { readExternalObservationFixture } from "../src/test/suite/support/externalObservationFixture";
 
 import {
@@ -90,6 +91,10 @@ async function main(): Promise<void> {
       throw new Error("The version-mismatch visual fixture requires a POSIX wrapper");
     }
     const real = await setupRealServeFixture(`http://127.0.0.1:${modelPort}`, "openai", { binary, llmProxy });
+    if (realObservation) {
+      try { real.env.TOMCAT_E2E_WORKTREE = await createWorktreeFixture(real.workspacePath, real.env); }
+      catch (error) { await real.cleanup(); throw error; }
+    }
     let executable = binary;
     if (versionMismatch && mismatchServiceBinary) {
       // Start a genuinely different executable; never rewrite its reported version.

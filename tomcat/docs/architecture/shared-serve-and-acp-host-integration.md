@@ -3,7 +3,7 @@
 > **状态：实现已落地，macOS 按约定范围验收完成；Windows 实机待验。** 完成项与验证证据以运行时计划 `plan_tomcat_paperclip_multica_agent_3e12d03d` 为准；不是旧版“断线后后台续跑”方案。
 > **本期结论：**一个长期运行的 serve；两个宿主只新增标准 Agent 适配器；控制连接断开即取消其任务，旁观连接断开不影响任务。
 > **当前共享输入修订：**Native 同项目窗口可插话、停止和准备附件；空闲写入安全接手，ACP 仅在 load 接手，订阅不断流。旧版只读契约已在下文替换；§8.2 仍仅记录历史验收，本轮证据以计划 `plan_acp_vs_code_multica_acp_host_composer_d91ea310` 为准，不代表真实 Multica 或 Windows 已重新验收。
-> **范围：**同机、同用户、同 Tomcat 数据目录和 agent。服务可执行不同项目/worktree，但每个 VS Code 窗口仍只列出当前项目的会话；只有打开宿主所在项目才能旁观。WebSocket、断线续跑并接回原轮均为后续规划。
+> **范围：**同机、同用户、同 Tomcat 数据目录和 agent。Code 模式下，同一本地 Git 仓库的主工作区和各个 worktree 可互相旁观，执行目录和当前会话各自独立。非 Git 目录只在相同目录内共享。WebSocket、断线续跑并接回原轮均为后续规划。
 > **规范：**遵循 [ARCHITECTURE_SPEC](../openspec/specs/guides/workflow/ARCHITECTURE_SPEC.md)，正文 §1–§10 与其对应。返回[架构文档地图](README.md)。
 >
 > 本文把计划落到职责、接口、状态和验收。标记 **【新增】** 表示相对改造前新增，不等于尚未实施；设计阶段的测试名与实际入口区别见 §8。计划负责完成状态与验证证据，本文负责技术契约，不能用源码存在代替验收通过。
@@ -487,13 +487,14 @@ VS Code 点开会话
 
 定向证据入口：`tomcat/src/api/serve/tests/connection_test.rs` 的 `session_bootstrap_*`；扩展 `src/serveClient/tests/{sharedConnection,messenger_disposal,ServeConnectionSupervisor}.test.ts`；真实多窗口、重载、停服与工具取消放在 `tomcat-vscode-ext/tests/serve_disposal_integration.test.ts`。真实 GUI 与共享输入的能力兼容另归 T20/T27，不能用这些连接测试替代。
 
-**项目边界沿用原设计。** `session_key_for_agent` / `project_root`（`tomcat/src/core/session/scope.rs`）仍按 git 根聚合：仓库根与子目录同项目，worktree 自成项目，无 git 时按目录。侧边栏继续 `sessionPool.ts::refresh` 的 `listSessions("disk")`，不合并 Live、不新增外部会话区。复用连接已有的 `SessionScope` 和 cwd 初始化流程；磁盘列表取本连接的 scope，旁观不改它。已加载会话的入口也核对原来的 key，跨项目回 `unknown_session`；直接按 ID 读取历史/状态同样不能绕过。既有聚合和存储不重写，不另造项目绑定协议。
+**执行目录与可见范围。** `SessionScope` 用 `key` 维护当前工作树的 `current`。创建 Code 会话时，一次 `git rev-parse --show-toplevel --git-dir --git-common-dir` 同时取得执行根和仓库归属。将后两个路径相对 cwd 解析并规范化，保存 `repository.commonDir` 及两者是否不同的 `repository.worktree`。没有仓库信息的旧记录仍按原键匹配，无需扫描历史目录。子模块与单独克隆有独立的公共目录。
+
+`ConnectionScope` 保存窗口范围。侧边栏仍用 `listSessions("disk")`，共享服务的 Live 列表也只返回该窗口可见的已载入会话。列表、按 ID 打开、读历史、订阅和删除共用 `SessionScope::sees`。窗口选中同仓库其他工作树的会话后仍按原范围查询。
 
 ```text
-窗口目录 -> 原 session key -> 原项目磁盘列表
-                                  |
-                                  +-- 同项目宿主会话 -> 原打开流程 + 共享输入
-                                  +-- 其它仓库/worktree -> 不列出、不打开、不收流
+窗口范围 -> key 相同，或双方都有相同的 commonDir
+               |-- 是 -> 可查看，执行与 current 仍用目标会话的 key 和 cwd
+               +-- 否 -> 不列出、不打开、不收流
 ```
 
 **身份判断只在服务端。** 原生客户端打开会话时按下面的顺序判断；ACP 客户端自己的 `session/load` 仍走单控制者准入，不套用 VS Code 的旁观规则。
@@ -518,11 +519,13 @@ switch_session(X)
 
 现有 `switch_session` 的已加载分支仍会持久化 current 选择（`tomcat/src/api/serve/commands.rs:572-578`），共享模式必须区分本连接的显示与会话控制状态；“复用旧接口”不表示将这个单窗口副作用原样照搬给旁观者。
 
-原项目磁盘列表中的宿主会话可标来源；它卸载后仍可在同项目窗口打开并安全接手。要旁观任务 worktree，就打开该 worktree，而非主仓库。Live 仍只回答“服务加载了哪些会话”，不拿来填侧边栏，也不为本次旁观重定义这个接口。切走、关闭旁观视图只结束该连接对它的接收，不触发全局 slot 清理；关闭当前控制会话仍走原有停止/清理路径。
+主仓库窗口可以直接旁观 Multica 创建的 worktree 会话。切走或关闭旁观视图只停止本连接接收消息。ACP `session/load` 继续严格匹配原执行目录，跨工作树返回 `unknown_session`，让宿主按约定新建会话。
+
+工作树被清理后，Serve 依据会话记录载入原历史。`get_state.cwdMissing` 优先于共享输入能力。命令入口在可见性校验后、取得控制权前检查目录，只有读取、连接管理、中断等明确放行的命令和删除可以通过。执行命令返回 `session_cwd_missing`。内部启动轮次时也检查目录，避免自动恢复提问或重新创建目录。
 
 ```text
-本窗口打开：.../task-worktree
-会话 [ 修复登录 · multica-agent-sdk · 运行中 v ]
+本窗口打开：.../main
+会话 [ 修复登录 · multica-agent-sdk · 运行中  [worktree] v ]
 --------------------------------------------------
 宿主：修复登录失败，并补测试。
 Tomcat：正在检查……（持续增长）
@@ -1362,7 +1365,7 @@ tomcat serve start
 | --- | --- | --- |
 | Paperclip | 选择 **Tomcat** 本地适配器；沿原项目工作区设置目录；需要时配置可执行路径与模型 | 执行端必须能访问该目录；云端执行端不会因此获得用户电脑的目录。 |
 | Multica | 在执行机器安装 CLI；必要时给 daemon 设置 `MULTICA_TOMCAT_PATH`；沿原 runtime / Agent / 项目资源流程派任务 | 本地目录、临时 worktree、持久工作区的寿命由宿主决定；Windows 上派任务前须先启动共享服务（见下文）。 |
-| VS Code | 使用本次扩展及其所选 CLI、同一数据目录；打开宿主实际工作的项目，再从原会话列表打开 | 别的项目不可见；临时 worktree 要开它自己的窗口；新服务支持共享输入与静止接手，旧服务仍只读。 |
+| VS Code | 使用本次扩展及其所选 CLI、同一数据目录；从主仓库会话列表打开任务 | 同仓库 worktree 会话带标记，悬停显示目录。目录清理后只读，仍可删除会话。 |
 
 **升级或回退。** 停服是明确的全局动作，会取消这个服务上的全部任务；先安排好宿主任务，再操作，不以“关闭某个旁观窗口”代替停服。
 
@@ -1435,7 +1438,7 @@ Windows Multica 的受管 Job
 | 模型 API key 不再从环境兜底 | 仅在 shell 导出 key、或仅在 Paperclip/Multica 智能体环境配置 key 的用户，须在 **Tomcat 设置里保存一次**；原来已保存的不受影响。缺 key 会明确提示，旧 chat/stdio 不变；任务工具仍可使用宿主传入的环境 | `tomcat/src/core/llm/auth.rs::process_env_value`、`tomcat/src/api/cli/mod.rs::preload_runtime_env` |
 | “允许此文件夹”跨会话保留 | 原来 VS Code 只在当前会话生效；现在将所批准目录写入 `workspace.workspace_roots`，与 CLI 一致。仅持有控制权且目录与所提供选项一致的回复能保存 | `tomcat/src/api/serve/confirmation.rs::ServeConfirmationProvider::confirm_decision` |
 | 版本不一致时不再无效重试 | VS Code 给出重启共享服务按钮，文字写明会停止所有任务；点击沿已有命令直接执行。ACP 中转不要求 CLI 数字版本相同，但本机协议不兼容仍拒绝 | `tomcat/src/api/serve/service.rs::handle_connection`；`tomcat-vscode-ext/src/serveClient/ServeConnectionSupervisor.ts`、`tomcat-vscode-ext/gui/src/App.tsx` |
-| 同项目宿主会话支持共享输入 | 仍走原会话列表；其它项目不可见。独立 worktree 需打开它自己的窗口，旁观关闭不取消宿主任务 | `tomcat/src/api/serve/ownership.rs`；`tomcat-vscode-ext/src/ui/webview/state.ts` |
+| 同项目宿主会话支持共享输入 | 仍走原会话列表；其它项目不可见。主仓库可直接旁观同仓库 worktree，关闭旁观不取消宿主任务 | `tomcat/src/api/serve/ownership.rs`；`tomcat-vscode-ext/src/ui/webview/state.ts` |
 
 **代理需要迁移的用户。** 如果此前只在窗口终端或宿主智能体环境里设置 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`，正式共享服务不再使用它们。请改用系统代理，或在 Tomcat 配置中保存 `llm.proxy`；模型、网页工具和插件 HTTP 复用普通客户端，不再维护会话代理句柄、代理路由键或接管刷新。服务启动时删除 8 个大小写代理变量，防止第一个启动者影响全部连接。
 
@@ -1512,7 +1515,7 @@ panic/JoinError 作为该连接或会话失败收口，触发相同清理；不�
 | P0 旁观 T17 | 【新增】`tomcat/tests/acp_observer_e2e.rs::switch_session_observes_without_taking_control`；扩展 `tomcat/src/api/serve/tests/commands_test.rs` | 见 §8.2 | ACP 来源仅展示；打开活宿主持有的会话为 observe，共享输入不接手，静止写入可接手并推送 session_access。旁观 close 后停收但任务继续，宿主 load 不被阻挡。开关旁观不多调模型，未加载和已加载的跨项目会话均不得打开；`tomcat/src/api/serve/tests/connection_test.rs::project_observation_*` 覆盖同仓子目录、独立仓库、worktree、无 Git、无项目上下文及显式 ID 读取，旁观前后项目 key、历史和控制者不变。 |
 | P1 连接 T18 | 扩展 `tomcat-vscode-ext/src/serveClient/tests/{ServeConnectionSupervisor,messenger_disposal}.test.ts` | 见 §8.2 | dispose 不 kill 服务，关窗取消本窗控制任务，显式停服不被重连拉起。 |
 | P0 合流/只读 T19 | 扩展 `tomcat-vscode-ext/src/ui/webview/tests/dual_channel.test.ts`、`tomcat-vscode-ext/gui/src/App.test.tsx` | 见 §8.2 | switch 的 access/origin 经 router/pool 进入视图；get_state 不覆盖身份。新服务下 observe 可输入和停止，旧服务保持只读；宿主变更先通知再发新轮事件；关旁观标签不停任务，服务拒绝写命令时显示原失败提示。补发与历史重叠、切回、带缓存重连无重漏，未显示且非本窗控制的会话不串流。 |
-| P1 扩展集成 T20 | 【新增】`tomcat-vscode-ext/tests/external_session_observation.test.ts`；扩展 `src/test/suite/host.e2e.test.ts` 的 `shared service observation` | 见 §8.2 | 实际 CLI + 受控模型 + VS Code；同项目中途打开、重载；其它项目窗口不列出也打不开；worktree 必须用它自己的窗口。 |
+| P1 扩展集成 T20 | 【新增】`tomcat-vscode-ext/tests/external_session_observation.test.ts`；扩展 `src/test/suite/host.e2e.test.ts` 的 `shared service observation` | 见 §8.2 | 实际 CLI、受控模型及 VS Code 覆盖同项目中途打开和重载。主仓库窗口能旁观同仓库 worktree，目录清理后仍能查看历史。其他项目窗口无法列出或打开该会话。 |
 | P1 Paperclip T21 | 【新增】`paperclip/packages/adapters/tomcat-local/src/server/{execute,test,skills}.test.ts` | 见 §8.2 | 标准 ACP、环境探测、临时技能真正可用、取消及失败；任务工作区 cwd 经共享引擎进入 ACP new/load，不误用服务/转发器启动目录。 |
 | P0 Paperclip 恢复 T22 | 【新增】同包 `execute.test.ts` 的 `skills_command_identity_and_resume`；回归共享引擎 `operator-stop.test.ts` | 见 §8.2 | 临时目录是否改变指纹必须实测；区分保存后的续聊与未保存后的新会话。 |
 | P1 Multica T23 | 【新增】`multica/server/pkg/agent/tomcat_test.go::TestTomcatGracefulCancelAndResume` | 见 §8.2 | 提前报告 ID、load；`ExecOptions.Cwd` 原样进入 ACP new/load；关 stdin，grace 内不发 kill，超时才杀进程组。 |
@@ -1548,7 +1551,7 @@ Windows：必做项迁到 GitHub Windows CI；个人 PC 可选，本机不代签
 | 范围 | 本机证据与结论 |
 | --- | --- |
 | Tomcat 后端 | 最后完整库运行 3412 PASS / 1 FAIL / 5 SKIP；唯一失败为中断测试的定时竞态，基线故障注入同样复现。仅修测试夹具后，完整所属模块 15/15 与调度暂停实验 8/8 通过；复用其余有效结果，不把原批次 exit 100 改写为全绿。严格 Clippy、格式、schema/catalog 复验通过。 |
-| VS Code | 完整 core 798、GUI 864、集成 236（另 1 SKIP）通过；真实共享服务中途旁观、重载、只读、异项目拒绝及 worktree 独立窗口旅程通过。 |
+| VS Code | 完整 core 798、GUI 864、集成 236（另 1 SKIP）通过；当时验证了真实共享服务中途旁观、重载、只读、异项目拒绝及独立窗口旁观。当前 worktree 验收以 T20 为准。 |
 | Paperclip | Tomcat 适配器与环境检查、登记/配置 UI、技能与 ACP 会话续接通过；恢复相关三文件 492 条通过；真实 Stop、宿主重启、原会话继续和同项目旁观通过。全仓 build 通过；原全量测试失败与主动停止的无关补验不计为通过。 |
 | Multica | 全部 Tomcat backend 测试（含 race/真实服务集成）、daemon 探测、execenv/技能与迁移包通过；运行时配置保存/重载、worktree 停止删除、daemon 重启后原会话继续及状态回报通过。无关 provider/任务领取失败仅留档。 |
 | 权限与界面 | 默认 true、保存 false、批准/拒绝/取消/断开与迟到回复由真实 ACP 权限门覆盖。宿主 false 实测为 Paperclip deny-all 拒写、Multica allow_once 自动批准，不宣称人工弹窗。三端 PNG/ARIA/console 已捕获并读取；宿主可选文档/日志 404 和更新检查网络错误保留，不宣称控制台全程零错误。 |
@@ -1566,7 +1569,7 @@ Windows：必做项迁到 GitHub Windows CI；个人 PC 可选，本机不代签
 | --- | --- | --- | --- |
 | 模型看到项目 A，工具却使用服务目录 | 读错文件或在错误位置执行命令；只检查会话 cwd 无法发现 | 按 §3.3 将已绑定的会话目录贯穿提示词与工具执行，补齐现有相对路径/Bash 默认目录接缝；T12 同时检查模型请求与实际结果，禁止全局 chdir，保留权限门 | 告诉模型地址，不等于工具已走到那里。 |
 | 来源与宿主身份混淆 | 来源永久锁死输入，或忙时抢走控制权 | origin 仅展示；access 经 switch/session_access 更新；共享输入能力与执行宿主分离，静止检查复用删除边界并在 admission 锁内完成 | 能说话不等于能在行驶中抢方向盘。 |
-| 共享内存绕过原项目边界 | 另一个项目的会话被打开、读历史或收到流 | 列表保留 disk；共享会话入口复用现有 session key 核对，旁观不改本连接 scope。T17/T20 覆盖热/冷载入及同仓子目录/worktree/无 Git；不加第二套项目注册表 | 服务共用，窗口的项目边界不变。 |
+| 共享内存绕过原项目边界 | 另一个项目的会话被打开、读历史或收到流 | 共享会话入口统一用 `SessionScope::sees` 核对。热载入与冷载入均覆盖子目录、工作树、无 Git 和其他仓库 | 同仓库共享可见性，各工作树独立执行。 |
 | 强杀 relay / drain 超时后宿主立即清理目录 | 工具取消与 worktree 收尾竞态 | 60s 总宽限内真实 stop/wait；超时非零、保留停止中、日志带任务 ID；T08 注入延迟和持续写文件。若宿主把失败仍当安全收尾，M1 上报边界，不宣称绝对零写入 | 正常退出能等停手，强杀不能保证这个顺序。 |
 | 共享 usage 锁不能跨独立进程排斥执行 | 旧 chat/stdio 可并行打开同一历史 | 不升级锁；文档说明不要同时用旧入口执行共享服务正控制的 session。旁观已加载 slot 不重复 hydrate；T26 保留原并发/删除保护 | 本期解决一个服务内的控制权，不改整台机器的执行锁。 |
 | 项目 MCP 首个创建者环境复用 | 同 cwd 多连接的项目 MCP 不完全隔离 | 明示例外，T13 锁定行为；需要不同凭据时使用会话级 MCP。出现实际冲突再评估缓存键，不能先宣称全隔离 | 共享工具和任务私有工具要分开说。 |

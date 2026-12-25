@@ -732,6 +732,7 @@
   "cli.session.empty": "No sessions yet. Use session new to create one.",
   "cli.session.created": "Created session: {id}  {key}",
   "cli.session.switched": "Switched to session: {id}  {key}",
+  "cli.session.otherDirectory": "Session {id} belongs to {path} and cannot be made current in this directory.",
   "cli.session.archived": "Archived session: {id}",
   "cli.session.searchEmpty": "No sessions",
   "cli.config.emptyPath": "Configuration key path cannot be empty",

@@ -185,7 +185,10 @@ describe("extension manifest contract", () => {
     );
     expect(explorerAddFileMenu?.when).toBeUndefined();
     expect(tabMenus.filter((entry) => entry.command === "tomcat.addFileToChat")).toEqual([
-      expect.objectContaining({ when: "resourceFilename =~ /\\.plan\\.md$/", group: "2_chat@2" }),
+      expect.objectContaining({ when: "isFileSystemResource", group: "2_chat@2" }),
+    ]);
+    expect(editorMenus.filter((entry) => entry.command === "tomcat.addFileToChat")).toEqual([
+      expect.objectContaining({ when: "isFileSystemResource", group: "navigation@21" }),
     ]);
     expect(keybindings).toEqual(
       expect.arrayContaining([

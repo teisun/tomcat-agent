@@ -571,6 +571,50 @@ export class WorkbenchFindDriver {
     );
   }
 
+  /** Use VS Code's custom context menu in the disposable test profile. */
+  async addFileMenu(surface: "tab" | "editor", expected: boolean, screenshot?: string): Promise<void> {
+    const selector = surface === "tab" ? ".tabs-container .tab.active" : ".editor-instance .monaco-editor .view-lines";
+    const point = await waitFor(() => this.evaluate<{x: number; y: number} | null>(`(() => {
+      const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(n => n.getBoundingClientRect().width);
+      if (!node) return null;
+      const r = node.getBoundingClientRect();
+      return { x: r.left + Math.min(45, r.width / 2), y: r.top + Math.min(10, r.height / 2) };
+    })()`), Boolean, `No ${surface} to right-click`);
+    if (!point) throw new Error(`Missing ${surface}`);
+    await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+    if (surface === "editor") {
+      for (const type of ["mousePressed", "mouseReleased"]) {
+        await this.cdp.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+      }
+      await waitFor(() => this.evaluate<boolean>(`!!document.activeElement?.closest('.monaco-editor')`), Boolean, "Editor did not take focus");
+    }
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await this.cdp.send("Input.dispatchMouseEvent", { type, ...point, button: "right", clickCount: 1 });
+    }
+    // Monaco can host its context menu inside a shadow root. The accessibility
+    // tree exposes both that menu and the workbench tab menu by their real labels.
+    const readMenu = async () => {
+      type Node = { role?: { value: string }; name?: { value: string }; backendDOMNodeId?: number };
+      const { nodes } = await this.cdp.send("Accessibility.getFullAXTree") as { nodes: Node[] };
+      return nodes.filter(node => node.role?.value === "menuitem");
+    };
+    const items = await waitFor(readMenu, nodes => nodes.length > 0, `No visible context menu on ${surface}`);
+    const item = items.find(node => node.name?.value === "Add File to Tomcat Chat");
+    if (!!item !== expected) throw new Error(`Unexpected ${surface} menu: ${items.map(node => node.name?.value).join(', ')}`);
+    if (screenshot) await captureWorkbenchArtifacts(screenshot);
+    if (!item) {
+      await this.closeFind();
+      await waitFor(readMenu, nodes => nodes.length === 0, "Context menu stayed open");
+      return;
+    }
+    const { model } = await this.cdp.send("DOM.getBoxModel", { backendNodeId: item.backendDOMNodeId }) as { model: { border: number[] } };
+    const [left, top, , , right, bottom] = model.border;
+    const target = { x: (left + right) / 2, y: (top + bottom) / 2 };
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await this.cdp.send("Input.dispatchMouseEvent", { type, ...target, button: "left", clickCount: 1 });
+    }
+  }
+
   async waitForVisibleText(text: string): Promise<void> {
     await waitFor(
       () => this.evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),

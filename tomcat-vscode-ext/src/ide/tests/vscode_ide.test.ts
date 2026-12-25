@@ -107,6 +107,18 @@ describe("VsCodeIde files", () => {
     ).toBe(400);
   });
 
+  it("uses the default editor for a worktree image rejected by the text editor", async () => {
+    const ide = new VsCodeIde();
+    const image = path.resolve(root, "..", "worktree", "进度 100%.png");
+    __testing.registerFile(image, "binary");
+    const openText = vi.spyOn(vscode.workspace, "openTextDocument").mockRejectedValueOnce(new Error("binary"));
+    const execute = vi.spyOn(vscode.commands, "executeCommand").mockResolvedValue(undefined);
+    try {
+      await ide.showFile(image);
+      expect(execute).toHaveBeenCalledExactlyOnceWith("vscode.open", vscode.Uri.file(image), { preview: false });
+    } finally { execute.mockRestore(); openText.mockRestore(); ide.dispose(); }
+  });
+
   it("opens files at a specific line and reveals the selection", async () => {
     const ide = new VsCodeIde();
     __testing.registerFile(path.join(root, "src", "reveal.ts"), "alpha\nbeta\ngamma\n");

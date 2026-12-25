@@ -48,22 +48,68 @@ pub fn session_key_for(mode: SessionMode, cwd: &Path) -> String {
 }
 
 pub fn session_key_for_agent(agent_id: &str, mode: SessionMode, cwd: &Path) -> String {
-    if matches!(mode, SessionMode::Claw) && agent_id == "main" {
-        return DEFAULT_SESSION_KEY.to_string();
+    SessionScope::resolve(agent_id, mode, cwd).key
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repository {
+    pub common_dir: PathBuf,
+    pub worktree: bool,
+}
+
+/// The key owns execution and current. Repository membership only broadens visibility.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionScope {
+    pub key: String,
+    pub repository: Option<Repository>,
+}
+
+impl<T: Into<String>> From<T> for SessionScope {
+    fn from(key: T) -> Self {
+        Self {
+            key: key.into(),
+            repository: None,
+        }
+    }
+}
+
+impl SessionScope {
+    pub fn resolve(agent_id: &str, mode: SessionMode, cwd: &Path) -> Self {
+        if mode == SessionMode::Claw {
+            return if agent_id == "main" {
+                DEFAULT_SESSION_KEY.into()
+            } else {
+                format!("agent:{agent_id}:main").into()
+            };
+        }
+        Self::resolve_code(agent_id, cwd).0
     }
 
-    let channel_key = match mode {
-        SessionMode::Claw => "main".to_string(),
-        SessionMode::Code => {
-            let root = project_root(cwd);
-            format!("proj:{}", fnv1a_hex(stable_path_string(&root).as_bytes()))
-        }
-    };
-    format!("agent:{agent_id}:{channel_key}")
+    /// Derive the execution key and the persisted project root from the same Git snapshot.
+    pub(crate) fn resolve_code(agent_id: &str, cwd: &Path) -> (Self, PathBuf) {
+        let (root, repository) = git_layout(cwd).unwrap_or_else(|| (stable_path(cwd), None));
+        let id = fnv1a_hex(stable_path_string(&root).as_bytes());
+        let scope = Self {
+            key: format!("agent:{agent_id}:proj:{id}"),
+            repository,
+        };
+        (scope, root)
+    }
+
+    pub fn sees(&self, other: &Self) -> bool {
+        self.key == other.key
+            || matches!(
+                (&self.repository, &other.repository),
+                (Some(a), Some(b)) if a.common_dir == b.common_dir
+            )
+    }
 }
 
 pub fn project_root(cwd: &Path) -> PathBuf {
-    git_toplevel(cwd).unwrap_or_else(|| stable_path(cwd))
+    git_layout(cwd)
+        .map(|(root, _)| root)
+        .unwrap_or_else(|| stable_path(cwd))
 }
 
 pub fn fnv1a_hex(bytes: &[u8]) -> String {
@@ -75,23 +121,35 @@ pub fn fnv1a_hex(bytes: &[u8]) -> String {
     format!("{hash:016x}")
 }
 
-fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
+fn git_layout(cwd: &Path) -> Option<(PathBuf, Option<Repository>)> {
     let output = Command::new("git")
         .arg("-C")
         .arg(cwd)
         .arg("rev-parse")
-        .arg("--show-toplevel")
+        .args(["--show-toplevel", "--git-dir", "--git-common-dir"])
         .output()
         .ok()?;
     if !output.status.success() {
         return None;
     }
-    let root = String::from_utf8(output.stdout).ok()?;
-    let trimmed = root.trim();
-    if trimmed.is_empty() {
+    let text = String::from_utf8(output.stdout).ok()?;
+    let mut paths = text.lines();
+    // An ambiguous multi-line path must never identify a different project.
+    let root = paths.next()?.trim();
+    let git = paths.next()?;
+    let common = paths.next()?;
+    if root.is_empty() || git.is_empty() || common.is_empty() || paths.next().is_some() {
         return None;
     }
-    Some(stable_path(Path::new(trimmed)))
+    let root = stable_path(Path::new(root));
+    let resolve = |path: &str| crate::infra::platform::canonicalize(cwd.join(path)).ok();
+    let repository = resolve(git)
+        .zip(resolve(common))
+        .map(|(git_dir, common_dir)| Repository {
+            worktree: git_dir != common_dir,
+            common_dir,
+        });
+    Some((root, repository))
 }
 
 fn stable_path(path: &Path) -> PathBuf {

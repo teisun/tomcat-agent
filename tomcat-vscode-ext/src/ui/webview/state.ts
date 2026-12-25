@@ -2644,6 +2644,8 @@ function mapSessionToTab(session: SessionSummary): WebviewSessionTab {
   return {
     busy: effectiveBusy(session.busy, session.interrupted),
     isCurrent: session.isCurrent,
+    worktree: session.worktree,
+    cwd: session.cwd,
     ownedByThisFrontend: session.access !== "observe",
     origin: session.origin,
     sessionId: session.sessionId,
@@ -2875,6 +2877,8 @@ export class WebviewStateStore {
     }
     session.model = payload.model ?? null;
     session.modelReady = payload.modelReady;
+    session.cwd = payload.cwd;
+    session.cwdMissing = payload.cwdMissing;
     session.thinkingLevel = payload.thinkingLevel ?? null;
     session.agentMode = payload.agentMode ?? "chat";
     const runtime = this.ensureRuntime(payload.sessionId);

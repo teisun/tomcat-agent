@@ -507,6 +507,24 @@ describe("PlanPreviewEditorProvider.handleIntent", () => {
     expect(postState).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { type: "setSpeed", data: { modelId: "model", speed: "fast" } },
+    { type: "setThinkingLevel", data: { modelId: "model", level: "xhigh" } },
+    { type: "setContextWindow", data: { modelId: "model", contextWindow: 1_000_000 } },
+  ] as const)("explains a removed worktree for $type", async (intent) => {
+    const reject = vi.fn().mockResolvedValue({ success: false, error: "session_cwd_missing" });
+    const provider = new PlanPreviewEditorProvider(makeDeps({
+      ensureSession: vi.fn().mockResolvedValue("s1"),
+      messenger: { sendSetSpeed: reject, sendSetThinkingLevel: reject, sendSetContextWindow: reject } as never,
+    }));
+    const toast = vi.spyOn(vscode.window, "showErrorMessage").mockResolvedValue(undefined as never);
+    try {
+      await provider.handleIntent({ ...intent, messageId: "removed" }, makeDoc(), vi.fn());
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining(translate("en", "session.cwdMissing")));
+      expect(toast.mock.calls[0][0]).not.toContain("session_cwd_missing");
+    } finally { toast.mockRestore(); }
+  });
+
   it.each(["success", "rejected", "transport"])("routes speed and reports %s", async (outcome) => {
     const sendSetSpeed = outcome === "transport"
       ? vi.fn().mockRejectedValue(new Error("offline"))

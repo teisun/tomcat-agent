@@ -840,6 +840,7 @@ fn remove_user_model_forgets_config_and_all_session_overrides() {
     .expect("write config");
 
     let entry = SessionEntry {
+        repository: None,
         session_key: "agent:main:main".to_string(),
         session_id: "session-1".to_string(),
         updated_at: 1,

@@ -15,7 +15,6 @@ export class TomcatSessionPool {
     return (
       payload.sessions.find((session) => session.isCurrent)?.sessionId ??
       payload.sessions.find((session) => session.sessionId === payload.activeSessionId)?.sessionId ??
-      payload.sessions[0]?.sessionId ??
       null
     );
   }

@@ -14,6 +14,7 @@ import {
   SERVE_CAPABILITY_SET_PLAN_MODE,
 } from "../../serveClient/initialize";
 import type { TomcatMessenger } from "../../serveClient/TomcatMessenger";
+import { knownServeError } from "../../shared/serveError";
 import {
   isPlanPreviewDomSnapshotReply,
   isPlanPreviewIntent,
@@ -713,7 +714,7 @@ export class PlanPreviewEditorProvider
           if (!response.success) throw new Error(response.error ?? t("plan.host.speedFailed"));
         } catch (error) {
           await vscode.window.showErrorMessage(
-            error instanceof Error ? t("plan.host.speedError", { detail: error.message }) : t("plan.host.speedUnchanged"),
+            error instanceof Error ? t("plan.host.speedError", { detail: knownServeError(error.message) ?? error.message }) : t("plan.host.speedUnchanged"),
           );
           return;
         }
@@ -735,7 +736,7 @@ export class PlanPreviewEditorProvider
         } catch (error) {
           await vscode.window.showErrorMessage(
             error instanceof Error
-              ? t("plan.host.contextError", { detail: error.message })
+              ? t("plan.host.contextError", { detail: knownServeError(error.message) ?? error.message })
               : t("plan.host.contextUnchanged"),
           );
           return;
@@ -758,7 +759,7 @@ export class PlanPreviewEditorProvider
         } catch (error) {
           await vscode.window.showErrorMessage(
             error instanceof Error
-              ? t("plan.host.effortError", { detail: error.message })
+              ? t("plan.host.effortError", { detail: knownServeError(error.message) ?? error.message })
               : t("plan.host.effortUnchanged"),
           );
           return;

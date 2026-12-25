@@ -24,6 +24,7 @@ export function InlineMessageEditor({
   sessionId,
   composerProps,
   hasWrites,
+  readOnly = false,
   busy = false,
   vscodeApi,
   onClose,
@@ -32,6 +33,7 @@ export function InlineMessageEditor({
   sessionId: string;
   composerProps: ComposerSurfaceProps;
   hasWrites: boolean;
+  readOnly?: boolean;
   busy?: boolean;
   vscodeApi: VsCodeApiLike;
   onClose(): void;
@@ -72,7 +74,7 @@ export function InlineMessageEditor({
   const searchRequest = useRef<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const protectedRef = useRef(false);
-  protectedRef.current = pending || !!preview || !!zoomedImage;
+  protectedRef.current = pending || (!!preview && !readOnly) || !!zoomedImage;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -94,7 +96,7 @@ export function InlineMessageEditor({
   }
 
   function choose(files: "keep" | "revert") {
-    if (request.current || !frozen.current) return;
+    if (readOnly || request.current || !frozen.current) return;
     setPreview(null);
     setError(null);
     setPending(true);
@@ -228,7 +230,7 @@ export function InlineMessageEditor({
     };
   }, []);
 
-  const disabled = pending || !!preview;
+  const disabled = readOnly || pending || !!preview;
   return (
     <div
       ref={root}
@@ -303,7 +305,7 @@ export function InlineMessageEditor({
             : frozen.current?.busy ? "edit.stopPending" : "edit.resendPending")}
         </div>
       ) : null}
-      {preview ? (
+      {preview && !readOnly ? (
         <EditConfirmDialog
           preview={preview}
           busy={frozen.current?.busy ?? busy}

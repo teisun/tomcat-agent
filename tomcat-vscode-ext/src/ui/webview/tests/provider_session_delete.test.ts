@@ -106,6 +106,18 @@ describe("Host session deletion", () => {
     expect(f.provider.currentState().sessionViews.b).toBeUndefined();
     expect(f.drafts.peek("b").text).toBe("");
   });
+  it("creates a local session when deletion leaves only a worktree session", async () => {
+    const f = await fixture(["main", "wt"]);
+    f.request.mockImplementationOnce(async () => {
+      f.erase("main");
+      f.control.active = null;
+      return { type: "response", success: true, payload: { warnings: [] } };
+    });
+    await f.delete("main");
+    expect(f.router.newSession).toHaveBeenCalledWith("/workspace");
+    expect(f.provider.currentState().activeSessionId).toBe("new-1");
+    expect(f.router.switchSession).not.toHaveBeenCalledWith("wt");
+  });
   it("chooses disk current rather than pin order and creates an empty session after the last deletion", async () => {
     const f = await fixture(); await f.seed("a");
     await f.delete("a");

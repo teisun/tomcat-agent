@@ -1112,6 +1112,7 @@ export const en = {
   "session.runningElsewhere": "Running in another window or client",
   "session.runningIn": "Running in {host}",
   "session.readOnly": "Read-only observation",
+  "session.cwdMissing": "The working directory is missing. You can only view this session’s history.",
   "session.readOnlyFrom": "Read-only observation · From {source}",
   "session.observerCanAnswer": "Observing · You can answer the current question, but cannot send tasks or stop execution.",
   "session.acpClient": "ACP client",

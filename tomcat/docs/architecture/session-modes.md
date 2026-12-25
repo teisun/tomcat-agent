@@ -430,7 +430,8 @@ tomcat claw [--resume]        # 全局会话；sessionKey = agent:main:main
 tomcat code [--resume]        # 项目会话；sessionKey = agent:main:proj:<hash(git根|cwd)>
 tomcat                        # 走 [session].default_mode（默认 code）
 
-tomcat session list   [--scope claw|code]   # 列当前/指定 scope 下的多个 sessionId
+tomcat session list   [--scope claw|code]   # Code 列同一本地仓库的会话，* 标本工作树的 current
+tomcat session search <query>               # 在可见会话中按会话 ID 或 key 搜索
 tomcat session new    [--scope claw|code] [--title T]
 tomcat session switch <sessionId>           # 改 current[sessionKey] 指针
 tomcat session delete <sessionId>
@@ -441,7 +442,9 @@ tomcat session ps                            # 列出 registry 中活跃/后台�
 tomcat session attach <sessionId>           # 把某后台会话切为前台
 ```
 
-说人话：`claw`/`code` 决定"文件夹"，`session *`（list/new/switch/delete/archive）管"文件夹里的多份对话"——这些 **P1 就有**、走现状 CLI；`open/ps/attach` 是"同时跑哪些、看哪个"，**标 `[P3·TUI]`、本期不做**，等 TUI 立项再开放（见 §3.2 TODO-1）。本期 CLI 交互范式不变。
+`SessionScope.key` 决定执行和 `current`。`SessionScope::sees` 允许访问相同键或相同 Git 公共目录的会话。`list` 和 `search` 为关联工作树显示 `[worktree]` 与创建时保存的目录。`switch` 只接受本键，`delete` 和 `archive` 校验可见性后按目标会话的键执行。工作树删除后仍可查看历史并清理会话。旧记录缺少 `repository` 时沿用原键，非 Git 目录只匹配自身。`open/ps/attach` 仍属于 P3 的 TUI 规划。
+
+工作目录删除后，Serve 允许读取历史和中断已有任务，拒绝启动新一轮执行。子任务唤醒、删除检查和驻留名额回收都通过 `SessionSlot::has_deliverable_reports` 判断报告是否仍可处理。若目录已删除且有未处理报告，服务等子任务结束后发送一次 `session_settled`，把原本的 `completed` 改为 `failed`，保留已产生的用量。用户中断仍返回 `interrupted`。无法处理的报告不会阻止清理空闲会话。
 
 ### 5.2 `sessions.json` 数据协议（新结构，D8 / D13）
 
@@ -647,7 +650,7 @@ Ctrl-C / :abort 当前前台 ─▶ registry.abort(前台 sessionId) ─▶ 只 
 | 场景 | 处理 |
 |------|------|
 | 非 git 目录跑 code | `project_root` 回退 cwd，key=`proj:<hash(cwd)>`（仍隔离，只是按目录而非仓库根） |
-| git worktree / submodule | `--show-toplevel` 取当前 worktree 根（各 worktree 独立 scope，符合直觉） |
+| git worktree / submodule | `--show-toplevel` 决定本工作树的键，`--git-common-dir` 相同的工作树互相可见。子模块有独立的公共目录。 |
 | `sessions.json` 损坏 | 读失败时备份并重建空 store（不阻断启动），日志 warn |
 | `switch`/`attach` 到不存在 sessionId | 报错并 `list` 提示候选 |
 | 同 sessionId 重复 `spawn_turn` | 拒绝/排队（D11），返回"该会话有进行中的 turn" |

@@ -6,6 +6,22 @@ import { en } from "../../../src/shared/i18n/en";
 
 afterEach(cleanup);
 describe("SessionBar settings entry", () => {
+  it("keeps the worktree badge outside long titles and exposes the working directory", () => {
+    const session = { sessionId: "wt", title: "Long title ".repeat(40), cwd: "/job/worktree", worktree: true,
+      updatedAt: Date.now(), busy: true, isCurrent: false, ownedByThisFrontend: false };
+    const main = { ...session, sessionId: "main", cwd: "/main", worktree: false, title: "Main" };
+    render(<SessionBar activeSessionId="wt" sessions={[session, main]} ready onOpenSettings={vi.fn()} onNewSession={vi.fn()} onSwitchSession={vi.fn()} />);
+    const trigger = screen.getByTestId("session-select");
+    fireEvent.click(trigger);
+    const rows = screen.getAllByTestId("session-option");
+    expect(rows.filter(row => row.querySelector(".tc-worktree"))).toHaveLength(1);
+    for (const element of [trigger, rows.find(row => row.title.includes(session.cwd))!]) {
+      expect(element.title).toContain(session.cwd);
+      expect(element.getAttribute("aria-label")).toContain("worktree");
+      expect(element.querySelector(":scope > .tc-worktree")?.textContent).toBe("worktree");
+    }
+  });
+
   it.each([false, true])("keeps the source label but gates deletion on shared-input capability (%s)", (sharedInputSupported) => {
     const choose = vi.fn(); const remove = vi.fn(); const pin = vi.fn();
     const session = { sessionId: "host", title: "Host task", origin: { kind: "acp" as const, clientName: "paperclip" }, updatedAt: Date.now(), busy: false, isCurrent: true, ownedByThisFrontend: false };

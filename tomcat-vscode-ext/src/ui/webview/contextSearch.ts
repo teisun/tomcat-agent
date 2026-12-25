@@ -62,7 +62,7 @@ function normalizePath(value: string): string {
   return value.replace(/\\/g, "/");
 }
 
-function resolveCandidatePath(value: string, relativeBase?: string): string {
+export function resolveCandidatePath(value: string, relativeBase?: string): string {
   const trimmed = expandHomePath(value.trim());
   if (path.isAbsolute(trimmed)) return path.normalize(trimmed);
   if (relativeBase) {
@@ -380,15 +380,17 @@ export class ContextSearchService implements vscode.Disposable {
           return { kind: cachedKind, path: candidate, resolvedPath };
         }
 
+        const uri = vscode.Uri.file(resolvedPath);
         let kind: PathResolution["kind"] = "missing";
         try {
-          const stat = await vscode.workspace.fs.stat(vscode.Uri.file(resolvedPath));
+          const stat = await vscode.workspace.fs.stat(uri);
           kind = stat.type & vscode.FileType.Directory ? "directory" : "file";
         } catch {
           // A failed stat must not become a clickable chip. Permission errors
           // are deliberately treated like missing paths: the safer UI is code.
         }
-        this.directPathCache.set(normalizedPath, kind);
+        // Only the workspace watcher can invalidate cached existence checks.
+        if (resolveWorkspaceRoot(uri) !== null) this.directPathCache.set(normalizedPath, kind);
         return { kind, path: candidate, resolvedPath };
       }),
     );

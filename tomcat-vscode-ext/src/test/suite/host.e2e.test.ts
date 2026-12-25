@@ -3,12 +3,13 @@ import * as path from "node:path";
 import { captureWorkbenchArtifacts } from "./support/workbenchFindDriver";
 import { en } from "../../shared/i18n/en";
 import { assertSubagentJourney, assertWorkerDockJourney } from './support/subagentJourney';
-import { assertSharedObservationFlow } from "./support/sharedObservationScenario";
+import { assertSharedObservationFlow, assertWorktreeObservation } from "./support/sharedObservationScenario";
 import { assertExternalHostObservation } from "./support/externalHostObservationScenario";
 import { assertVersionMismatchRecovery } from "./support/versionMismatchScenario";
 import { assertSharedServiceLifecycle } from "./support/windowsSharedServiceScenario";
 
 import {
+  assertOrdinaryFileMenus,
   assertPlanPreviewCustomEditorFlow,
   assertSessionSettingsLanguageFlow,
   assertSessionMenuDismissalFlow,
@@ -80,6 +81,11 @@ suite("Tomcat host E2E", () => {
     await assertSharedObservationFlow(getTomcatExtensionApi);
   });
 
+  (process.env.TOMCAT_E2E_REAL_OBSERVATION === "1" ? test : test.skip)("worktree observation: live task and read-only history after removal", async function () {
+    this.timeout(120_000);
+    await assertWorktreeObservation(getTomcatExtensionApi);
+  });
+
   (process.env.TOMCAT_E2E_REAL_OBSERVATION === '1' ? test : test.skip)('real subagent: foreground stop, background reports and read-only child view', async function () {
     this.timeout(180_000);
     await assertSubagentJourney(await getTomcatExtensionApi());
@@ -102,6 +108,11 @@ suite("Tomcat host E2E", () => {
     } catch (error) {
       console.warn(`Secondary failure-artifact error (original failure retained): ${String(error)}`);
     }
+  });
+
+  test("ordinary file context menus add references from the editor and tab", async function () {
+    this.timeout(90_000);
+    await assertOrdinaryFileMenus(await getTomcatExtensionApi());
   });
 
   test("session menu dismissal: external clicks and session selection", async function () {

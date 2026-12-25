@@ -1,5 +1,6 @@
 import * as path from "node:path";
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
+import { createWorktreeFixture, removeWorktreeFixture } from "../src/test/suite/support/worktreeFixture";
 import { expect, it } from "vitest";
 import * as vscode from "vscode";
 import { TomcatWebviewViewProvider } from "../src/ui/webview/provider";
@@ -12,7 +13,7 @@ import { WebviewStateStore } from "../src/ui/webview/state";
 import type { ServeEvent } from "../src/serveClient/wire";
 import { ensureTomcatBinary, setupServeFixture, spawnScriptedOpenAiStreamServer, sseDelta, sseFinish, sseDone, sseToolCall } from "./serveTestUtils";
 
-it("observes a real ACP task through the ordinary disk/open flow across reconnect without crossing projects", async () => {
+it.each([false, true])("observes a real ACP task across reconnect without crossing projects (linked worktree: %s)", async linked => {
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   const prefix = "Generated before joining. ";
@@ -42,9 +43,10 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
   foreignWindow.onEvent(event => foreignEvents.push(event));
   const initializeHost = (peer: typeof host) => peer.request("initialize", { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: "acp-observer-fixture", version: "1" } });
   try {
+    const cwd = linked ? await createWorktreeFixture(fixture.workspacePath, fixture.env) : fixture.workspacePath;
     const native = await initializeServe(first);
     await initializeHost(host);
-    const created = await host.request<{ sessionId: string }>("session/new", { cwd: fixture.workspacePath, mcpServers: [] });
+    const created = await host.request<{ sessionId: string }>("session/new", { cwd, mcpServers: [] });
     const foreign = await host.request<{ sessionId: string }>("session/new", { cwd: foreignCwd, mcpServers: [] });
     await initializeServe(foreignWindow);
     const turn = host.request("session/prompt", { sessionId: created.sessionId, prompt: [{ type: "text", text: "Work in this project" }] });
@@ -54,6 +56,10 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
     const list = await router.listSessions("disk");
     expect(list.sessions.map(row => row.sessionId).sort()).toEqual([native.sessionId, created.sessionId].sort());
     expect(list.sessions.find(row => row.sessionId === created.sessionId)).toMatchObject({ access: "observe", origin: { kind: "acp", clientName: "acp-observer-fixture" } });
+    if (linked) {
+      expect(list.sessions.find(row => row.sessionId === created.sessionId)).toMatchObject({ worktree: true, cwd, isCurrent: false });
+      expect(list.activeSessionId).toBe(native.sessionId);
+    }
     await expect(router.switchSession(foreign.sessionId)).rejects.toThrow("unknown_session");
     const open = async (connection: TomcatMessenger) => {
       const sessions = new SessionRouter(connection, () => fixture.workspacePath);
@@ -103,12 +109,25 @@ it("observes a real ACP task through the ordinary disk/open flow across reconnec
     releaseStop();
     await host.close();
     await reconnected.disposeAsync();
+    if (linked) await removeWorktreeFixture(fixture.workspacePath, cwd, fixture.env);
     await initializeServe(reopened);
     await open(reopened);
     expect(store.snapshot().sessionViews[created.sessionId].access).toBe("control");
     expect(store.snapshot().sessionViews[created.sessionId].usage).toEqual({ session });
-    await initializeHost(nextHost);
-    await expect(nextHost.request("session/load", { sessionId: created.sessionId, cwd: fixture.workspacePath, mcpServers: [] })).resolves.toBeDefined();
+    if (linked) {
+      expect(store.snapshot().sessionViews[created.sessionId]).toMatchObject({ cwd, cwdMissing: true });
+      expect(assistant().slice(0, 2)).toEqual(completedMessages);
+      expect(await reopened.request({ type: "prompt", sessionId: created.sessionId, text: "No new turn" }))
+        .toMatchObject({ success: false, error: "session_cwd_missing" });
+      const disk = await new SessionRouter(reopened, () => fixture.workspacePath).listSessions("disk");
+      expect(disk.activeSessionId).toBe(native.sessionId);
+      expect(disk.sessions.find(row => row.sessionId === created.sessionId)).toMatchObject({ cwd, worktree: true });
+      await expect(stat(cwd)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(foreignEvents.some(event => event.sessionId === created.sessionId)).toBe(false);
+    } else {
+      await initializeHost(nextHost);
+      await expect(nextHost.request("session/load", { sessionId: created.sessionId, cwd, mcpServers: [] })).resolves.toBeDefined();
+    }
     expect(model.capturedNonTitleRequests()).toHaveLength(3);
   } finally {
     releaseStop();

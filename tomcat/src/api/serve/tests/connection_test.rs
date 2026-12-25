@@ -201,7 +201,7 @@ async fn session_bootstrap_opens_current_host_readonly_and_keeps_project_scope()
         before
     );
     assert_eq!(
-        view.current_scope().unwrap().key,
+        view.current_scope().unwrap().session.key,
         slot.ctx.session_runtime.session.current_session_key()
     );
     view.disconnect().await.unwrap();
@@ -647,8 +647,8 @@ async fn shared_registry_does_not_share_selection_initialization_or_response_ids
         assert_eq!(replies.len(), 1);
         assert_eq!(replies[0]["sessionId"], *id);
     }
-    let a_scope = a.current_scope().unwrap().key;
-    let b_scope = b.current_scope().unwrap().key;
+    let a_scope = a.current_scope().unwrap().session.key;
+    let b_scope = b.current_scope().unwrap().session.key;
     assert_ne!(a_scope, b_scope);
     let slot_a = a.registry.get(&a_id).unwrap();
     let slot_b = b.registry.get(&b_id).unwrap();
@@ -656,9 +656,9 @@ async fn shared_registry_does_not_share_selection_initialization_or_response_ids
         .await
         .unwrap();
     assert!(a.active_session_id().is_none());
-    assert_eq!(a.current_scope().unwrap().key, a_scope);
+    assert_eq!(a.current_scope().unwrap().session.key, a_scope);
     assert_eq!(b.active_session_id(), Some(b_id));
-    assert_eq!(b.current_scope().unwrap().key, b_scope);
+    assert_eq!(b.current_scope().unwrap().session.key, b_scope);
     cleanup_session_slot(&b, &slot_b, SlotCleanup::Close)
         .await
         .unwrap();
@@ -757,7 +757,7 @@ async fn acp_origin_is_display_metadata_across_disconnect_reload_and_delete() {
     let native = viewer.active_session_id().unwrap();
     let manager = SessionManager::new_scoped(
         crate::resolve_sessions_dir(&runtime.cfg).unwrap(),
-        viewer.current_scope().unwrap().key,
+        viewer.current_scope().unwrap().session.key,
     );
     for (request, disconnect) in [("during", false), ("after", true)] {
         if disconnect {
@@ -937,7 +937,7 @@ async fn failed_shared_bootstrap_rolls_back_only_the_new_session() {
     let existing = connection.active_session_id().unwrap();
     let manager = SessionManager::new_scoped(
         crate::resolve_sessions_dir(&runtime.cfg).unwrap(),
-        connection.current_scope().unwrap().key,
+        connection.current_scope().unwrap().session.key,
     );
     let before = manager.list_session_ids().unwrap();
     let config = std::fs::read(&runtime.config_path).unwrap();
@@ -2554,9 +2554,11 @@ async fn assert_project_observation(
     let history = host_slot.ctx.session_runtime.session.transcript_path(&id);
     let original = std::fs::read(&history).unwrap();
     let (viewer, output) = connect_in_project(&runtime, window_cwd).await;
-    let key = viewer.current_scope().unwrap().key;
+    let key = viewer.current_scope().unwrap().session.key;
     let manager = super::super::scoped_session_manager(&viewer).unwrap();
     let durable_current = manager.current_session_id().unwrap();
+    let host_scope = host_slot.ctx.session_runtime.session.scope();
+    let same_directory = host_scope.key == key;
 
     for phase in ["live", "cold"] {
         if phase == "cold" {
@@ -2564,6 +2566,20 @@ async fn assert_project_observation(
             cleanup_session_slot(&host, &host_slot, SlotCleanup::Close)
                 .await
                 .unwrap();
+        }
+        if phase == "live" {
+            handle_command(
+                viewer.clone(),
+                ServeCommand::ListSessions {
+                    id: Some("live-only".into()),
+                    scope: Some(ListSessionsScope::Live),
+                },
+            )
+            .await
+            .unwrap();
+            let live = frame(&output, |f| f["id"] == "live-only").await;
+            let rows = live["payload"]["sessions"].as_array().unwrap();
+            assert_eq!(rows.iter().any(|row| row["sessionId"] == id), visible);
         }
         let list_id = format!("list-{phase}");
         handle_command(
@@ -2587,6 +2603,42 @@ async fn assert_project_observation(
             "{phase}: {list}"
         );
 
+        if visible {
+            let row = list["payload"]["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["sessionId"] == id)
+                .unwrap();
+            assert_eq!(row["cwd"], host_slot.cwd.as_deref().unwrap());
+            assert_eq!(
+                row["worktree"],
+                host_scope
+                    .repository
+                    .as_ref()
+                    .is_some_and(|repo| repo.worktree)
+            );
+            assert_eq!(row["isCurrent"], durable_current.as_ref() == Some(&id));
+        }
+        if visible && !same_directory {
+            let (writer, buffer) = spawn_buffered_writer(&runtime.cfg.serve);
+            let acp = ServeState::connect_acp(runtime.clone(), writer);
+            acp.initialized.store(true, Ordering::SeqCst);
+            handle_command(
+                acp,
+                ServeCommand::LoadExternalSession {
+                    id: Some("wrong-tree".into()),
+                    session_id: id.clone(),
+                    cwd: window_cwd.to_string_lossy().into_owned(),
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                frame(&buffer, |f| f["id"] == "wrong-tree").await["error"],
+                "unknown_session"
+            );
+        }
         if !visible && phase == "live" {
             // A caller cannot bypass switch_session by asking for history/state directly.
             for kind in [
@@ -2648,16 +2700,33 @@ async fn assert_project_observation(
             assert!(viewer.active_session_id().is_none());
             assert_eq!(runtime.registry.get(&id).is_some(), phase == "live");
         }
-        assert_eq!(viewer.current_scope().unwrap().key, key);
+        assert_eq!(viewer.current_scope().unwrap().session.key, key);
         assert_eq!(
             manager.current_session_id().unwrap(),
-            if visible && phase == "cold" {
+            if visible && same_directory && phase == "cold" {
                 Some(id.clone())
             } else {
                 durable_current.clone()
             }
         );
         assert_eq!(std::fs::read(&history).unwrap(), original);
+        if visible && !same_directory && phase == "cold" {
+            let local = durable_current.clone().unwrap();
+            handle_command(
+                viewer.clone(),
+                ServeCommand::DeleteSession {
+                    id: Some("delete-local".into()),
+                    session_id: local,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                frame(&output, |f| f["id"] == "delete-local").await["success"],
+                true
+            );
+            assert!(manager.current_session_id().unwrap().is_none());
+        }
         if phase == "live" {
             assert_eq!(*host_slot.controller.lock(), Some(host.connection_id));
             runtime.emit_event(
@@ -2723,7 +2792,7 @@ async fn project_observation_rejects_other_repository_live_and_cold() {
 
 #[tokio::test]
 #[serial(env_lock)]
-async fn project_observation_worktree_requires_its_own_window() {
+async fn project_observation_between_linked_worktrees_is_bidirectional() {
     let _key = install_test_api_key();
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("main");
@@ -2741,8 +2810,197 @@ async fn project_observation_worktree_requires_its_own_window() {
             "HEAD",
         ],
     );
-    assert_project_observation(&worktree, &repo, false).await;
+    assert_project_observation(&worktree, &repo, true).await;
+    assert_project_observation(&repo, &worktree, true).await;
     assert_project_observation(&worktree, &worktree, true).await;
+}
+
+#[tokio::test]
+#[serial(env_lock)]
+async fn removed_worktree_history_is_readable_without_resuming_or_modifying_it() {
+    use serde_json::json;
+    let _key = install_test_api_key();
+    let (runtime, _work) = shared_runtime(4);
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("main");
+    let task = dir.path().join("task");
+    std::fs::create_dir(&repo).unwrap();
+    project_scope_git(&repo, &["init", "-q"]);
+    project_scope_git(&repo, &["commit", "--allow-empty", "-qm", "fixture"]);
+    project_scope_git(&repo, &["worktree", "add", "--detach", "../task"]);
+    let host = connect_acp(&runtime);
+    new_shared(&host, &task, "host").await;
+    let id = host.active_session_id().unwrap();
+    let slot = runtime.registry.get(&id).unwrap();
+    let session = &slot.ctx.session_runtime.session;
+    let arguments = json!({"questions":[{"id":"choice","prompt":"Choose","options":[
+        {"id":"a","label":"A","recommended":true}, {"id":"b","label":"B"}
+    ]}]})
+    .to_string();
+    let owner = session
+        .append_message(json!({"role":"user","content":"Keep this history"}))
+        .unwrap();
+    let path = session.transcript_path(&id);
+    let cwd = crate::infra::platform::canonicalize(&task).unwrap();
+    let file = cwd.join("changed.txt");
+    std::fs::write(&file, "before").unwrap();
+    let tracker =
+        crate::core::checkpoint::file_baselines::TurnFileBaselines::new(&path, &owner, cwd)
+            .unwrap();
+    let pending = tracker.prepare(file.to_str().unwrap()).unwrap();
+    std::fs::write(&file, "after").unwrap();
+    pending.commit();
+    session
+        .append_message(json!({"role":"assistant","content":null,"tool_calls":[{
+            "id":"ask","type":"function","function":{"name":"ask_question","arguments":arguments}
+        }]}))
+        .unwrap();
+    session
+        .append_message(json!({"role":"tool","tool_call_id":"ask","content":"[pending]"}))
+        .unwrap();
+    assert!(crate::api::chat::has_resumable_tail_ask_question(session).unwrap());
+    let before = std::fs::read(&path).unwrap();
+    host.disconnect().await.unwrap();
+    cleanup_session_slot(&host, &slot, SlotCleanup::Close)
+        .await
+        .unwrap();
+    project_scope_git(&repo, &["worktree", "remove", "--force", "../task"]);
+    let (viewer, output) = connect_in_project(&runtime, &repo).await;
+    let window = super::super::scoped_session_manager(&viewer).unwrap();
+    let current = window.current_session_id().unwrap();
+    for kind in [
+        "switch_session",
+        "get_state",
+        "get_messages",
+        "list_checkpoints",
+        "get_session_files",
+        "get_session_file_baseline",
+    ] {
+        let request =
+            json!({"type":kind,"id":kind,"sessionId":id,"sourceTurnId":owner,"path":file});
+        handle_command(
+            viewer.clone(),
+            serde_json::from_value::<ServeCommand>(request).unwrap(),
+        )
+        .await
+        .unwrap();
+        let reply = frame(&output, |f| f["id"] == kind).await;
+        assert_eq!(reply["success"], true, "{reply}");
+        if kind == "get_state" {
+            assert_eq!(reply["payload"]["cwdMissing"], true);
+        }
+        if kind == "get_messages" {
+            assert!(reply.to_string().contains("Keep this history"));
+        }
+        if kind == "get_session_files" {
+            assert_eq!(reply["payload"]["sourceTurnId"], owner, "{reply}");
+        }
+        if kind == "get_session_file_baseline" {
+            assert_eq!(reply["payload"]["text"], "before", "{reply}");
+        }
+    }
+    let (other, replies) = connect_in_project(&runtime, &repo).await;
+    let (foreign, denied) = connect_in_project(&runtime, dir.path()).await;
+    let request = json!({"type":"prompt","id":"foreign","sessionId":id,"text":"wrong"});
+    handle_command(
+        foreign,
+        serde_json::from_value::<ServeCommand>(request).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        frame(&denied, |f| f["id"] == "foreign").await["error"],
+        "unknown_session"
+    );
+    for kind in [
+        "prompt",
+        "follow_up",
+        "steer",
+        "retry",
+        "resume",
+        "rewind_and_resend",
+        "restore_checkpoint",
+        "restore_session_files",
+        "run_slash_command",
+        "set_plan_mode",
+        "compact",
+    ] {
+        let request = json!({"type":kind,"id":kind,"sessionId":id,"text":"no","messageId":"m","message":{"text":"no"},"files":"revert","checkpointId":"cp","revertFiles":true,"sourceTurnId":"u","paths":["file"],"action":"build"});
+        handle_command(
+            other.clone(),
+            serde_json::from_value::<ServeCommand>(request).unwrap(),
+        )
+        .await
+        .unwrap();
+        let reply = frame(&replies, |f| f["id"] == kind).await;
+        assert_eq!(reply["error"], "session_cwd_missing", "{kind}: {reply}");
+    }
+    assert!(viewer.controls(&runtime.registry.get(&id).unwrap()));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let local = window.current_session_id().unwrap();
+    assert_ne!(local, current); // the second same-directory bootstrap created its own session
+    handle_command(
+        viewer,
+        ServeCommand::DeleteSession {
+            id: Some("delete".into()),
+            session_id: id,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        frame(&output, |f| f["id"] == "delete").await["success"],
+        true
+    );
+    assert_eq!(window.current_session_id().unwrap(), local);
+    assert!(!task.exists());
+    runtime.stop_all().await.unwrap();
+}
+
+#[tokio::test]
+#[serial(env_lock)]
+async fn removed_cwd_settles_undeliverable_child_reports_once_and_allows_deletion() {
+    use crate::infra::events::AgentIdleOutcome;
+    let _key = install_test_api_key();
+    let (runtime, _work) = shared_runtime(1);
+    let cwd = tempfile::tempdir().unwrap();
+    let (owner, output) = connect(&runtime);
+    new_shared(&owner, cwd.path(), "new").await;
+    let id = owner.active_session_id().unwrap();
+    let slot = runtime.registry.get(&id).unwrap();
+    let reports = &slot.ctx.session_runtime.plan_runtime.child_reports;
+    let batch = reports.batch().unwrap();
+    *slot.pending_settled.lock() = Some((owner.connection_id, AgentIdleOutcome::Completed, None));
+    cwd.close().unwrap();
+    batch.publish_worker("child", "completed", serde_json::json!({}));
+    drop(batch);
+
+    let settled = frame(&output, |f| f["type"] == "session_settled").await;
+    assert_eq!(settled["outcome"], "failed");
+    assert_eq!(slot.auto_turns.load(Ordering::SeqCst), 0);
+    assert!(reports.ready() && !slot.has_deliverable_reports());
+    handle_command(
+        owner,
+        ServeCommand::DeleteSession {
+            id: Some("delete".into()),
+            session_id: id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        frame(&output, |f| f["id"] == "delete").await["success"],
+        true
+    );
+    assert!(runtime.registry.get(&id).is_none());
+    assert_eq!(
+        read_ndjson_lines(&output)
+            .iter()
+            .filter(|f| f["type"] == "session_settled")
+            .count(),
+        1
+    );
+    runtime.stop_all().await.unwrap();
 }
 
 #[tokio::test]
@@ -2753,6 +3011,9 @@ async fn project_observation_without_git_uses_the_existing_directory_scope() {
     let b = tempfile::tempdir().unwrap();
     assert_project_observation(a.path(), b.path(), false).await;
     assert_project_observation(a.path(), a.path(), true).await;
+    let child = a.path().join("child");
+    std::fs::create_dir(&child).unwrap();
+    assert_project_observation(&child, a.path(), false).await;
 }
 
 #[tokio::test]
@@ -2784,27 +3045,27 @@ async fn project_observation_cannot_infer_window_scope_from_a_foreign_live_id() 
 
 #[test]
 fn shared_sessions_require_existing_absolute_cwd_but_stdio_keeps_its_default() {
-    assert!(resolve_session_paths(&NewSessionParams::default(), true).is_err());
-    assert!(resolve_session_paths(&NewSessionParams::default(), false).is_ok());
+    assert!(resolve_session_cwd(&NewSessionParams::default(), true).is_err());
+    assert!(resolve_session_cwd(&NewSessionParams::default(), false).is_ok());
     for value in ["", ".", "relative/project"] {
         let params = NewSessionParams {
             cwd: Some(value.into()),
             ..Default::default()
         };
-        assert!(resolve_session_paths(&params, true).is_err());
+        assert!(resolve_session_cwd(&params, true).is_err());
     }
     let dir = tempfile::tempdir().unwrap();
     let params = NewSessionParams {
         cwd: Some(dir.path().join("missing").to_string_lossy().into()),
         ..Default::default()
     };
-    assert!(resolve_session_paths(&params, true).is_err());
+    assert!(resolve_session_cwd(&params, true).is_err());
     let params = NewSessionParams {
         cwd: Some(dir.path().to_string_lossy().into()),
         ..Default::default()
     };
     assert_eq!(
-        resolve_session_paths(&params, true).unwrap().0,
+        resolve_session_cwd(&params, true).unwrap(),
         crate::infra::platform::canonicalize(dir.path()).unwrap()
     );
 }

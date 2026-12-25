@@ -83,6 +83,16 @@ function review(id: string, summary = "Looks good") {
 }
 
 describe("stateReconcile", () => {
+  it("propagates changes to just the working directory or its availability", () => {
+    const before = snapshot();
+    const next = snapshot();
+    next.sessionViews.s1.cwd = "/job";
+    const active = reconcileStateSnapshot(before, next);
+    expect(active.sessionViews.s1.cwd).toBe("/job");
+    const removed = snapshot();
+    Object.assign(removed.sessionViews.s1, { cwd: "/job", cwdMissing: true });
+    expect(reconcileStateSnapshot(active, removed).sessionViews.s1.cwdMissing).toBe(true);
+  });
   it("keeps a usage-only refresh isolated and reuses an identical snapshot", () => {
     const previous = snapshot();
     const usage = { session: { input_tokens: 200, output_tokens: 40 }, lastTurn: { input: 200, output: 40, complete: true } };

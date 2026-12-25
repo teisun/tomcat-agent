@@ -178,6 +178,20 @@ describe("ContextSearchService", () => {
     service.dispose();
   });
 
+  it("checks files outside the watched workspace each time", async () => {
+    const service = new ContextSearchService();
+    const relativeBase = path.resolve(ws("."), "../worktree");
+    const stat = vi.spyOn(vscode.workspace.fs, "stat");
+    try {
+      for (let i = 0; i < 2; i++) {
+        await expect(service.resolvePaths({ paths: ["app.ts"], relativeBase })).resolves.toMatchObject([
+          { kind: "missing", resolvedPath: path.join(relativeBase, "app.ts") },
+        ]);
+      }
+      expect(stat).toHaveBeenCalledTimes(2);
+    } finally { stat.mockRestore(); service.dispose(); }
+  });
+
   it("uses the warm @-mention index before falling back to stat", async () => {
     __testing.registerFile(ws("src/app.ts"), "export const app = true;\n");
     const service = new ContextSearchService();

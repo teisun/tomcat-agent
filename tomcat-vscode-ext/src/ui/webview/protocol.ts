@@ -384,6 +384,8 @@ export interface WebviewMessageQueue {
 }
 
 export interface WebviewSessionSnapshot {
+  cwd?: string | null;
+  cwdMissing?: boolean;
   backgroundTasks?: import('../../shared/backgroundTasks').BackgroundTask[];
   /** Only while the current request is blocked on compaction. */
   compacting?: boolean;
@@ -421,6 +423,8 @@ export interface WebviewSessionSnapshot {
 }
 
 export interface WebviewSessionTab {
+  cwd?: string | null;
+  worktree?: boolean;
   origin?: import("../../serveClient/sessionRouter").SessionOrigin | null;
   isPinned?: boolean;
   deleting?: boolean;

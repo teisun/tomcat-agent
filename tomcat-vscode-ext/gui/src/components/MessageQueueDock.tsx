@@ -10,7 +10,8 @@ import type { ComposerHandle } from "./Composer";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { ImageLightbox, type ZoomedImage } from "./ImageLightbox";
 
-export function QueuedMessageEditor({ item, sessionId, composerProps, vscodeApi, action }: {
+export function QueuedMessageEditor({ item, sessionId, composerProps, vscodeApi, action, readOnly }: {
+  readOnly?: boolean;
   item: WebviewQueueItem; sessionId: string; composerProps: ComposerSurfaceProps; vscodeApi: VsCodeApiLike;
   action(action: "save" | "cancel", data?: Partial<Extract<WebviewIntent, { type: "queueAction" }>["data"]>): void;
 }) {
@@ -57,7 +58,8 @@ export function QueuedMessageEditor({ item, sessionId, composerProps, vscodeApi,
     <ComposerSurface {...composerProps} ref={editor} initialDraft={initialDraft} instanceId="queue-edit"
       header={<><span>{t("queue.editing")}</span><button type="button" className="tc-composer__cancel" data-testid="queue-edit-cancel" onClick={() => action("cancel")}>{t("common.cancel")}</button></>}
       canChangeConfig={composerProps.canChangeConfig ?? !composerProps.busy}
-      hideDragHint submitAriaLabel={t("queue.save")} busy={false} canInterrupt={false} canPrompt={composerProps.canPrompt && !composerProps.commandPending}
+      hideDragHint submitAriaLabel={t("queue.save")} busy={!!readOnly && composerProps.busy}
+      canPrompt={composerProps.canPrompt && !composerProps.commandPending}
       submitDisabled={working || attachments.some(a => a.unavailable)}
       attachmentsPending={working}
       onCancelEdit={() => action("cancel")} onSubmit={save} onDraftChange={() => undefined} attachments={attachments}
@@ -83,7 +85,8 @@ export function QueuedMessageEditor({ item, sessionId, composerProps, vscodeApi,
   </section>;
 }
 
-export function MessageQueueDock({ sessionId, queue, busy, composerProps, vscodeApi }: {
+export function MessageQueueDock({ sessionId, queue, busy, composerProps, vscodeApi, readOnly }: {
+  readOnly?: boolean;
   sessionId: string; queue: WebviewMessageQueue; busy: boolean; composerProps: ComposerSurfaceProps; vscodeApi: VsCodeApiLike;
 }) {
   const t = useT();
@@ -122,7 +125,7 @@ export function MessageQueueDock({ sessionId, queue, busy, composerProps, vscode
             {item.attachments.length ? <AttachmentStrip attachments={item.attachments} readonly onOpen={a => { if (a.kind === "image" && a.fullUri) setZoom({ alt: a.filename, src: a.fullUri, mimeType: a.mimeType }); else composerProps.onOpenAttachment(a); }} /> : null}
           </div>
           {item.status === "queued" ? <div className="tc-message-queue__actions">
-            {queue.editingId !== item.userMessageId ? <>
+            {!readOnly && queue.editingId !== item.userMessageId ? <>
             <button type="button" data-testid="queue-edit" aria-label={t("queue.edit")} title={t("queue.edit")} onClick={() => action(item, "edit")}><span aria-hidden="true" className="codicon codicon-edit" /></button>
             <button type="button" data-testid="queue-send" aria-label={t(busy ? "queue.steer" : "queue.send")} title={t(busy ? "queue.steer" : "queue.send")} onClick={() => action(item, "send")}>↑</button>
             </> : null}

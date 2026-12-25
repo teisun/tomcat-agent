@@ -127,7 +127,14 @@ export class VsCodeIde implements vscode.TextDocumentContentProvider, vscode.Dis
       await vscode.commands.executeCommand("revealInExplorer", uri);
       return;
     }
-    const document = await vscode.workspace.openTextDocument(uri);
+    let document: vscode.TextDocument;
+    try {
+      document = await vscode.workspace.openTextDocument(uri);
+    } catch {
+      // Binary files such as PNGs need the default editor for their type.
+      await vscode.commands.executeCommand("vscode.open", uri, { preview: false });
+      return;
+    }
     const editor = await vscode.window.showTextDocument(document, { preview: false });
     if (typeof line === "number" && Number.isFinite(line) && line > 0) {
       const targetLine = Math.min(Math.max(0, Math.trunc(line) - 1), Math.max(document.lineCount - 1, 0));

@@ -208,6 +208,43 @@ describe("Host message queue integration", () => {
     vi.spyOn(host, "ensureWebviewSessionWithoutHistory").mockResolvedValue("s");
     return { provider, host, request, setModel, setMode };
   }
+  it.each(["setModel", "restoreCheckpoint", "compact", "runSlashCommand", "rewindAndResend"])("refreshes and explains a removed worktree on %s", async type => {
+    const f = setup();
+    try {
+      const active = { sessionId: "s", busy: false, cwd: "/job" };
+      f.host.stateStore.applySessionState(active);
+      f.host.initialized.capabilities.push("rewind_and_resend", "run_slash_command");
+      const failure = { success: false, error: "session_cwd_missing" };
+      f.setModel.mockResolvedValue(failure);
+      f.request.mockResolvedValue(failure);
+      const router = f.host.deps.sessionRouter;
+      router.getState = vi.fn().mockResolvedValue({ ...active, cwdMissing: true });
+      router.restoreCheckpoint = router.compact = router.runSlashCommand = vi.fn().mockRejectedValue(new Error(failure.error));
+      const event = vi.spyOn(f.host, "postEvent");
+      await f.host.handleIntent({ type, messageId: "failed", data: { sessionId: "s", modelId: "B", messageId: "old",
+        text: "updated", files: "keep", segments: [], attachments: [], checkpointId: "ck", revertFiles: false } });
+      const view = f.provider.currentState().sessionViews.s;
+      expect(view.cwdMissing).toBe(true);
+      const detail = translate("en", "session.cwdMissing");
+      if (type === "rewindAndResend") {
+        expect(event).toHaveBeenCalledWith(expect.objectContaining({ error: failure.error, errorDetail: detail }));
+      } else {
+        expect(view.timeline).toContainEqual(expect.objectContaining({ text: detail }));
+      }
+    } finally { f.provider.dispose(); }
+  });
+
+  it("refreshes read-only state when a worktree disappears between opening and sending", async () => {
+    const f = setup();
+    const active = { sessionId: "s", busy: false, cwd: "/job" };
+    f.host.stateStore.applySessionState(active);
+    f.host.deps.sessionRouter.getState = vi.fn().mockResolvedValue({ ...active, cwdMissing: true });
+    f.request.mockResolvedValueOnce({ success: false, error: "session_cwd_missing" } as never);
+    await f.host.handleIntent({ type: "prompt", messageId: "send", data: { sessionId: "s", text: "X", userMessageId: "X" } });
+    await vi.waitFor(() => expect(f.provider.currentState().sessionViews.s.cwdMissing).toBe(true));
+    expect(f.provider.currentState().sessionViews.s.timeline).toContainEqual(expect.objectContaining({ text: translate("en", "session.cwdMissing") }));
+    f.provider.dispose();
+  });
   it("captures only selected attachments and does not overwrite a newer draft during delayed preparation", async () => {
     const f = setup();
     const photo = (id: string) => ({ id, blobSha: "a".repeat(64), bytes: 10, filename: `${id}.png`, kind: "image", mimeType: "image/png" });
@@ -1838,6 +1875,16 @@ describe("mutation diff stat injection", () => {
     });
 
     expect(showFile).toHaveBeenCalledWith("src/app.ts", 42);
+    const host = provider as unknown as { stateStore: WebviewStateStore; contextSearch: { resolvePaths: () => Promise<[]> } };
+    const cwd = path.resolve("/job/worktree");
+    host.stateStore.setActiveSession("wt");
+    host.stateStore.applySessionState({ sessionId: "wt", busy: false, cwd });
+    const resolve = vi.spyOn(host.contextSearch, "resolvePaths").mockResolvedValue([]);
+    await provider.dispatchTestIntent({ type: "resolvePaths", data: { paths: ["src/app.ts"], requestId: "1" }, messageId: "resolve" });
+    expect(resolve).toHaveBeenCalledWith({ paths: ["src/app.ts"], relativeBase: cwd });
+    await provider.dispatchTestIntent({ type: "openFile", data: { path: "src/app.ts", line: 1 }, messageId: "file" });
+    await provider.dispatchTestIntent({ type: "openLink", data: { href: "src/app.ts#L2" }, messageId: "link" });
+    for (const line of [1, 2]) expect(showFile).toHaveBeenCalledWith(path.join(cwd, "src/app.ts"), line);
 
     provider.dispose();
   });
@@ -1868,6 +1915,18 @@ describe("mutation diff stat injection", () => {
 
     expect(showFile).toHaveBeenCalledWith("src/app.ts", 59);
     expect(openExternal).toHaveBeenCalledWith("https://example.com/docs");
+    const { stateStore } = provider as unknown as { stateStore: WebviewStateStore };
+    const cwd = path.resolve("/removed/worktree");
+    stateStore.setActiveSession("wt");
+    stateStore.applySessionState({ sessionId: "wt", cwd, cwdMissing: true, busy: false });
+    showFile.mockRejectedValueOnce(new Error("missing"));
+    const errors: string[] = [];
+    __testing.setErrorMessageHandler(message => { errors.push(message); return undefined; });
+    await provider.dispatchTestIntent({ type: "openLink", data: { href: "src/app.ts#L3" }, messageId: "removed" });
+    const target = path.join(cwd, "src/app.ts");
+    expect(showFile).toHaveBeenLastCalledWith(target, 3);
+    expect(errors).toEqual([expect.stringContaining(target)]);
+    expect(openExternal).toHaveBeenCalledTimes(1);
     provider.dispose();
   });
 
@@ -2498,6 +2557,21 @@ describe("plan build orchestration", () => {
       setLocale("en");
       provider.dispose();
     }
+  });
+
+  it("explains a removed worktree when applying the build model", async () => {
+    __testing.setConfiguration("tomcat.plan.buildModel", "configured");
+    const sendSetModel = vi.fn().mockResolvedValue({ success: false, error: "session_cwd_missing" });
+    const provider = createBuildProvider({ sendSetModel });
+    try {
+      const { refreshSessionState } = await stubBuildInternals(provider);
+      refreshSessionState.mockRestore();
+      (provider as any).deps.sessionRouter.getState = vi.fn().mockResolvedValue({ sessionId: "s1", cwdMissing: true });
+      await provider.buildPlan("s1", "plan-1");
+      const view = provider.currentState().sessionViews.s1;
+      expect(view.cwdMissing).toBe(true);
+      expect(view.timeline).toContainEqual(expect.objectContaining({ text: translate("en", "host.buildFailed", { reason: translate("en", "session.cwdMissing") }) }));
+    } finally { provider.dispose(); }
   });
 
   it("buildPlan applies the configured build model before entering build mode", async () => {

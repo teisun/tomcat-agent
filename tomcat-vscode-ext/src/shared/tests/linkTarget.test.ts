@@ -3,6 +3,15 @@ import { describe, expect, it } from "vitest";
 import { classifyLink, splitPathLocation } from "../linkTarget";
 
 describe("linkTarget", () => {
+  it("decodes only local paths after splitting line numbers", () => {
+    expect(classifyLink("docs/%E5%9B%BE.md:12")).toEqual({ kind: "file", path: "docs/图.md", line: 12 });
+    expect(classifyLink("docs/%23%20100%.md#L2")).toEqual({ kind: "file", path: "docs/# 100%.md", line: 2 });
+    expect(classifyLink("command%3Aquit")).toEqual({ kind: "file", path: "command:quit" });
+    expect(classifyLink("bad%ff.md")).toEqual({ kind: "file", path: "bad%ff.md" });
+    const href = "https://example.org/docs/%E5%9B%BE.md";
+    expect(classifyLink(href)).toEqual({ kind: "external", href });
+  });
+
   it("keeps external links and ignores empty or local anchors", () => {
     expect(classifyLink("https://example.com/docs")).toEqual({
       href: "https://example.com/docs",

@@ -3,6 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import { SessionRouter } from "../sessionRouter";
 
 describe("SessionRouter session access", () => {
+  it("preserves worktree identity and the current availability of its directory", async () => {
+    const row = { sessionId: "task", cwd: "/job", worktree: true };
+    const request = vi.fn().mockResolvedValueOnce({ success: true, payload: { sessions: [row] } })
+      .mockResolvedValueOnce({ success: true, payload: { ...row, cwdMissing: true } });
+    const router = new SessionRouter({ request } as never, () => "/main");
+    expect((await router.listSessions("disk")).sessions[0]).toMatchObject(row);
+    expect(await router.getState("task")).toMatchObject({ cwd: "/job", cwdMissing: true });
+  });
   it("preserves a project-boundary refusal instead of reporting a malformed state or history", async () => {
     const refused = { success: false, error: "unknown_session" };
     const messenger = { request: vi.fn().mockResolvedValue(refused), sendGetMessages: vi.fn().mockResolvedValue(refused) };

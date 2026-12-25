@@ -3,7 +3,7 @@ use super::types::{OutFrame, ResponseFrame};
 use super::{cleanup_session_slot, ServeState, SESSION_SHUTDOWN_TIMEOUT};
 use crate::core::session::{attachments::validate_session_id, manager::DeleteSessionOutcome};
 use crate::core::tools::primitive::BashTaskStatus;
-use crate::{AppError, SessionManager};
+use crate::AppError;
 use std::sync::Arc;
 
 pub(super) async fn handle(
@@ -52,7 +52,7 @@ pub(super) fn slot_has_live_work(state: &ServeState, slot: &super::registry::Ses
             .as_ref()
             .is_some_and(|task| !task.is_finished())
         || slot.ctx.agent_registry.has_children(&slot.session_id)
-        || slot.ctx.session_runtime.plan_runtime.child_reports.ready()
+        || slot.has_deliverable_reports()
         || state.ask_question.has_pending_session(&slot.session_id)
         || state.confirmation.has_pending_session(&slot.session_id)
         || slot
@@ -62,24 +62,9 @@ pub(super) fn slot_has_live_work(state: &ServeState, slot: &super::registry::Ses
 
 async fn delete(state: &Arc<ServeState>, id: &str) -> Result<DeleteSessionOutcome, AppError> {
     validate_session_id(id)?;
-    let manager = if let Some(active) = state
-        .active_session_id()
-        .and_then(|id| state.registry.get(&id))
-    {
-        SessionManager::new_scoped(
-            crate::resolve_sessions_dir(&state.cfg)?,
-            active.ctx.session_runtime.session.current_session_key(),
-        )
-    } else {
-        super::scoped_session_manager(state)
-            .ok_or_else(|| AppError::Config("unknown_session".into()))?
-    };
-    if manager
-        .get_session_by_id(id)?
-        .is_some_and(|entry| entry.session_key != manager.current_session_key())
-    {
-        return Err(AppError::Config("session_scope_mismatch".into()));
-    }
+    let window = super::scoped_session_manager(state)
+        .ok_or_else(|| AppError::Config("unknown_session".into()))?;
+    let manager = window.manager_for_visible(id)?.unwrap_or(window);
     if let Some(slot) = state.registry.get(id) {
         if state.shared && super::ownership::has_other_live_controller(state, &slot) {
             return Err(AppError::Config("session_in_use".into()));

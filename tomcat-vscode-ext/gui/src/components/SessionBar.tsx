@@ -34,6 +34,17 @@ function formatSessionLabel(session: WebviewSessionTab, t: Translator): string {
   return `${base}${suffix}`;
 }
 
+function sessionTooltip(session: WebviewSessionTab): string {
+  const title = session.title ?? session.sessionId;
+  return session.cwd ? `${title}\n${session.cwd}` : title;
+}
+
+function WorktreeBadge() {
+  return <span className="tc-chip tc-worktree" aria-hidden="true">
+    <span className="codicon codicon-worktree" />worktree
+  </span>;
+}
+
 export function SessionBar({
   activeSessionId,
   connectionStatus,
@@ -166,7 +177,8 @@ export function SessionBar({
       />
       <button
         aria-expanded={open}
-        aria-label={t("session.select")}
+        aria-label={activeSession?.worktree ? `${t("session.select")}, ${triggerLabel}, worktree` : t("session.select")}
+        title={activeSession ? sessionTooltip(activeSession) : undefined}
         ref={triggerRef}
         className="tc-topbar__trigger"
         data-testid="session-select"
@@ -175,6 +187,7 @@ export function SessionBar({
         type="button"
       >
         <span className="tc-topbar__trigger-label">{triggerLabel}</span>
+        {activeSession?.worktree && <WorktreeBadge />}
         <span className="tc-topbar__caret" aria-hidden="true">
           {open ? "▴" : "▾"}
         </span>
@@ -233,7 +246,7 @@ export function SessionBar({
                       <div className={`tc-session-row${isActive ? " tc-session-row--active" : ""}`} role="listitem" key={session.sessionId}>
                       <button
                         aria-current={isActive ? "true" : undefined}
-                        aria-label={`${formatSessionLabel(session, t)}${
+                        aria-label={`${formatSessionLabel(session, t)}${session.worktree ? ", worktree" : ""}${
                           pendingCount > 0
                             ? `, ${t(pluralKey(locale, "session.questions.other", pendingCount), { count: pendingCount })}`
                             : ""
@@ -241,12 +254,13 @@ export function SessionBar({
                         className="tc-session-item"
                         data-testid="session-option"
                         onClick={() => handlePick(session.sessionId)}
-                        title={session.title ?? session.sessionId}
+                        title={sessionTooltip(session)}
                         type="button"
                       >
                         <span className="tc-session-item__title">
                           {formatSessionLabel(session, t)}
                         </span>
+                        {session.worktree && <WorktreeBadge />}
                         {pendingCount > 0 ? (
                           <span
                             aria-hidden="true"

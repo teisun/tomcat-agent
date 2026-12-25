@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { knownServeError } from "./serveError";
 import type { PreviewRewindResponse, RewindFiles } from "../serveClient/wire";
 import type { WebviewMessageSegment, WebviewPendingAttachment, WebviewReference } from "../ui/webview/protocol";
 
@@ -29,7 +30,7 @@ export function rewindErrorDetail(error: string | null | undefined, payload: unk
       return t("rewind.restoreFailed", { path: details.path, reason: details.reason });
     }
   }
-  return undefined;
+  return knownServeError(error);
 }
 
 export function isPreviewRewindResponse(value: unknown): value is PreviewRewindResponse {

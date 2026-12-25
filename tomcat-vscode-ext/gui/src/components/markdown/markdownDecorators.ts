@@ -4,7 +4,7 @@ import { COPY_FLASH_MS } from "../copyFeedback";
 import { parseCodeFenceInfo } from "./codeFence";
 import { basenameOf, detectInlineFilePath, inferLanguageFromPath } from "./inlinePath";
 import { rewriteLocalImages } from "./localImages";
-import { renderMarkdownHtml, sanitizeMarkdownHtml } from "./markdownRuntime";
+import { renderMarkdownHtml, sanitizeMarkdownBody } from "./markdownRuntime";
 import { highlightToHtml } from "./richRenderRuntime";
 import type { PathResolution, WebviewMediaRoot } from "../../types";
 
@@ -225,6 +225,7 @@ export function linkifyInlineFilePaths(
 }
 
 type MarkdownDecorationOptions = {
+  sessionCwd?: string;
   mediaRoots?: WebviewMediaRoot[];
   pathResolutions?: ReadonlyMap<string, PathResolution>;
 };
@@ -242,14 +243,9 @@ export function decorateMarkdownHtml(
   renderedHtml: string,
   options?: MarkdownDecorationOptions,
 ): string {
-  const safeHtml = sanitizeMarkdownHtml(renderedHtml);
-  if (typeof document === "undefined") {
-    return safeHtml;
-  }
-  const container = document.createElement("div");
-  container.innerHTML = safeHtml;
+  const container = sanitizeMarkdownBody(renderedHtml);
   decorateCodeCards(container);
-  rewriteLocalImages(container, options?.mediaRoots ?? []);
+  rewriteLocalImages(container, options?.mediaRoots ?? [], options?.sessionCwd);
   linkifyInlineFilePaths(container, options?.pathResolutions);
   return container.innerHTML;
 }

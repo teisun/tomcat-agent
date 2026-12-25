@@ -51,12 +51,12 @@ use crate::api::chat::{
     spawn_completion_subscriber, ChatContext, ChatContextOverrides,
 };
 use crate::core::llm::LlmScene;
+use crate::core::session::SessionScope;
 use crate::core::tools::primitive::BashTaskStatus;
 use crate::infra::{wire, ScopedEventEmitter};
 use crate::{
-    ensure_work_dir_structure, resolve_model_thinking_path, resolve_sessions_dir,
-    session_key_for_agent, AppConfig, AppError, ModelPrefsStore, SessionManager, SessionMode,
-    ThinkingLevel,
+    ensure_work_dir_structure, resolve_model_thinking_path, resolve_sessions_dir, AppConfig,
+    AppError, ModelPrefsStore, SessionManager, SessionMode, ThinkingLevel,
 };
 
 pub(crate) use connection::ServeConnection as ServeState;
@@ -212,16 +212,16 @@ pub(crate) fn run_attachment_housekeeping(state: &ServeState) {
 /// 按当前配置构造会话管理器，用于「还没有任何会话」时也需要访问磁盘布局的场合。
 fn scoped_session_manager(state: &ServeState) -> Option<SessionManager> {
     let sessions_dir = resolve_sessions_dir(&state.cfg).ok()?;
-    let session_key = match state.current_scope() {
-        Some(scope) => scope.key,
+    let scope = match state.current_scope() {
+        Some(scope) => scope.session,
         None if state.shared => return None,
-        None => session_key_for_agent(
+        None => SessionScope::resolve(
             &state.cfg.agent.id,
             default_mode(&state.cfg).ok()?,
             &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         ),
     };
-    Some(SessionManager::new_scoped(sessions_dir, session_key))
+    Some(SessionManager::new_scoped(sessions_dir, scope))
 }
 
 /// 附件目录的绝对路径，握手时就能给出。
@@ -248,18 +248,12 @@ pub(crate) fn normalize_session_mode(
     }
 }
 
-fn resolve_session_paths(
-    params: &NewSessionParams,
-    shared: bool,
-) -> Result<(PathBuf, Option<PathBuf>), AppError> {
+fn resolve_session_cwd(params: &NewSessionParams, shared: bool) -> Result<PathBuf, AppError> {
     let Some(raw_cwd) = params.cwd.as_deref() else {
         if shared {
             return Err(AppError::Config("cwd_required".into()));
         }
-        return Ok((
-            std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            None,
-        ));
+        return Ok(std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
     };
     if raw_cwd.trim().is_empty() {
         return Err(AppError::Config(tr("serve.cwdEmpty", &[])));
@@ -275,7 +269,30 @@ fn resolve_session_paths(
             &[("path", &cwd.display().to_string())],
         )));
     }
-    Ok((cwd.clone(), Some(crate::core::session::project_root(&cwd))))
+    Ok(cwd)
+}
+
+fn resolve_new_session(
+    state: &ServeState,
+    params: &NewSessionParams,
+    mode: SessionMode,
+) -> Result<(PathBuf, Option<PathBuf>, SessionScope), AppError> {
+    let cwd = resolve_session_cwd(params, state.shared)?;
+    let agent = &state.cfg.agent.id;
+    let (scope, root) = match mode {
+        SessionMode::Code => {
+            let (scope, root) = SessionScope::resolve_code(agent, &cwd);
+            (scope, params.cwd.as_ref().map(|_| root))
+        }
+        SessionMode::Claw => (
+            SessionScope::resolve(agent, mode, &cwd),
+            params
+                .cwd
+                .as_ref()
+                .map(|_| crate::core::session::project_root(&cwd)),
+        ),
+    };
+    Ok((cwd, root, scope))
 }
 
 pub(crate) fn create_detached_session(
@@ -283,13 +300,12 @@ pub(crate) fn create_detached_session(
     params: NewSessionParams,
 ) -> Result<crate::SessionEntry, AppError> {
     let mode = normalize_session_mode(&state.cfg, params.mode)?;
-    let (cwd_path, project_root) = resolve_session_paths(&params, state.shared)?;
+    let (cwd_path, project_root, scope) = resolve_new_session(state, &params, mode)?;
     let sessions_dir = resolve_sessions_dir(&state.cfg)?;
     std::fs::create_dir_all(&sessions_dir).map_err(AppError::Io)?;
-    let session_key = session_key_for_agent(&state.cfg.agent.id, mode, &cwd_path);
-    let session_manager = SessionManager::new_scoped(sessions_dir, session_key.clone());
+    let session_manager = SessionManager::new_scoped(sessions_dir, scope);
     session_manager.create_detached_session_with_project_root(
-        &session_key,
+        session_manager.current_session_key(),
         Some(cwd_path.to_string_lossy().to_string()),
         project_root.map(|path| path.to_string_lossy().to_string()),
     )
@@ -303,36 +319,34 @@ pub(crate) async fn create_session_slot(
     create_or_load_session_slot(state, params, force_new, None, None).await
 }
 
-pub(super) async fn load_session_slot(
-    state: Arc<ServeState>,
-    params: NewSessionParams,
-    session_id: &str,
-) -> Result<Arc<SessionSlot>, AppError> {
-    create_or_load_session_slot(state, params, false, Some(session_id), None).await
-}
-
 async fn create_or_load_session_slot(
     state: Arc<ServeState>,
     params: NewSessionParams,
     force_new: bool,
-    session_id: Option<&str>,
+    existing: Option<crate::SessionEntry>,
     session_mcp: Option<&crate::core::connector::mcp::manager::SessionMcpConfig>,
 ) -> Result<Arc<SessionSlot>, AppError> {
     let mode = normalize_session_mode(&state.cfg, params.mode)?;
-    let (cwd_path, project_root) = resolve_session_paths(&params, state.shared)?;
+    let (cwd_path, project_root, scope) = if let Some(entry) = &existing {
+        let cwd = params
+            .cwd
+            .as_deref()
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or_else(|| AppError::Config("cwd_required".into()))?;
+        (cwd, None, entry.scope())
+    } else {
+        resolve_new_session(&state, &params, mode)?
+    };
     if let Some(directory) = state.skills_dir.as_deref() {
         crate::core::skill::discovery::validate_connection_root(directory)?;
     }
     let sessions_dir = resolve_sessions_dir(&state.cfg)?;
     std::fs::create_dir_all(&sessions_dir).map_err(AppError::Io)?;
-    let session_key = session_key_for_agent(&state.cfg.agent.id, mode, &cwd_path);
-    let session_manager = SessionManager::new_scoped(sessions_dir, session_key);
+    let session_manager = SessionManager::new_scoped(sessions_dir, scope);
     let cwd_string = Some(cwd_path.to_string_lossy().to_string());
-    let current_entry = if let Some(id) = session_id {
-        session_manager
-            .get_session_by_id(id)?
-            .filter(|entry| entry.session_key == session_manager.current_session_key())
-            .ok_or_else(|| AppError::Config("unknown_session".into()))?
+    let current_entry = if let Some(entry) = existing {
+        entry
     } else if force_new {
         session_manager.create_session_with_origin(
             session_manager.current_session_key(),
@@ -535,8 +549,8 @@ pub(crate) fn resume_pending_ask_question(state: &Arc<ServeState>, slot: &Arc<Se
     {
         return;
     }
-    // Consume the flag without starting a turn: ACP load is replay-only.
-    if state.is_acp() {
+    // Both ACP loads and sessions with a missing workspace are replay-only.
+    if state.is_acp() || slot.cwd_missing() {
         return;
     }
     // This controller is initialized but cannot re-arm an interactive panel.

@@ -179,6 +179,99 @@ describe("error recovery countdown projection", () => {
 });
 
 describe("read-only session observation", () => {
+  it("uses the session directory for chat images without granting worktree access", async () => {
+    const { postMessage } = mount();
+    const snapshot = approvalDraftSnapshot("s1");
+    snapshot.mediaRoots = [{ fsPath: "/workspace", webviewBase: "vscode-webview://workspace" }];
+    const session = snapshot.sessionViews.s1;
+    session.cwd = "/workspace/pkg";
+    session.timeline = [{ type: "message", id: "m", kind: "assistant", text: "![图](docs/图%201.png)" }];
+    await emitState({ channel: "state", content: snapshot, messageId: "inside" });
+    expect(screen.getByTestId("inline-image").getAttribute("src")).toBe("vscode-webview://workspace/pkg/docs/%E5%9B%BE%201.png");
+    session.cwd = "/job/task";
+    await emitState({ channel: "state", content: snapshot, messageId: "outside" });
+    expect(screen.queryByTestId("inline-image")).toBeNull();
+    fireEvent.click(screen.getByTestId("blocked-inline-image"));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "openFile", data: expect.objectContaining({ path: "docs/图 1.png" }) }));
+  });
+
+  it("keeps Stop available with a draft when the worktree disappears", async () => {
+    const { postMessage } = mount();
+    const snapshot = approvalDraftSnapshot("s1");
+    snapshot.messageQueueSupported = snapshot.sharedInputSupported = true;
+    const session = snapshot.sessionViews.s1;
+    Object.assign(session, { access: "observe", busy: true, timeline: [] });
+    await emitState({ channel: "state", content: snapshot, messageId: "live" });
+    const draft = screen.getByTestId("composer-input");
+    await act(async () => { fireEvent.paste(draft, { clipboardData: { getData: () => "unsent draft" } }); });
+    session.cwdMissing = true;
+    await emitState({ channel: "state", content: snapshot, messageId: "gone" });
+    expect(draft.getAttribute("contenteditable")).toBe("false");
+    expect(draft.textContent).toBe("unsent draft");
+    fireEvent.click(screen.getByTestId("stop-button"));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "interrupt", data: { sessionId: "s1" } }));
+  });
+
+  it("preserves queued edits and allows only deletion and Stop after worktree removal", async () => {
+    const { postMessage } = mount();
+    const snapshot = approvalDraftSnapshot("s1");
+    snapshot.messageQueueSupported = true;
+    const session = snapshot.sessionViews.s1;
+    session.busy = true;
+    session.messageQueue = { paused: true, editingId: "a", items: ["a", "b"].map(userMessageId => ({
+      userMessageId, text: `queued ${userMessageId}`, segments: [], attachments: [], status: "queued" as const,
+    })) };
+    await emitState({ channel: "state", content: snapshot, messageId: "edit" });
+    const input = screen.getByTestId("queue-edit-composer-input");
+    await act(async () => { fireEvent.paste(input, { clipboardData: { getData: () => " amended" } }); });
+    session.cwdMissing = true;
+    await emitState({ channel: "state", content: snapshot, messageId: "removed-edit" });
+    expect(screen.getByTestId("queue-edit-composer-input").textContent).toContain("amended");
+    expect(input.getAttribute("contenteditable")).toBe("false");
+    expect(screen.queryByTestId("queue-send")).toBeNull();
+    expect(screen.queryByTestId("queue-edit")).toBeNull();
+    expect(screen.getAllByTestId("queue-delete")).toHaveLength(2);
+    fireEvent.click(screen.getByTestId("queue-edit-stop-button"));
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "interrupt" }));
+    session.busy = false;
+    await emitState({ channel: "state", content: snapshot, messageId: "idle-edit" });
+    expect(screen.getByTestId("queue-edit-send-button")).toHaveProperty("disabled", true);
+    expect(input.textContent).toContain("amended");
+  });
+
+  it("keeps a failed historical edit when the missing-directory state arrives first", async () => {
+    const { postMessage } = mount(undefined, "en");
+    const snapshot = approvalDraftSnapshot("s1");
+    snapshot.rewindSupported = true;
+    const session = snapshot.sessionViews.s1;
+    session.timeline = ["old", "other"].map(id => ({ type: "message", id, kind: "user", text: id, rewindEligible: true }));
+    await emitState({ channel: "state", content: snapshot, messageId: "before" });
+    fireEvent.click(screen.getByText("old"));
+    const input = screen.getByTestId("edit-composer-input");
+    await act(async () => { fireEvent.paste(input, { clipboardData: { getData: () => " changed" } }); });
+    fireEvent.click(screen.getByTestId("edit-send-button"));
+    const request = postMessage.mock.calls.find(([m]) => m.type === "rewindAndResend")![0];
+    session.cwdMissing = true;
+    await emitState({ channel: "state", content: snapshot, messageId: "missing" });
+    const errorDetail = translate("en", "session.cwdMissing");
+    await emitState({ channel: "event", messageId: "failure", content: { type: "rewindAndResendResult", sessionId: "s1",
+      requestId: request.messageId, success: false, error: "session_cwd_missing", errorDetail } });
+    expect(screen.getByTestId("edit-composer-input").textContent).toContain("changed");
+    expect(screen.getByTestId("inline-message-editor").textContent).toContain(errorDetail);
+    expect(input.getAttribute("contenteditable")).toBe("false");
+    expect(screen.getByTestId("edit-send-button")).toHaveProperty("disabled", true);
+    expect(screen.queryByTestId("edit-user-message")).toBeNull();
+  });
+
+  it("disables input when the worktree disappears even with shared input", async () => {
+    mount(undefined, "en");
+    const snapshot = approvalDraftSnapshot("s1");
+    snapshot.sharedInputSupported = true;
+    Object.assign(snapshot.sessionViews.s1, { access: "observe", busy: false, cwdMissing: true, timeline: [] });
+    await emitState({ channel: "state", content: snapshot, messageId: "removed" });
+    expect(screen.getByTestId("observer-notice").textContent).toBe(translate("en", "session.cwdMissing"));
+    expect(screen.getByTestId("composer-input").getAttribute("contenteditable")).toBe("false");
+  });
   it("names the current host rather than the session origin and hides the notice when idle", async () => {
     const { unmount } = mount(undefined, "en");
     const snapshot = approvalDraftSnapshot("s1");
@@ -804,6 +897,8 @@ function createSessionSnapshot(fixture: StateTestSession): WebviewSessionSnapsho
     access: fixture.access,
     backgroundTasks: fixture.backgroundTasks,
     controllerName: fixture.controllerName,
+    cwd: fixture.cwd,
+    cwdMissing: fixture.cwdMissing,
     origin: fixture.origin,
     activePlan: fixture.activePlan ?? null,
     agentMode: fixture.agentMode ?? "chat",

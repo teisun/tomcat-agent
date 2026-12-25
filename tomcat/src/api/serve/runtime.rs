@@ -318,7 +318,7 @@ impl ServeRuntime {
             for slot in candidates {
                 if slot.is_busy()
                     || slot.ctx.agent_registry.has_children(&slot.session_id)
-                    || slot.ctx.session_runtime.plan_runtime.child_reports.ready()
+                    || slot.has_deliverable_reports()
                     || self.ask_question.has_pending_session(&slot.session_id)
                     || self.confirmation.has_pending_session(&slot.session_id)
                 {

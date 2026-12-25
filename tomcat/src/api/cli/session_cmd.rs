@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::{
-    resolve_model_thinking_path, resolve_sessions_dir, session_key_for_agent, AppConfig, AppError,
-    ModelPrefsStore, SessionManager, SessionMode, ThinkingLevel,
+    resolve_model_thinking_path, resolve_sessions_dir, AppConfig, AppError, ModelPrefsStore,
+    SessionManager, SessionMode, ThinkingLevel,
 };
 
 use super::{resolve_default_cli_session_mode, SessionScopeArg, SessionSub};
@@ -16,6 +16,7 @@ struct SessionDisplayRow {
     session_id: String,
     key: String,
     is_current: bool,
+    suffix: String,
 }
 
 pub(crate) fn run_session(sub: SessionSub, cfg: &AppConfig) -> Result<(), AppError> {
@@ -29,12 +30,13 @@ pub(crate) fn run_session(sub: SessionSub, cfg: &AppConfig) -> Result<(), AppErr
             }
             for row in rows {
                 let marker = if row.is_current { "*" } else { " " };
-                println!("{} {}  {}", marker, row.session_id, row.key);
+                println!("{} {}  {}{}", marker, row.session_id, row.key, row.suffix);
             }
         }
         SessionSub::New { scope } => {
             let mgr = scoped_session_manager(cfg, scope)?;
-            let entry = mgr.new_current_session(None)?;
+            let cwd = std::env::current_dir()?.to_string_lossy().into_owned();
+            let entry = mgr.new_current_session(Some(cwd))?;
             println!(
                 "{}",
                 tr(
@@ -48,6 +50,23 @@ pub(crate) fn run_session(sub: SessionSub, cfg: &AppConfig) -> Result<(), AppErr
         }
         SessionSub::Switch { session_id, scope } => {
             let mgr = scoped_session_manager(cfg, scope)?;
+            if let Some(entry) = mgr.get_session_by_id(&session_id)? {
+                if entry.session_key != mgr.current_session_key()
+                    && mgr.scope().sees(&entry.scope())
+                {
+                    println!(
+                        "{}",
+                        tr(
+                            "cli.session.otherDirectory",
+                            &[
+                                ("id", &session_id),
+                                ("path", entry.cwd.as_deref().unwrap_or("?"))
+                            ]
+                        )
+                    );
+                    return Ok(());
+                }
+            }
             match mgr.switch_current_to_session_id(&session_id) {
                 Ok(_) => println!(
                     "{}",
@@ -64,6 +83,7 @@ pub(crate) fn run_session(sub: SessionSub, cfg: &AppConfig) -> Result<(), AppErr
         }
         SessionSub::Delete { session_id, scope } => {
             let (mgr, mode) = scoped_session_manager_and_mode(cfg, scope)?;
+            let mgr = mgr.manager_for_visible(&session_id)?.unwrap_or(mgr);
             let deletion = mgr.begin_delete_session(&session_id)?;
             if deletion.exists() {
                 cleanup_openai_files_for_session(
@@ -89,6 +109,10 @@ pub(crate) fn run_session(sub: SessionSub, cfg: &AppConfig) -> Result<(), AppErr
         }
         SessionSub::Archive { session_id, scope } => {
             let (mgr, mode) = scoped_session_manager_and_mode(cfg, scope)?;
+            let Some(mgr) = mgr.manager_for_visible(&session_id)? else {
+                println!("{}", tr("session.not_found", &[("id", &session_id)]));
+                return Ok(());
+            };
             cleanup_openai_files_for_session(
                 cfg,
                 mgr.sessions_dir(),
@@ -115,7 +139,7 @@ pub(crate) fn run_session(sub: SessionSub, cfg: &AppConfig) -> Result<(), AppErr
             for row in rows {
                 let key_matches = row.key.contains(q);
                 if q.is_empty() || key_matches || row.session_id.contains(q) {
-                    println!("{}  {}", row.key, row.session_id);
+                    println!("{}  {}{}", row.key, row.session_id, row.suffix);
                 }
             }
         }
@@ -129,15 +153,18 @@ fn session_display_rows(mgr: &SessionManager) -> Result<Vec<SessionDisplayRow>, 
         return Ok(Vec::new());
     }
 
-    let current_key = mgr.current_session_key().to_string();
-    let current_entry = mgr.get_session(&current_key)?;
-    let current_id = current_entry.as_ref().map(|entry| entry.session_id.clone());
+    let current_id = mgr.current_session_id()?;
 
     Ok(entries
         .into_iter()
-        .map(|(session_id, _)| SessionDisplayRow {
+        .map(|(session_id, entry)| SessionDisplayRow {
             is_current: current_id.as_deref() == Some(session_id.as_str()),
-            key: current_key.clone(),
+            key: entry.session_key,
+            suffix: if entry.repository.is_some_and(|r| r.worktree) {
+                format!("  [worktree] {}", entry.cwd.as_deref().unwrap_or_default())
+            } else {
+                String::new()
+            },
             session_id,
         })
         .collect())
@@ -168,8 +195,8 @@ fn scoped_session_manager_and_mode(
     std::fs::create_dir_all(&sessions_path).map_err(AppError::Io)?;
     let mode = resolve_scope_mode(cfg, scope)?;
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let session_key = session_key_for_agent(&cfg.agent.id, mode, &cwd);
-    Ok((SessionManager::new_scoped(sessions_path, session_key), mode))
+    let scope = crate::core::session::SessionScope::resolve(&cfg.agent.id, mode, &cwd);
+    Ok((SessionManager::new_scoped(sessions_path, scope), mode))
 }
 
 fn cleanup_openai_files_for_session(

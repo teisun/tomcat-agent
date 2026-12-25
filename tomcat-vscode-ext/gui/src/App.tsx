@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "./i18n/LocaleProvider";
 import type { Translator } from "../../src/shared/i18n";
 import { freshOccurrences } from "../../src/shared/composerOccurrences";
+import { SessionCwd } from "./components/markdown/ChatMarkdown";
 import { nextThumbnailTarget, ThumbnailFailures } from "./attachments/thumbnailBackfill";
 
 import {
@@ -1536,9 +1537,11 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   const userMessageCount = userMessages.length;
   const streamContentKey = `${activeSession?.sessionId ?? "none"}:${activeTimeline.length}:${activeApprovalCount}`;
   const commandPending = activeSession?.commandPending === true;
-  const readOnly = activeSession?.access === "observe" && !state.sharedInputSupported;
+  const observeOnly = activeSession?.access === "observe" && !state.sharedInputSupported;
+  const cwdMissing = !!activeSession?.cwdMissing;
+  const readOnly = cwdMissing || observeOnly;
   const runningElsewhere = activeSession?.access === "observe" && state.sharedInputSupported && activeSession.busy;
-  const queueEditingItem = !readOnly && state.messageQueueSupported ? activeSession?.messageQueue?.items.find(item => item.userMessageId === activeSession.messageQueue?.editingId && item.status === "queued") : undefined;
+  const queueEditingItem = !observeOnly && state.messageQueueSupported ? activeSession?.messageQueue?.items.find(item => item.userMessageId === activeSession.messageQueue?.editingId && item.status === "queued") : undefined;
   const previousQueueEditor = useRef<{ sessionId?: string; id?: string }>({});
   useEffect(() => {
     const previous = previousQueueEditor.current;
@@ -1553,7 +1556,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   const canPromptWhenConfigured = state.ready && !readOnly && (!activeSession?.busy || !!state.messageQueueSupported) && !commandPending && !draftForkFeedback.pending;
   const canPrompt = canPromptWhenConfigured && !modelBlocked;
   const canRecoverErrorTurn = state.ready && !readOnly && !!activeSession && !activeSession.busy;
-  const canInterrupt = state.ready && !readOnly;
+  const canInterrupt = state.ready && !observeOnly;
   const canBuildPlan = state.ready && !readOnly && !!activeSession && !activeSession.busy && !commandPending && !modelBlocked;
   const modelAdminSupported = state.modelAdminSupported;
   const composerModelId = activeSession?.model;
@@ -2532,13 +2535,13 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
     availableModels: state.availableModels,
     busy: !!activeSession?.busy,
     canChangeConfig: canPromptWhenConfigured && !activeSession?.busy,
-    configDisabledReason: readOnly ? t("session.readOnly") : undefined,
+    configDisabledReason: readOnly ? t(activeSession?.cwdMissing ? "session.cwdMissing" : "session.readOnly") : undefined,
     canInterrupt,
-    allowBusyInput: !!state.messageQueueSupported,
+    allowBusyInput: !!state.messageQueueSupported && !cwdMissing,
     attachmentsPending: !!activeSession && composerWorkRegistryRef.current.pendingCount(activeSession.sessionId) > 0,
     // Missing credentials disable submission, not draft editing.
     canPrompt: canPromptWhenConfigured && !editingMessage,
-    submitDisabled: modelBlocked,
+    submitDisabled: modelBlocked || cwdMissing,
     slashCommands: state.slashCommands,
     instructionCatalog: activeSession?.instructionCatalog,
     onSlashOpen: () => { if (activeSession) postIntent(vscodeApi, "getInstructionCatalog", {sessionId:activeSession.sessionId}); },
@@ -2658,6 +2661,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
   }), [taskRows, taskSessionId, taskAccess, shellTitles, flushComposerDraft, vscodeApi]);
 
   return (
+    <SessionCwd.Provider value={activeSession?.cwd ?? undefined}>
     <ThumbnailFailures.Provider value={thumbnailFailures}>
     {child && taskSessionId === child.parent && <ChildConversation
       row={taskRows?.find((r): r is ChildTask => r.kind === 'subagent' && r.id === child.row.id) ?? child.row}
@@ -2761,10 +2765,11 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
                 readOnly={readOnly}
                 onEditUserMessage={state.rewindSupported && !readOnly && !commandPending && !queueEditingItem
                   ? handleEditUserMessage : undefined}
-                renderUserEditor={(message) => !readOnly && editingMessage?.id === message.id ? (
+                renderUserEditor={(message) => !observeOnly && editingMessage?.id === message.id ? (
                   <InlineMessageEditor
                     key={`${activeSession.sessionId}:${message.id}`}
                     message={editingMessage}
+                    readOnly={readOnly}
                     sessionId={activeSession.sessionId}
                     composerProps={composerProps}
                     vscodeApi={vscodeApi}
@@ -2888,7 +2893,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
 
       <div className="tc-footer" data-testid="composer-footer">
         {readOnly || runningElsewhere ? <div className="tc-observer-notice" data-testid="observer-notice" role="status">
-          {runningElsewhere ? (activeSession?.controllerName
+          {activeSession?.cwdMissing ? t("session.cwdMissing") : runningElsewhere ? (activeSession?.controllerName
             ? t("session.runningIn", { host: activeSession.controllerName })
             : t("session.runningElsewhere")) : activePendingApproval ? t("session.observerCanAnswer") : activeSession?.origin
             ? t("session.readOnlyFrom", { source: activeSession.origin.clientName?.trim() || t("session.acpClient") })
@@ -2904,7 +2909,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
           planState={activeSession?.activePlan?.state}
           planTodos={activeSession?.planTodos ?? []}
           sessionTodos={activeSession?.sessionTodos ?? []}
-          messages={!readOnly && state.messageQueueSupported && activeSession?.messageQueue?.items.length ? <MessageQueueDock sessionId={activeSession.sessionId} queue={activeSession.messageQueue} busy={activeSession.busy} composerProps={composerProps} vscodeApi={vscodeApi} /> : undefined}
+          messages={!observeOnly && state.messageQueueSupported && activeSession?.messageQueue?.items.length ? <MessageQueueDock readOnly={readOnly} sessionId={activeSession.sessionId} queue={activeSession.messageQueue} busy={activeSession.busy} composerProps={composerProps} vscodeApi={vscodeApi} /> : undefined}
           files={state.sessionFilesSupported ? activeSession?.sessionFiles : undefined}
           onIntent={(intent) => vscodeApi.postMessage(intent)}
         />
@@ -2919,7 +2924,7 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
           </div>
           {queueEditingItem && activeSession ? <QueuedMessageEditor
             key={`${activeSession.sessionId}:${queueEditingItem.userMessageId}`}
-            item={queueEditingItem} sessionId={activeSession.sessionId} composerProps={composerProps} vscodeApi={vscodeApi}
+            readOnly={readOnly} item={queueEditingItem} sessionId={activeSession.sessionId} composerProps={composerProps} vscodeApi={vscodeApi}
             action={(action, data) => postIntent(vscodeApi, "queueAction", { ...data, sessionId: activeSession.sessionId, userMessageId: queueEditingItem.userMessageId, action })}
           /> : null}
         </div>
@@ -2927,5 +2932,6 @@ export function App({ vscodeApi }: { vscodeApi: VsCodeApiLike }) {
     </main>
     </TasksContext.Provider>
     </ThumbnailFailures.Provider>
+    </SessionCwd.Provider>
   );
 }

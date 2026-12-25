@@ -32,5 +32,7 @@ describe("webview session scope pool", () => {
 
     expect(requestedScopes).toEqual(["disk"]);
     expect(sessionPool.pickDefaultSession(sessions)).toBe("s2");
+    expect(sessionPool.pickDefaultSession({ ...sessions, activeSessionId: null,
+      sessions: [{ ...sessions.sessions[0], worktree: true }] })).toBeNull();
   });
 });

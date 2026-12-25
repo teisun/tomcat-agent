@@ -274,12 +274,13 @@ fn resume_current_command(
         ));
     }
     let mode = super::normalize_session_mode(&state.cfg, params.mode)?;
-    let (cwd, _) = super::resolve_session_paths(&params, state.shared)?;
-    let key = crate::core::session::scope::session_key_for_agent(&state.cfg.agent.id, mode, &cwd);
-    let manager = SessionManager::new_scoped(crate::resolve_sessions_dir(&state.cfg)?, key.clone());
+    let cwd = super::resolve_session_cwd(&params, state.shared)?;
+    let session = super::SessionScope::resolve(&state.cfg.agent.id, mode, &cwd);
+    let manager =
+        SessionManager::new_scoped(crate::resolve_sessions_dir(&state.cfg)?, session.clone());
     let current = manager.current_session_entry()?;
-    state.set_session_scope(super::registry::SessionScope {
-        key,
+    state.set_session_scope(super::registry::ConnectionScope {
+        session,
         mode,
         cwd: Some(cwd.to_string_lossy().into_owned()),
     });
@@ -311,39 +312,55 @@ pub(crate) async fn handle_command(
         return Ok(());
     }
     let command = resume_current_command(&state, command)?;
-    match super::ownership::authorize(&state, &command)? {
-        super::ownership::Admission::Denied => return Ok(()),
-        super::ownership::Admission::Allowed => {}
-        super::ownership::Admission::Acquire(slot) => {
-            if let Err(error) = super::ownership::acquire(&state, &slot, None).await {
-                let message = match error {
-                    AppError::Config(message) => message,
-                    other => other.to_string(),
-                };
-                send_error(
-                    &state,
-                    command.command_id().map(str::to_owned),
-                    Some(slot.session_id.clone()),
-                    message,
-                )?;
-                return Ok(());
-            }
+    let admission = super::ownership::authorize(&state, &command)?;
+    if matches!(admission, super::ownership::Admission::Denied) {
+        return Ok(());
+    }
+    if super::ownership::requires_cwd(&command) {
+        let target = command
+            .session_id()
+            .map(str::to_owned)
+            .or_else(|| state.active_session_id());
+        if target
+            .as_deref()
+            .and_then(|id| state.registry.get(id))
+            .is_some_and(|slot| slot.cwd_missing())
+        {
+            send_error(
+                &state,
+                command.command_id().map(str::to_owned),
+                target,
+                "session_cwd_missing",
+            )?;
+            return Ok(());
+        }
+    }
+    if let super::ownership::Admission::Acquire(slot) = admission {
+        if let Err(error) = super::ownership::acquire(&state, &slot, None).await {
+            let message = match error {
+                AppError::Config(message) => message,
+                other => other.to_string(),
+            };
+            send_error(
+                &state,
+                command.command_id().map(str::to_owned),
+                Some(slot.session_id.clone()),
+                message,
+            )?;
+            return Ok(());
         }
     }
     if control::handle_control_or_interrupt(Arc::clone(&state), command.clone()).await? {
         return Ok(());
     }
     let load_cwd = if let ServeCommand::LoadExternalSession { cwd, .. } = &command {
-        Some(
-            super::resolve_session_paths(
-                &super::types::NewSessionParams {
-                    cwd: Some(cwd.clone()),
-                    ..Default::default()
-                },
-                true,
-            )?
-            .0,
-        )
+        Some(super::resolve_session_cwd(
+            &super::types::NewSessionParams {
+                cwd: Some(cwd.clone()),
+                ..Default::default()
+            },
+            true,
+        )?)
     } else {
         None
     };
@@ -659,7 +676,7 @@ pub(crate) async fn handle_command(
                 )))?;
                 return Ok(());
             }
-            super::resolve_session_paths(&params, state.shared)?;
+            super::resolve_session_cwd(&params, state.shared)?;
             if let Err(error) = state.ensure_capacity().await {
                 if is_config_error(&error, "too_many_sessions") {
                     send_error(&state, id, None, "too_many_sessions")?;
@@ -711,6 +728,20 @@ pub(crate) async fn handle_command(
             let access;
             if let Some(slot) = state.registry.get(&session_id) {
                 if let Some(cwd) = load_cwd.as_deref() {
+                    // Use the same execution boundary as cold ACP loads. A host can
+                    // recover from unknown_session by starting in its new worktree.
+                    let target = slot.ctx.session_runtime.session.scope();
+                    if target.repository.is_some()
+                        && target.key
+                            != crate::session_key_for_agent(
+                                &state.cfg.agent.id,
+                                SessionMode::Code,
+                                cwd,
+                            )
+                    {
+                        send_error(&state, id, Some(session_id), "unknown_session")?;
+                        return Ok(());
+                    }
                     require_matching_cwd(slot.cwd.as_deref(), cwd)?;
                     if slot.mode != SessionMode::Code {
                         return Err(AppError::Config("unknown_session".into()));
@@ -1088,17 +1119,24 @@ pub(crate) async fn handle_command(
         ServeCommand::ListSessions { id, scope } => {
             match scope.unwrap_or(ListSessionsScope::Live) {
                 ListSessionsScope::Live => {
+                    let window = state.current_scope();
                     state.writer.send(OutFrame::Response(ResponseFrame::ok(
                         id,
                         state.active_session_id(),
                         Some(serde_json::json!({
                             "activeSessionId": state.active_session_id(),
-                            "sessions": state.registry.list().into_iter().map(|session| {
-                                serde_json::json!({
+                            "sessions": state.registry.list().into_iter().filter_map(|session| {
+                                let slot = state.registry.get(&session.session_id)?;
+                                if state.shared && !window.as_ref().is_some_and(|scope| scope.sees(&slot)) {
+                                    return None;
+                                }
+                                Some(serde_json::json!({
+                                    "cwd": slot.cwd,
+                                    "worktree": slot.ctx.session_runtime.session.scope().repository.as_ref().is_some_and(|r| r.worktree),
                                     "sessionId": session.session_id,
                                     "busy": session.busy,
                                     "interrupted": session.interrupted,
-                                })
+                                }))
                             }).collect::<Vec<_>>()
                         })),
                     )))?;
@@ -1119,9 +1157,11 @@ pub(crate) async fn handle_command(
                         let (origin, writable) = if let Some(slot) = live_slot {
                             (slot.origin.clone(), state.controls(&slot))
                         } else {
-                            match session_manager.read_session_header_for_session(&session_id) {
-                                Ok(Some(header)) => (header.origin, true),
-                                Ok(None) => (None, false),
+                            // list_sessions already validated this row. Avoid reloading
+                            // the entire session index once per unloaded transcript.
+                            let path = session_manager.transcript_path(&session_id);
+                            match crate::core::session::transcript::read_header(&path) {
+                                Ok(header) => (header.origin, true),
                                 Err(error) => {
                                     tracing::warn!(%session_id, %error, "session list could not read origin");
                                     (None, false)
@@ -1140,6 +1180,8 @@ pub(crate) async fn handle_command(
                             "origin": origin,
                             "access": access,
                             "updatedAt": entry.updated_at,
+                            "cwd": entry.cwd,
+                            "worktree": entry.repository.as_ref().is_some_and(|repo| repo.worktree),
                             "isCurrent": current_session_id.as_deref() == Some(entry.session_id.as_str()),
                             "busy": busy,
                             "interrupted": interrupted,
@@ -1227,6 +1269,7 @@ pub(crate) async fn handle_command(
                     "interrupted": slot.is_interrupted(),
                     "workspaceMode": match slot.mode { crate::SessionMode::Code => "code", crate::SessionMode::Claw => "claw" },
                     "cwd": slot.cwd,
+                    "cwdMissing": slot.cwd_missing(),
                     "model": model,
                     "thinkingLevel": thinking_level.as_str(),
                     "modelReady": slot.ctx.global_services.llm_resolver.model_ready(
@@ -3265,8 +3308,10 @@ async fn open_existing_session_slot(
         return Err(AppError::Config("too_many_sessions".to_string()));
     }
     let scope = if let Some(cwd) = requested_cwd {
-        super::registry::SessionScope {
-            key: super::session_key_for_agent(&state.cfg.agent.id, SessionMode::Code, cwd),
+        super::registry::ConnectionScope {
+            // ACP load always requires the original execution key, even across linked worktrees.
+            session: crate::session_key_for_agent(&state.cfg.agent.id, SessionMode::Code, cwd)
+                .into(),
             mode: SessionMode::Code,
             cwd: Some(cwd.to_string_lossy().into_owned()),
         }
@@ -3275,34 +3320,36 @@ async fn open_existing_session_slot(
             .current_scope()
             .ok_or_else(|| AppError::Config("unknown_session".to_string()))?
     };
-    let session_manager =
-        SessionManager::new_scoped(crate::resolve_sessions_dir(&state.cfg)?, scope.key);
-    let entry = session_manager
-        .get_session_by_id(session_id)?
+    let window =
+        SessionManager::new_scoped(crate::resolve_sessions_dir(&state.cfg)?, scope.session);
+    let entry = window
+        .visible_entry(session_id)
+        .map_err(|error| {
+            if is_config_error(&error, "session_scope_mismatch") {
+                AppError::Config("unknown_session".into())
+            } else {
+                error
+            }
+        })?
         .ok_or_else(|| {
             // Keep absence distinct until the transport has chosen its recovery semantics.
             AppError::Config("missing_session_record".into())
         })?;
-    if entry.session_key != session_manager.current_session_key() {
-        return Err(AppError::Config("unknown_session".into()));
-    }
     if let Some(cwd) = requested_cwd {
         require_matching_cwd(entry.cwd.as_deref(), cwd)?;
     }
     if state.shared {
-        super::resolve_session_paths(
-            &super::types::NewSessionParams {
-                cwd: entry.cwd.clone(),
-                ..Default::default()
-            },
-            true,
-        )?;
         state.ensure_capacity().await?;
     }
-    super::load_session_slot(
+    let cwd = entry.cwd.clone().or_else(|| {
+        (entry.session_key == window.current_session_key())
+            .then_some(scope.cwd)
+            .flatten()
+    });
+    super::create_or_load_session_slot(
         state,
         super::types::NewSessionParams {
-            cwd: entry.cwd.or(scope.cwd),
+            cwd,
             detached: false,
             resume_current: false,
             mode: Some(match scope.mode {
@@ -3310,7 +3357,9 @@ async fn open_existing_session_slot(
                 SessionMode::Claw => ServeSessionMode::Claw,
             }),
         },
-        session_id,
+        false,
+        Some(entry),
+        None,
     )
     .await
 }
@@ -3455,6 +3504,9 @@ async fn start_turn_with_token(
 ) -> Result<(), AppError> {
     if state.shared && !state.controls(&slot) {
         return Err(AppError::Config("read_only_session".into()));
+    }
+    if slot.cwd_missing() {
+        return Err(AppError::Config("session_cwd_missing".into()));
     }
     if !slot.mark_busy() {
         if id.is_some() {

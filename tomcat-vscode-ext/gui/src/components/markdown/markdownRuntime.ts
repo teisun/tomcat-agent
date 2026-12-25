@@ -142,11 +142,15 @@ export function renderMarkdownHtml(markdown: string, sourceLineMap?: number[]): 
   return markedInstance.parser(tokens as unknown as Token[]);
 }
 
-export function sanitizeMarkdownHtml(renderedHtml: string): string {
+// Keep the sanitized body in its inert document until every image has been
+// checked. Even a detached div in the live document starts fetching raw URLs.
+export function sanitizeMarkdownBody(renderedHtml: string): HTMLElement {
   return DOMPurify.sanitize(renderedHtml, {
     ADD_ATTR: ["data-fence-info", "data-source-line"],
+    FORBID_ATTR: ["srcset"], // Only the rewritten src may select the image.
     USE_PROFILES: { html: true },
-  });
+    RETURN_DOM: true,
+  }) as HTMLElement;
 }
 
 function collectMermaidCodeBlocks(container: HTMLElement): HTMLElement[] {

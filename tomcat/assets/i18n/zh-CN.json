@@ -732,6 +732,7 @@
   "cli.session.empty": "当前无会话。使用 session new 创建。",
   "cli.session.created": "已创建会话: {id}  {key}",
   "cli.session.switched": "已切换到会话: {id}  {key}",
+  "cli.session.otherDirectory": "会话 {id} 在另一个工作目录 {path}，不能设为当前目录的会话。",
   "cli.session.archived": "已归档会话: {id}",
   "cli.session.searchEmpty": "无会话",
   "cli.config.emptyPath": "配置项路径不能为空",

@@ -66,6 +66,17 @@ pub struct SessionSlot {
 }
 
 impl SessionSlot {
+    pub(super) fn cwd_missing(&self) -> bool {
+        self.cwd
+            .as_deref()
+            .is_some_and(|cwd| !std::path::Path::new(cwd).is_dir())
+    }
+
+    /// Only reports that can start a follow-up turn keep an idle slot alive.
+    pub(super) fn has_deliverable_reports(&self) -> bool {
+        self.ctx.session_runtime.plan_runtime.child_reports.ready() && !self.cwd_missing()
+    }
+
     pub fn new(
         session_id: String,
         ctx: Arc<ChatContext>,
@@ -160,21 +171,20 @@ pub struct SessionSummary {
 
 /// Trusted routing context outlives the final live runtime; it never retains a runtime or lock.
 #[derive(Clone)]
-pub(super) struct SessionScope {
-    pub key: String,
+pub(super) struct ConnectionScope {
+    pub session: crate::core::session::SessionScope,
     pub mode: SessionMode,
     pub cwd: Option<String>,
 }
 
-impl SessionScope {
+impl ConnectionScope {
+    pub(super) fn sees(&self, slot: &SessionSlot) -> bool {
+        self.session.sees(slot.ctx.session_runtime.session.scope())
+    }
+
     pub(super) fn from_slot(slot: &SessionSlot) -> Self {
         Self {
-            key: slot
-                .ctx
-                .session_runtime
-                .session
-                .current_session_key()
-                .to_owned(),
+            session: slot.ctx.session_runtime.session.scope().clone(),
             mode: slot.mode,
             cwd: slot.cwd.clone(),
         }

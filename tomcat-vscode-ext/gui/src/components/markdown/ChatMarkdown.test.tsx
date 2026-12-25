@@ -278,6 +278,17 @@ describe("ChatMarkdown", () => {
     expect(screen.getByRole("link", { name: "https://example.com/image.png" }).getAttribute("href")).toBe("https://example.com/image.png");
   });
 
+  it("allows only the resolved image source even when raw HTML supplies alternatives", () => {
+    render(<ChatMarkdown
+      mediaRoots={ROOTS}
+      markdown={'<picture><source srcset="other.png"><img src="docs/report.png" srcset="other.png 2x"></picture>'}
+      onOpenFile={vi.fn()}
+    />);
+    const body = screen.getByTestId("chat-markdown");
+    expect(body.querySelector("[srcset]")).toBeNull();
+    expect(body.querySelector("img")?.getAttribute("src")).toBe("vscode-webview://workspace/docs/report.png");
+  });
+
   it("keeps non-path inline code as plain code", () => {
     render(
       <ChatMarkdown

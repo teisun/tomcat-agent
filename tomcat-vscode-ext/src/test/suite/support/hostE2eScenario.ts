@@ -5737,6 +5737,32 @@ export async function assertWebviewSessionTitleFlow(
   );
 }
 
+export async function assertOrdinaryFileMenus(api: TomcatExtensionApi): Promise<void> {
+  const host = api.__testing;
+  await host.focusWebview();
+  await host.waitForWebviewReady();
+  const id = await createFreshWebviewSession(api, "ordinary-file-menu");
+  const file = path.join(requireEnv(TEST_DEFAULT_CWD_ENV), "ordinary.ts");
+  await fs.writeFile(file, "export const value = 1;\n");
+  const doc = await vscode.workspace.openTextDocument(file);
+  const driver = await WorkbenchFindDriver.connectFromEnvironment();
+  try {
+    let count = 0;
+    for (const surface of ["editor", "tab"] as const) {
+      await vscode.window.showTextDocument(doc, { preview: false });
+      await driver.addFileMenu(surface, true, transcriptVisualArtifactPath(`ordinary-${surface}.png`));
+      count++;
+      await waitFor(() => host.getWebviewState().sessionViews[id].composerDraft?.segments.filter(
+        s => s.type === "reference" && s.path === doc.uri.fsPath).length === count, 10_000, `Missing reference from ${surface}`);
+      // The draft is saved before the composer receives the insertion and takes focus.
+      await waitForWebviewDomSnapshot(api, s => (s.html.match(/data-testid="composer-reference-chip"/gu) ?? []).length === count ? s : undefined);
+    }
+    await captureWorkbenchArtifacts(transcriptVisualArtifactPath("ordinary-references.png"));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "typescript" }));
+    for (const surface of ["tab", "editor"] as const) await driver.addFileMenu(surface, false);
+  } finally { driver.close(); }
+}
+
 /** Fake service + disposable workspace only. Keep the original editor alive throughout. */
 export async function assertOpenPlanRecovery(api: TomcatExtensionApi): Promise<void> {
   const host = api.__testing;

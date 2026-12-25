@@ -361,6 +361,8 @@ export interface WebviewComposerDraft {
 }
 
 export interface WebviewSessionSnapshot {
+  cwd?: string | null;
+  cwdMissing?: boolean;
   backgroundTasks?: import('../../src/shared/backgroundTasks').BackgroundTask[];
   compacting?: import("../../src/ui/webview/protocol").WebviewSessionSnapshot["compacting"];
   requestRetry?: import("../../src/ui/webview/protocol").WebviewSessionSnapshot["requestRetry"];
@@ -395,6 +397,8 @@ export interface WebviewSessionSnapshot {
 }
 
 export interface WebviewSessionTab {
+  cwd?: string | null;
+  worktree?: boolean;
   origin?: import("../../src/serveClient/sessionRouter").SessionOrigin | null;
   isPinned?: boolean;
   deleting?: boolean;

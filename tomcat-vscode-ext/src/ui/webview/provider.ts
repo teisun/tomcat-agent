@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { knownServeError } from "../../shared/serveError";
 import { isPreviewRewindResponse, rewindErrorDetail } from "../../shared/messageEditProtocol";
 import { layoutInsetStyle } from "./layoutInsets";
 import { withOccurrence } from "../../shared/composerOccurrences";
@@ -77,7 +78,7 @@ import {
 } from "./protocol";
 import { resolveWebviewEntryAssets } from "../guiAssets";
 import { parsePlanDocument } from "../planPreview/planDocument";
-import { ContextSearchService } from "./contextSearch";
+import { ContextSearchService, resolveCandidatePath } from "./contextSearch";
 import { HostDraftCoordinator } from "./hostDraftCoordinator";
 import { MessageQueue, type QueueContent } from "./messageQueue";
 import { scheduleQuestionAnswer } from "./questionAutoSelect";
@@ -494,6 +495,8 @@ interface PendingDraftForkOperation {
 
 function formatBridgeError(action: MessageKey, error: unknown, args: MessageArgs = {}): string {
   const message = error instanceof Error ? error.message : String(error);
+  const known = knownServeError(message);
+  if (known) return known;
   const operation = t(action, args);
   if (message.includes("Timed out waiting for response")) {
     return t("host.bridge.timeout", { action: operation });
@@ -524,6 +527,8 @@ function sessionFileErrorText(error: unknown, label: string, action: MessageKey,
 }
 
 function displayDeliveryError(error: string): string {
+  const known = knownServeError(error);
+  if (known) return known;
   if (error.trim().toLowerCase() === "busy") {
     return t("host.deliveryBusy");
   }
@@ -647,6 +652,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
   private unansweredPings = 0;
   private lastAutomaticRebuildAt?: number;
   private view?: vscode.WebviewView;
+  private mediaRoots: WebviewMediaRoot[] = [];
 
   constructor(private readonly deps: TomcatWebviewProviderDeps) {
     // Restored before the view is ever resolved, so the first `webview.options` already
@@ -666,7 +672,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       conditions: (sessionId) => {
         const session = this.peekState().sessionViews[sessionId];
         return { busy: !!session?.busy, commandPending: !!session?.commandPending,
-          enabled: this.messageQueueEnabled && !this.disposed && !!session && !this.closedFileSessions.has(sessionId) && !this.sessionBlocked(sessionId)
+          enabled: this.messageQueueEnabled && !this.disposed && !!session && !session.cwdMissing && !this.closedFileSessions.has(sessionId) && !this.sessionBlocked(sessionId)
             && !["failed", "reconnecting"].includes(this.serveConnectionStatus) };
       },
       send: (sessionId, kind, content) => this.sendQueueInput(sessionId, kind, content),
@@ -678,7 +684,12 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         });
         this.stateStore.markLocalUserMessageConfirmed(sessionId, content.userMessageId);
       },
-      failed: (sessionId, error) => { this.stateStore.appendMessage(sessionId, "error", displayDeliveryError(error)); },
+      failed: (sessionId, error) => {
+        this.stateStore.appendMessage(sessionId, "error", displayDeliveryError(error));
+        if (error === "session_cwd_missing") {
+          void this.refreshSessionState(sessionId).then(() => this.broadcastSession(sessionId, { force: true }));
+        }
+      },
       interrupt: (sessionId) => { void this.deps.messenger.request({ type: "interrupt", sessionId }).catch(error => console.error("Tomcat interrupt failed", error)); },
     });
     if (typeof vscode.workspace.onDidSaveTextDocument === "function") {
@@ -880,7 +891,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     // Attachment URLs are webview-scoped, so the mapping is only valid once there is a
     // webview to scope them to, and has to be replaced whenever this one is.
     this.stateStore.setAttachmentUriResolver(this.historyAttachmentResolver());
-    view.webview.options = this.webviewOptions();
+    this.applyWebviewOptions(view.webview);
     view.webview.html = this.renderHtml(view.webview);
     // Deliberately not awaited: the first paint should not wait on the backend. But it is
     // started here, as early as possible, because settling the attachment root can reload
@@ -1213,7 +1224,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       pinSupported: !!this.sessionPins,
       deleteSupported: !!this.initialized && hasServeCapability(this.initialized, "delete_session"),
       sessionActionFeedback: this.sessionFeedback,
-      mediaRoots: this.view ? this.mediaRootsForWebview(this.view.webview) : [],
+      mediaRoots: this.view ? this.mediaRoots : [],
       locale: getLocale(),
     };
   }
@@ -1774,12 +1785,28 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     }
   }
 
+  private activeSessionCwd(): string | undefined {
+    const { activeSessionId, sessionViews } = this.peekState();
+    return activeSessionId ? sessionViews[activeSessionId]?.cwd ?? undefined : undefined;
+  }
+
+  private async openSessionFile(file: string, line?: number): Promise<void> {
+    const cwd = this.activeSessionCwd();
+    const target = cwd ? resolveCandidatePath(file, cwd) : file;
+    try {
+      await this.deps.ide.showFile(target, line);
+    } catch (error) {
+      await vscode.window.showErrorMessage(formatBridgeError("host.bridge.openFile", error, { path: target }));
+    }
+  }
+
   private async handlePathResolution(
     intent: Extract<WebviewIntent, { type: "resolvePaths" }>,
   ): Promise<void> {
     try {
       const results = await this.contextSearch.resolvePaths({
         paths: intent.data.paths,
+        relativeBase: this.activeSessionCwd(),
       });
       await this.postEvent({
         requestId: intent.data.requestId,
@@ -2620,6 +2647,9 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
                 detail: error instanceof Error ? error.message : String(error),
               }));
             }
+          } else if (response.error === "session_cwd_missing") {
+            await this.refreshSessionState(sessionId);
+            await this.postSessionView(sessionId);
           }
           const preview = intent.type === "previewRewind" && isPreviewRewindResponse(response.payload) ? response.payload : undefined;
           await this.postEvent({
@@ -2632,12 +2662,18 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             preview,
           });
         } catch (error) {
+          const code = error instanceof Error ? error.message : String(error);
+          if (code === "session_cwd_missing") {
+            await this.refreshSessionState(sessionId);
+            await this.postSessionView(sessionId);
+          }
           await this.postEvent({
             type: resultType,
             requestId: intent.messageId,
             sessionId,
             success: false,
-            error: error instanceof Error ? error.message : String(error),
+            error: code,
+            errorDetail: knownServeError(code),
           });
         }
         return;
@@ -2661,6 +2697,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             "error",
             formatBridgeError("host.bridge.restore", error),
           );
+          await this.refreshSessionState(sessionId);
           await this.postState();
           return;
         }
@@ -2703,6 +2740,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         } catch (error) {
           if (this.peekState().sessionViews[sessionId]) {
             const detail = error instanceof Error ? error.message : String(error);
+            if (detail === "session_cwd_missing") await this.refreshSessionState(sessionId);
             this.stateStore.appendMessage(sessionId, "error", detail.trim() === "busy" ? t("host.commandBusy") : formatBridgeError(intent.type === "compact" ? "host.bridge.compact" : "host.bridge.command", error));
           }
         } finally {
@@ -2729,7 +2767,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             this.stateStore.appendMessage(
               sessionId,
               "error",
-              response.error ?? t("host.modelSwitchFailed"),
+              knownServeError(response.error) ?? response.error ?? t("host.modelSwitchFailed"),
             );
           }
         } catch (error) {
@@ -2761,7 +2799,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             this.stateStore.appendMessage(
               sessionId,
               "error",
-              response.error ?? t("host.effortFailed"),
+              knownServeError(response.error) ?? response.error ?? t("host.effortFailed"),
             );
           } else {
             await this.refreshModels();
@@ -2787,7 +2825,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
         try {
           const response = await this.deps.messenger.sendSetSpeed(sessionId, intent.data.modelId, intent.data.speed);
           if (!response.success) {
-            this.stateStore.appendMessage(sessionId, "error", response.error ?? t("plan.host.speedFailed"));
+            this.stateStore.appendMessage(sessionId, "error", knownServeError(response.error) ?? response.error ?? t("plan.host.speedFailed"));
           } else {
             await this.refreshModels();
           }
@@ -2815,7 +2853,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             this.stateStore.appendMessage(
               sessionId,
               "error",
-              response.error ?? t("host.contextFailed"),
+              knownServeError(response.error) ?? response.error ?? t("host.contextFailed"),
             );
           }
         } catch (error) {
@@ -2890,7 +2928,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             this.stateStore.appendMessage(
               sessionId,
               "error",
-              response.error ?? t("host.planModeFailed"),
+              knownServeError(response.error) ?? response.error ?? t("host.planModeFailed"),
             );
           }
         } catch (error) {
@@ -2906,24 +2944,14 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       }
       case "openFile":
         this.openFileObserved = true;
-        try {
-          await this.deps.ide.showFile(intent.data.path, intent.data.line);
-        } catch (error) {
-          await vscode.window.showErrorMessage(
-            formatBridgeError("host.bridge.openFile", error, { path: intent.data.path }),
-          );
-        }
+        await this.openSessionFile(intent.data.path, intent.data.line);
         return;
       case "openLink": {
         const target = classifyLink(intent.data.href);
         if (target.kind === "external") {
           await this.openExternal(target.href);
         } else if (target.kind === "file") {
-          try {
-            await this.deps.ide.showFile(target.path, target.line);
-          } catch {
-            await this.openExternal(intent.data.href);
-          }
+          await this.openSessionFile(target.path, target.line);
         }
         return;
       }
@@ -2973,6 +3001,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           else await this.deps.sessionRouter.restoreSessionFiles(sessionId, sourceTurnId, paths);
           success = true;
         } catch (error) {
+          if ((error instanceof Error ? error.message : error) === "session_cwd_missing") await this.refreshSessionState(sessionId);
           detail = sessionFileErrorText(error, paths.length === 1 ? path.basename(paths[0]) : t("host.file.selected"), keeping ? "host.bridge.keep" : "host.bridge.undo");
           void vscode.window.showWarningMessage(detail);
         } finally {
@@ -3710,7 +3739,9 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       if (buildModel) {
         const modelResponse = await this.deps.messenger.sendSetModel(sessionId, buildModel);
         if (!modelResponse.success) {
-          this.reportBuildFailure(sessionId, modelResponse.error === "busy" ? "busy" : modelResponse.error === "read_only_session" ? modelResponse.error : t("host.modelSwitchFailed"));
+          const code = modelResponse.error;
+          this.reportBuildFailure(sessionId, code === "busy" || code === "read_only_session" || code === "session_cwd_missing"
+            ? code : t("host.modelSwitchFailed"));
           return;
         }
         if (!connected()) return;
@@ -3745,7 +3776,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     if (code === "busy") { void vscode.window.showWarningMessage(t("host.buildBusy")); return; }
     const reason = code === "plan_build_blocked" ? t("host.buildBlocked")
       : code === "plan_not_found" ? t("host.buildPlanNotFound")
-      : code === "read_only_session" ? t("host.buildReadOnly") : code;
+      : code === "read_only_session" ? t("host.buildReadOnly") : knownServeError(code) ?? code;
     this.stateStore.appendMessage(sessionId, "error", t("host.buildFailed", { reason }));
   }
 
@@ -4387,40 +4418,35 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
    * Built here rather than inline at the two call sites, so the initial grant and the
    * regrant after the attachment root is discovered cannot drift apart.
    */
-  private resourceRoots(): vscode.Uri[] {
+  private resourceRoots(media = this.mediaRootUris()): vscode.Uri[] {
     return [
       vscode.Uri.joinPath(this.deps.extensionUri, "gui", "dist"),
       vscode.Uri.joinPath(this.deps.extensionUri, "media"),
-      ...this.workspaceMediaRootUris(),
-      vscode.Uri.file(os.tmpdir()),
+      ...media,
       ...attachmentResourceRoots(this.attachmentRoot),
     ];
   }
 
-  private webviewOptions(): vscode.WebviewOptions {
-    return {
-      enableScripts: true,
-      localResourceRoots: this.resourceRoots(),
-    };
+  private mediaRootUris(): vscode.Uri[] {
+    return [...(vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri), vscode.Uri.file(os.tmpdir())];
   }
 
-  private workspaceMediaRootUris(): vscode.Uri[] {
-    return (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri);
-  }
-
-  private mediaRootsForWebview(webview: vscode.Webview): WebviewMediaRoot[] {
-    const deduped = new Map<string, WebviewMediaRoot>();
-    for (const root of [...this.workspaceMediaRootUris(), vscode.Uri.file(os.tmpdir())]) {
-      const fsPath = root.fsPath;
-      if (!fsPath || deduped.has(fsPath)) {
-        continue;
+  private applyWebviewOptions(webview: vscode.Webview): void {
+    const media = this.mediaRootUris();
+    webview.options = { enableScripts: true, localResourceRoots: this.resourceRoots(media) };
+    // The server stores a canonical cwd. Resolve aliases once per grant and keep
+    // both spellings mapped to the URI VS Code actually authorized.
+    const roots = new Map<string, WebviewMediaRoot>();
+    for (const root of media) {
+      if (!root.fsPath) continue;
+      const webviewBase = webview.asWebviewUri(root).toString();
+      roots.set(root.fsPath, { fsPath: root.fsPath, webviewBase });
+      if (root.scheme === "file") {
+        const fsPath = sessionFileIdentity(root.fsPath);
+        if (!roots.has(fsPath)) roots.set(fsPath, { fsPath, webviewBase });
       }
-      deduped.set(fsPath, {
-        fsPath,
-        webviewBase: webview.asWebviewUri(root).toString(),
-      });
     }
-    return [...deduped.values()];
+    this.mediaRoots = [...roots.values()];
   }
 
   private reloadWebviewResourceRoots(): void {
@@ -4432,7 +4458,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     this.isReady = false;
     this.webviewGeneration += 1;
     this.stateStore.setConnectionStatus(this.serveConnectionStatus);
-    this.view.webview.options = this.webviewOptions();
+    this.applyWebviewOptions(this.view.webview);
   }
 
   private handleWorkspaceFolderChange(): void {

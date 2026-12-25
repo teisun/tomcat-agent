@@ -1,10 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useT } from "../../i18n/LocaleProvider";
 
 import { decorateMarkdownHtml, flashCopyButton, setCopyButtonCopiedState } from "./markdownDecorators";
 import { renderMermaidBlocks, renderMarkdownBlocks } from "./markdownRuntime";
 import { logRichRender } from "./richRenderRuntime";
 import type { PathResolution, WebviewMediaRoot } from "../../types";
+
+export const SessionCwd = createContext<string | undefined>(undefined);
 
 const ChatMarkdownBlock = memo(function ChatMarkdownBlock({
   mediaRoots,
@@ -16,6 +18,7 @@ const ChatMarkdownBlock = memo(function ChatMarkdownBlock({
   resolvePaths?: (paths: string[]) => Promise<PathResolution[]>;
 }) {
   const t = useT();
+  const sessionCwd = useContext(SessionCwd);
   const containerRef = useRef<HTMLDivElement>(null);
   const [pathResolutions, setPathResolutions] = useState<ReadonlyMap<string, PathResolution>>(
     () => new Map(),
@@ -23,10 +26,11 @@ const ChatMarkdownBlock = memo(function ChatMarkdownBlock({
   const html = useMemo(
     () =>
       decorateMarkdownHtml(renderedHtml, {
+        sessionCwd,
         mediaRoots,
         pathResolutions,
       }),
-    [mediaRoots, pathResolutions, renderedHtml],
+    [mediaRoots, pathResolutions, renderedHtml, sessionCwd],
   );
   // Keep the HTML wrapper stable: a locale-only render must not replace live code/diagram nodes.
   const htmlMarkup = useMemo(() => ({ __html: html }), [html]);

@@ -4,6 +4,7 @@ use super::{
     commands::{start_turn, TurnAck},
     ServeState, SessionSlot,
 };
+use crate::infra::events::AgentIdleOutcome;
 use std::sync::{Arc, Weak};
 
 pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
@@ -35,10 +36,10 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
             let can_wake = !slot.is_interrupted()
                 && slot.auto_turns.load(std::sync::atomic::Ordering::SeqCst)
                     < crate::api::chat::AUTO_TURN_BUDGET;
-            if can_wake && reports.ready() {
+            if can_wake && slot.has_deliverable_reports() {
                 if let Err(error) = start_turn(
                     controller,
-                    slot,
+                    Arc::clone(&slot),
                     None,
                     crate::api::chat::TurnInput::RESUME,
                     TurnAck::ChildReports,
@@ -46,6 +47,10 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
                 .await
                 {
                     tracing::warn!(%error, "could not start child report turn");
+                    // The directory may have disappeared between readiness and admission.
+                    if slot.cwd_missing() {
+                        reports.changed.notify_one();
+                    }
                 }
                 continue;
             }
@@ -64,7 +69,7 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
             }
             // A batch could have closed between checking readiness and checking
             // live children. Recheck before consuming the terminal outcome.
-            if can_wake && reports.ready() {
+            if can_wake && slot.has_deliverable_reports() {
                 reports.changed.notify_one();
                 continue;
             }
@@ -76,7 +81,7 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
             }
             // A late interrupt may change the response, but cannot turn a failed
             // admission (before the model ran) into a billable previous turn.
-            let usage = if matches!(outcome, crate::infra::events::AgentIdleOutcome::Failed) {
+            let usage = if matches!(outcome, AgentIdleOutcome::Failed) {
                 None
             } else {
                 slot.ctx
@@ -89,7 +94,12 @@ pub(super) fn listen(state: &Arc<ServeState>, slot: &Arc<SessionSlot>) {
                     .and_then(|entry| entry.usage())
             };
             if slot.is_interrupted() {
-                outcome = crate::infra::events::AgentIdleOutcome::Interrupted;
+                outcome = AgentIdleOutcome::Interrupted;
+            } else if matches!(outcome, AgentIdleOutcome::Completed)
+                && reports.ready()
+                && slot.cwd_missing()
+            {
+                outcome = AgentIdleOutcome::Failed;
             }
             let event = super::types::ServePlanEvent::SessionSettled {
                 session_id: slot.session_id.clone(),

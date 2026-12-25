@@ -131,6 +131,11 @@
           "command": "tomcat.addSelectionToChat",
           "group": "navigation@20",
           "when": "editorHasSelection && editorTextFocus"
+        },
+        {
+          "command": "tomcat.addFileToChat",
+          "group": "navigation@21",
+          "when": "isFileSystemResource"
         }
       ],
       "explorer/context": [
@@ -142,7 +147,7 @@
       "editor/title/context": [
         {
           "command": "tomcat.addFileToChat",
-          "when": "resourceFilename =~ /\\.plan\\.md$/",
+          "when": "isFileSystemResource",
           "group": "2_chat@2"
         }
       ],

@@ -27,6 +27,7 @@ fn save_and_load_store_roundtrip() {
     store.sessions.insert(
         "123_abc".to_string(),
         SessionEntry {
+            repository: None,
             session_key: "agent:main:main".to_string(),
             session_id: "123_abc".to_string(),
             updated_at: 1_000_000,
@@ -58,6 +59,10 @@ fn save_and_load_store_roundtrip() {
     let e = loaded.sessions.get("123_abc").unwrap();
     assert_eq!(e.session_key, "agent:main:main");
     assert_eq!(e.session_id, "123_abc");
+    assert!(e.repository.is_none());
+    assert!(!std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("repository"));
     assert_eq!(e.updated_at, 1_000_000);
     let _ = std::fs::remove_file(&path);
     let _ = std::fs::remove_dir(&dir);

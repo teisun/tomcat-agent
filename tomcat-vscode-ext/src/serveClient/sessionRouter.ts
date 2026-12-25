@@ -33,6 +33,8 @@ function parseOrigin(value: unknown): SessionOrigin | null {
 }
 
 export interface SessionSummary {
+  cwd?: string | null;
+  worktree?: boolean;
   access?: SessionAccess;
   origin?: SessionOrigin | null;
   busy: boolean;
@@ -74,6 +76,7 @@ function parseUsageSnapshot(value: unknown): UsageSnapshot | null {
 }
 
 export interface SessionStatePayload {
+  cwdMissing?: boolean;
   backgroundTasks?: BackgroundTask[];
   /** Undefined for CLIs that predate the field; callers must not block on it. */
   modelReady?: boolean;
@@ -338,6 +341,8 @@ export class SessionRouter {
               busy: session.busy === true,
               interrupted: session.interrupted === true,
               isCurrent: session.isCurrent === true,
+              ...(typeof session.cwd === "string" ? { cwd: session.cwd } : {}),
+              ...(typeof session.worktree === "boolean" ? { worktree: session.worktree } : {}),
               sessionId: String(session.sessionId ?? ""),
               title:
                 typeof session.title === "string" && session.title.length > 0
@@ -371,6 +376,7 @@ export class SessionRouter {
           ? payload.contextUtilizationRatio
           : null,
       cwd: typeof payload.cwd === "string" ? payload.cwd : null,
+      cwdMissing: payload.cwdMissing === true,
       interrupted: payload.interrupted === true,
       backgroundTasks: Array.isArray(payload.backgroundTasks) ? payload.backgroundTasks.map(parseTask).filter((r): r is BackgroundTask => !!r) : undefined,
       activePlan: payload.activePlan === undefined ? undefined : parseActivePlan(payload.activePlan),

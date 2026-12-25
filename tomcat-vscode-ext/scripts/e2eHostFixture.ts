@@ -55,6 +55,7 @@ const CHAT_E2E_SETTINGS = {
   // runtime diff fix is what forces narrow editors to stay double-pane.
   "diffEditor.renderSideBySide": true,
   "github.copilot.chat.githubMcpServer.enabled": false,
+  "window.menuStyle": "custom",
   "workbench.startupEditor": "none",
 } as const;
 

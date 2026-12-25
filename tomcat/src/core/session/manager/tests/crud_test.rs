@@ -50,6 +50,43 @@ fn delete_session_discards_only_its_file_baselines_and_preheat_cache() {
 }
 
 #[test]
+fn legacy_entries_remain_local_and_listing_does_not_migrate_them() {
+    use crate::core::session::{scope::Repository, SessionScope};
+    let dir = tempfile::tempdir().unwrap();
+    let manager = |key: &str| {
+        SessionManager::new_scoped(
+            dir.path().to_owned(),
+            SessionScope {
+                key: key.to_owned(),
+                repository: Some(Repository {
+                    common_dir: dir.path().join(".git"),
+                    worktree: key == "task",
+                }),
+            },
+        )
+    };
+    let main = manager("main");
+    let task = manager("task");
+    let legacy = main.create_session("task", None).unwrap();
+    let linked = task.new_current_session(None).unwrap();
+    let original = std::fs::read(main.store_path()).unwrap();
+    assert!(legacy.repository.is_none());
+    assert_eq!(main.list_sessions().unwrap().len(), 1);
+    assert_eq!(task.list_sessions().unwrap().len(), 2);
+    assert!(main.manager_for_visible(&legacy.session_id).is_err());
+    assert!(task
+        .manager_for_visible(&legacy.session_id)
+        .unwrap()
+        .is_some());
+    let bound = main
+        .manager_for_visible(&linked.session_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(bound.scope(), task.scope());
+    assert_eq!(std::fs::read(main.store_path()).unwrap(), original);
+}
+
+#[test]
 fn create_session_and_list() {
     let dir = temp_sessions_dir();
     let _ = std::fs::remove_dir_all(&dir);

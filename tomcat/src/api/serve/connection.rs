@@ -9,14 +9,14 @@ use uuid::Uuid;
 
 use crate::{AppConfig, AppError, ModelPrefsStore};
 
-use super::registry::{SessionScope, SessionSlot};
+use super::registry::{ConnectionScope, SessionSlot};
 use super::runtime::ServeRuntime;
 use super::writer::WriterHandle;
 
 #[derive(Default)]
 struct Selection {
     active_session_id: Option<String>,
-    scope: Option<SessionScope>,
+    scope: Option<ConnectionScope>,
 }
 
 pub(crate) struct ServeConnection {
@@ -130,12 +130,12 @@ impl ServeConnection {
         self.selection.read().active_session_id.clone()
     }
 
-    pub(super) fn current_scope(&self) -> Option<SessionScope> {
+    pub(super) fn current_scope(&self) -> Option<ConnectionScope> {
         self.selection.read().scope.clone()
     }
 
     /// Existing session initialization supplies the directory, not the transport handshake.
-    pub(super) fn set_session_scope(&self, scope: SessionScope) {
+    pub(super) fn set_session_scope(&self, scope: ConnectionScope) {
         self.selection.write().scope = Some(scope);
     }
 
@@ -161,18 +161,17 @@ impl ServeConnection {
         let replay = slot.message_replay.lock();
         let control = self.controls(&slot);
         let mut selection = self.selection.write();
-        if self.shared
-            && !control
-            && !selection.scope.as_ref().is_some_and(|scope| {
-                scope.key == slot.ctx.session_runtime.session.current_session_key()
-            })
-        {
+        let visible = selection
+            .scope
+            .as_ref()
+            .is_some_and(|scope| scope.sees(&slot));
+        if self.shared && !control && !visible {
             return Err(AppError::Config("unknown_session".into()));
         }
         let already_receiving = control || selection.active_session_id.as_deref() == Some(id);
         selection.active_session_id = Some(id.to_owned());
-        if !self.shared || control {
-            selection.scope = Some(SessionScope::from_slot(&slot));
+        if !visible {
+            selection.scope = Some(ConnectionScope::from_slot(&slot));
         }
         if self.shared && !already_receiving {
             replay.send(id, &self.writer)?;
@@ -195,9 +194,10 @@ impl ServeConnection {
     pub(super) fn observes(&self, slot: &SessionSlot) -> bool {
         let selection = self.selection.read();
         selection.active_session_id.as_deref() == Some(slot.session_id.as_str())
-            && selection.scope.as_ref().is_some_and(|scope| {
-                scope.key == slot.ctx.session_runtime.session.current_session_key()
-            })
+            && selection
+                .scope
+                .as_ref()
+                .is_some_and(|scope| scope.sees(slot))
     }
 
     pub fn clear_displayed_session(&self, id: &str) {
@@ -227,7 +227,7 @@ impl ServeConnection {
                 .and_then(|s| self.registry.get(&s.session_id))
             {
                 selection.active_session_id = Some(slot.session_id.clone());
-                selection.scope = Some(SessionScope::from_slot(&slot));
+                selection.scope = Some(ConnectionScope::from_slot(&slot));
             }
         }
         // Retain the trusted disk scope even when its last runtime is closed.
