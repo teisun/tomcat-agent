@@ -1,10 +1,13 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-25 13:59 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2026-12-25 14:49 +0800 | ACTIVE | develop | - |
 
-### 发版 · CLI 0.2.34 / EXT 0.2.53
+### 发版 · CLI 0.2.34 / EXT 0.2.54
 
-- [0.2.53 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0253) 以 `ext-v0.2.52` 为基线。普通磁盘文件可从编辑器正文或标签页加入聊天。平台 VSIX 内置 CLI `0.2.34`，纯扩展需同步更新外部 CLI。
+- [CLI 0.2.34](https://github.com/teisun/tomcat-agent/releases/tag/cli-v0.2.34) 四个平台的归档已下载，SHA256SUMS 与文件及 GitHub 摘要一致。
+- [EXT 0.2.53](https://github.com/teisun/tomcat-agent/actions/runs/51737946768) 未发布。Windows 通过，macOS 两个架构与 Linux 的旧版升级验收均在 `pick` 失败。会话悬浮提示新增了目录，验收仍拿标题与整段提示比较。改用会话 ID 定位行，保留切换、置顶、删除取消和焦点断言。保留原标签，单独递增扩展版本。
+- `0.2.54` 会话栏 17 项测试及类型检查通过。Intel Mac 的隔离安装首次在空窗口遇到 CDP 超时，同一 VSIX 在 VS Code 1.106.0 复测通过空窗口、新用户和从 0.1.90 升级三项验收。超时原因尚未确认。
+- [0.2.54 更新说明](../../tomcat-vscode-ext/CHANGELOG.md#0254) 以 `ext-v0.2.52` 为基线。普通磁盘文件可从编辑器正文或标签页加入聊天。平台 VSIX 内置 CLI `0.2.34`，纯扩展需同步更新外部 CLI。
 - 主仓库和关联工作树共享新会话列表，执行目录和当前会话各自独立。工作树移除后可查看历史、停止有权限控制的任务。无法继续处理子任务报告时会通知 Multica 任务失败。旧会话保留原有可见范围，非 Git 目录仍按目录隔离。
 - 升版前 Rust 库测试 3,699 项通过、14 项忽略，ACP 和共享服务串行回归 59 项通过、2 项跳过，Clippy 通过。扩展与 GUI 单元测试 2,031 项通过，相关集成测试 15 项通过。真实 VS Code 工作树和共享会话场景复测通过，早期两次窗口启动超时的原因尚未确认。
 

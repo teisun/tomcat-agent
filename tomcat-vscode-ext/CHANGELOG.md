@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.2.53
+## 0.2.54
+
+Includes the changes prepared for the unpublished 0.2.53 extension release.
 
 - Right-click a saved file’s editor tab or its contents and choose **Add File to Tomcat Chat** to insert a file reference.
 - Follow Multica and other tasks in linked Git worktrees from the main checkout. Hover over the `worktree` badge in the session list or the selected chat to see the task directory. `tomcat session list` and `tomcat session search` also show the worktree path. Each checkout keeps its own current session.

@@ -2,7 +2,7 @@
   "name": "tomcat-vscode-ext",
   "displayName": "Tomcat AI Agent",
   "description": "%extension.description%",
-  "version": "0.2.53",
+  "version": "0.2.54",
   "publisher": "tomcat-agent",
   "license": "MIT",
   "repository": {
