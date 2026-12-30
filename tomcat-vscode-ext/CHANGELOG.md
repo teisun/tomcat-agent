@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.55
+
+- If a Multica task or another chat you were watching finishes while you’re away, switching back now clears the running indicator and restores the Send button. You can send your next message without reloading the window.
+- If Tomcat missed the result of that turn, messages you had queued stay paused for review. A delayed session refresh can no longer hide a newer turn or bring back the progress dots for a finished one.
+- Platform-specific packages bundle CLI 0.2.35. The fix is in the extension. If you use the pure extension with CLI 0.2.34, you can keep that CLI.
+
 ## 0.2.54
 
 Includes the changes prepared for the unpublished 0.2.53 extension release.
