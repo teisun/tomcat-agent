@@ -198,7 +198,7 @@ describe("recovery lifecycle and ownership", () => {
     if (reason === "busy") view.busy = true;
     if (reason === "command") view.commandPending = true;
     if (reason === "in-flight") vi.spyOn(f.host.messageQueue, "hasInFlight").mockReturnValue(true);
-    if (reason === "running") vi.spyOn(f.host.messageQueue, "isRunning").mockReturnValue(true);
+    if (reason === "running") vi.spyOn(f.host.messageQueue, "isStarting").mockReturnValue(true);
     if (reason === "question") f.host.pendingQuestions.set("pending", { sessionId: "s1", settled: false, resolve() {} });
     if (reason === "deleting") f.host.pendingDeletions.set("s1", {});
     if (reason === "legacy-observe") view.access = "observe";

@@ -676,6 +676,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
             && !["failed", "reconnecting"].includes(this.serveConnectionStatus) };
       },
       send: (sessionId, kind, content) => this.sendQueueInput(sessionId, kind, content),
+      busy: (sessionId) => this.stateStore.recordTurn(sessionId, true),
       changed: (sessionId) => { void this.broadcastSession(sessionId, { force: true }); },
       confirmed: (sessionId, content, kind) => {
         this.stateStore.appendLocalUserMessage(sessionId, content.text, {
@@ -1243,7 +1244,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     session = { ...session, questionDeadlines, errorRecovery: this.errorRecovery.projection(sessionId), deleting: this.pendingDeletions.has(sessionId), commandPending: session.commandPending === true || this.pendingDeletions.has(sessionId) };
     if (this.messageQueueEnabled) {
       const queue = this.messageQueue.view(sessionId);
-      session = { ...session, busy: session.busy || this.messageQueue.isRunning(sessionId),
+      session = { ...session, busy: session.busy || this.messageQueue.isStarting(sessionId),
         messageQueue: { paused: queue.paused, editingId: queue.editingId,
           items: queue.items.map(item => {
             const missing = new Set(this.markMissingAttachments(item.attachments).missing.map(a => a.id));
@@ -1850,7 +1851,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
 
   private sessionQuiescent(sessionId: string): boolean {
     const view = this.peekState().sessionViews[sessionId];
-    return !view?.busy && !view?.commandPending && !this.messageQueue.isRunning(sessionId) && !this.messageQueue.hasInFlight(sessionId)
+    return !view?.busy && !view?.commandPending && !this.messageQueue.isStarting(sessionId) && !this.messageQueue.hasInFlight(sessionId)
       && ![...this.pendingQuestions.values()].some(q => q.sessionId === sessionId && !q.settled);
   }
 
@@ -1949,10 +1950,11 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     }
     const wasActive = await this.removeDeletedSession(sessionId, requestId, payload.warnings);
     try {
+      const since = this.stateStore.snapshotStart();
       const disk = await this.sessionPool.refresh();
       if (disk.sessionKey !== operation.scopeKey) throw new Error(t("session.delete.scope"));
       this.diskScopeKey = disk.sessionKey;
-      this.stateStore.syncSessionList(disk);
+      this.stateStore.syncSessionList(disk, since);
       if (wasActive) await this.selectDeletionFallback(disk);
     } catch (error) {
       // removeDeletedSession may set feedback after the initial reset in this method.
@@ -2012,11 +2014,12 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
 
   private async bootstrap(): Promise<void> {
     await this.refreshModels({ strict: true });
+    const since = this.stateStore.snapshotStart();
     const sessions = await this.sessionPool.refresh();
     await this.reconcileDeletions(sessions);
     this.diskScopeKey = sessions.sessionKey;
     const selectedSessionId = this.peekState().activeSessionId;
-    this.stateStore.syncSessionList(sessions);
+    this.stateStore.syncSessionList(sessions, since);
     const preferredSessionId =
       (selectedSessionId && sessions.sessions.some(session => session.sessionId === selectedSessionId) &&
         !this.draftCoordinator.isRetired(selectedSessionId) ? selectedSessionId : null) ??
@@ -2757,7 +2760,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           await this.postState();
           return;
         }
-        if (this.peekState().sessionViews[sessionId]?.busy || this.messageQueue.isRunning(sessionId) || this.messageQueue.hasInFlight(sessionId)) {
+        if (this.peekState().sessionViews[sessionId]?.busy || this.messageQueue.isStarting(sessionId) || this.messageQueue.hasInFlight(sessionId)) {
           await this.postState();
           return;
         }
@@ -2914,7 +2917,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
           await this.postState();
           return;
         }
-        if (this.peekState().sessionViews[sessionId]?.busy || this.messageQueue.isRunning(sessionId) || this.messageQueue.hasInFlight(sessionId)) {
+        if (this.peekState().sessionViews[sessionId]?.busy || this.messageQueue.isStarting(sessionId) || this.messageQueue.hasInFlight(sessionId)) {
           await this.postState();
           return;
         }
@@ -3818,11 +3821,12 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
 
   private async refreshSessions(options: { post?: boolean; expectedScope?: string } = {}): Promise<void> {
     await this.ensureInitialized();
+    const since = this.stateStore.snapshotStart();
     const sessions = await this.sessionPool.refresh();
     if (options.expectedScope && sessions.sessionKey !== options.expectedScope) throw new Error(t("session.delete.scope"));
     const removedActive = await this.reconcileDeletions(sessions);
     this.diskScopeKey = sessions.sessionKey;
-    this.stateStore.syncSessionList(sessions);
+    this.stateStore.syncSessionList(sessions, since);
     if (removedActive) {
       try { await this.selectDeletionFallback(sessions); }
       catch (error) { this.sessionFeedback = { id: createHostFrameMessageId("delete-fallback"), code: "fallback_failed", detail: String(error) }; }
@@ -3839,6 +3843,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
       trustBusy?: boolean;
     } = {},
   ): Promise<void> {
+    const since = this.stateStore.snapshotStart();
     let state;
     try {
       state = await this.deps.sessionRouter.getState(sessionId);
@@ -3851,7 +3856,7 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     if (!state || this.draftCoordinator.isRetired(sessionId)) {
       return;
     }
-    this.stateStore.applySessionState(state, { trustBusy: options.trustBusy ?? true });
+    this.stateStore.applySessionState(state, { trustBusy: options.trustBusy ?? true, since });
   }
 
   // An opening view already owns its incoming history, even before it becomes active.
@@ -4706,8 +4711,14 @@ export class TomcatWebviewViewProvider implements vscode.WebviewViewProvider, vs
     if (this.sessionBlocked(sessionId)) return;
     const opened = await this.whileOpeningSession(sessionId, async () => {
       await this.ensureInitialized();
+      const before = this.peekState();
+      // Serve sends an observed session's events only while it is the selected one.
+      const missedEvents = before.sessionViews[sessionId]?.access === "observe" && before.activeSessionId !== sessionId;
       this.stateStore.applySessionOpen(await this.sessionPool.switchTo(sessionId));
       await this.refreshSessionState(sessionId, { strict: options.strict, trustBusy: true });
+      if (missedEvents && this.messageQueueEnabled && !this.peekState().sessionViews[sessionId]?.busy) {
+        this.messageQueue.idle(sessionId, "unknown");
+      }
       await this.refreshSessionHistory(sessionId, { strict: options.strict });
       await this.refreshCheckpoints(sessionId, { strict: options.strict });
       await this.refreshSessions({ post: false });

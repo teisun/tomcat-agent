@@ -391,7 +391,9 @@ function buildProvider(options: BuildProviderOptions = {}) {
         scope: "disk" as const,
         sessions: [
           {
-            busy: false,
+            // Serve reads both the list and get_state from the same running turn.
+            busy: sessionState.busy,
+            interrupted: sessionState.interrupted,
             isCurrent: true,
             sessionId: "session-1",
             updatedAt: Date.now(),

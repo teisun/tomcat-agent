@@ -208,6 +208,71 @@ describe("Host message queue integration", () => {
     vi.spyOn(host, "ensureWebviewSessionWithoutHistory").mockResolvedValue("s");
     return { provider, host, request, setModel, setMode };
   }
+  it.each(["control", "observe"])("clears a missed observer idle on reopen with %s access and sends the next prompt", async access => {
+    const { host, provider, request } = setup();
+    try {
+      const origin = { kind: "acp", clientName: "multica-agent-sdk" };
+      const router = host.deps.sessionRouter;
+      let running = true;
+      router.switchSession = async (sessionId: string) => sessionId === "s" ? { sessionId, access, origin } : { sessionId, access: "control" };
+      router.getState = async (sessionId: string) => ({ sessionId, busy: sessionId === "s" && running, interrupted: !running && access === "control" });
+      router.listSessions = async () => ({ sessions: [await router.getState("s"), await router.getState("other")] });
+      host.stateStore.applySessionOpen({ sessionId: "s", access: "observe", origin });
+      await host.handleServeEvent({ type: "agent_start", sessionId: "s" });
+      await host.switchSessionView("other");
+      await host.switchSessionView("s");
+      expect(provider.currentState().sessionViews.s.busy).toBe(true);
+      await host.switchSessionView("other");
+      // Only the controller and the active observer receive agent_idle.
+      running = false;
+      await host.switchSessionView("s");
+      expect(provider.currentState().sessionViews.s.busy).toBe(false);
+      await host.handleIntent({ type: "prompt", messageId: "next", data: { sessionId: "s", text: "next", userMessageId: "next" } });
+      expect(request).toHaveBeenCalledWith(expect.objectContaining({ type: "prompt", sessionId: "s", text: "next" }));
+    } finally { provider.dispose(); }
+  });
+
+  it.each(["state", "list"])("does not let a %s snapshot requested before agent_start clear the new turn", async source => {
+    const { host, provider } = setup();
+    try {
+      let resolve!: (value: unknown) => void;
+      const router = host.deps.sessionRouter, idle = { sessionId: "s", busy: false };
+      const late = () => new Promise(done => { resolve = done; });
+      host.stateStore.applySessionOpen({ sessionId: "s", access: "control" });
+      router.getState = vi.fn().mockResolvedValue({ ...idle, busy: true });
+      if (source === "state") router.getState.mockImplementationOnce(late);
+      else router.listSessions = vi.fn(late);
+      const refresh = source === "state" ? host.refreshSessionState("s") : host.refreshSessions({ post: false });
+      await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
+      await host.handleServeEvent({ type: "agent_start", sessionId: "s" });
+      resolve(source === "state" ? idle : { sessions: [idle] });
+      await refresh;
+      expect(host.stateStore.view().sessionViews.s.busy).toBe(true);
+      expect(host.stateStore.view().sessions.find((tab: { sessionId: string }) => tab.sessionId === "s").busy).toBe(true);
+    } finally { provider.dispose(); }
+  });
+
+  it("keeps a background observer's queued message for review when its turn ended unseen", async () => {
+    const { host, provider, request } = setup();
+    try {
+      let running = true;
+      const router = host.deps.sessionRouter;
+      router.switchSession = async (sessionId: string) => ({ sessionId, access: sessionId === "s" ? "observe" : "control" });
+      router.getState = async (sessionId: string) => ({ sessionId, busy: sessionId === "s" && running });
+      router.listSessions = async () => ({ sessions: [await router.getState("s"), await router.getState("other")] });
+      await host.switchSessionView("s");
+      host.messageQueue.enqueue("s", { userMessageId: "q", text: "queued", segments: [], attachments: [] });
+      await host.switchSessionView("other");
+      running = false;
+      await host.refreshSessions();
+      // The list alone corrects both the tab and the background view.
+      expect(provider.currentState().sessionViews.s.busy).toBe(false);
+      await host.switchSessionView("s");
+      expect(provider.currentState().sessionViews.s.messageQueue).toMatchObject({ paused: true, items: [{ text: "queued", status: "queued" }] });
+      expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ type: "prompt" }));
+    } finally { provider.dispose(); }
+  });
+
   it.each(["setModel", "restoreCheckpoint", "compact", "runSlashCommand", "rewindAndResend"])("refreshes and explains a removed worktree on %s", async type => {
     const f = setup();
     try {

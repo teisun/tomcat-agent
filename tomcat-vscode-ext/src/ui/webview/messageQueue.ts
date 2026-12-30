@@ -15,25 +15,31 @@ interface SessionQueue {
   pauseVersion: number;
   editingId: string | null;
   inFlight?: Attempt;
-  phase: "idle" | "starting" | "running";
+  /** Our prompt was sent, but its turn is not visible in the session state yet. */
+  starting: boolean;
 }
 interface Driver {
   conditions(sessionId: string): { busy: boolean; commandPending: boolean; enabled: boolean };
   send(sessionId: string, kind: "prompt" | "steer", content: QueueContent): Promise<{ success: boolean; error?: string | null }>;
+  /** The server refused a prompt because another turn holds the session. */
+  busy(sessionId: string): void;
   changed(sessionId: string): void;
   confirmed(sessionId: string, content: QueueContent, kind: "prompt" | "steer"): void;
   failed(sessionId: string, error: string): void;
   interrupt(sessionId: string): void;
 }
 
-/** Host-only volatile content queue. No transcript reconciliation or persistent delivery state. */
+/**
+ * Host-only volatile content queue. No transcript reconciliation or persistent delivery state.
+ * Whether a turn is running belongs to the session state; the queue only reads it.
+ */
 export class MessageQueue {
   private readonly sessions = new Map<string, SessionQueue>();
   private serial = 0;
   constructor(private readonly driver: Driver) {}
   private session(id: string): SessionQueue {
     let value = this.sessions.get(id);
-    if (!value) { value = { items: [], paused: false, pauseVersion: 0, editingId: null, phase: "idle" }; this.sessions.set(id, value); }
+    if (!value) { value = { items: [], paused: false, pauseVersion: 0, editingId: null, starting: false }; this.sessions.set(id, value); }
     return value;
   }
   view(id: string): { items: readonly QueueItem[]; paused: boolean; editingId: string | null } {
@@ -41,12 +47,11 @@ export class MessageQueue {
     return { items: s.items, paused: s.paused, editingId: s.editingId };
   }
   hasInFlight(id: string): boolean { return !!this.session(id).inFlight; }
-  isRunning(id: string): boolean { return this.session(id).phase !== "idle"; }
-  private busy(id: string): boolean { return this.isRunning(id) || this.driver.conditions(id).busy; }
+  isStarting(id: string): boolean { return this.session(id).starting; }
+  private busy(id: string): boolean { return this.isStarting(id) || this.driver.conditions(id).busy; }
   submit(id: string, content: QueueContent): { queued: boolean; completion: Promise<boolean> } {
     const s = this.session(id);
     if (this.busy(id) || s.inFlight) {
-      if (this.driver.conditions(id).busy && s.phase === "idle") s.phase = "running";
       s.items.push({ ...content, status: "queued" });
       this.driver.changed(id);
       this.dispatch(id);
@@ -56,7 +61,6 @@ export class MessageQueue {
   }
   enqueue(id: string, content: QueueContent): void {
     const s = this.session(id);
-    if (this.driver.conditions(id).busy && s.phase === "idle") s.phase = "running";
     s.items.push({ ...content, status: "queued" });
     this.driver.changed(id); this.dispatch(id);
   }
@@ -68,7 +72,6 @@ export class MessageQueue {
     const [item] = s.items.splice(index, 1);
     s.items.unshift(item);
     const kind = this.busy(id) ? "steer" : "prompt";
-    if (kind === "steer" && s.phase === "idle") s.phase = "running";
     void this.send(id, kind, item, true, item);
   }
   edit(id: string, itemId: string | null): void {
@@ -90,8 +93,8 @@ export class MessageQueue {
     this.driver.changed(id); this.dispatch(id);
   }
   start(id: string): void {
-    const s = this.session(id), external = s.phase !== "starting";
-    s.phase = "running";
+    const s = this.session(id), external = !s.starting;
+    s.starting = false;
     if (external && s.paused) { s.paused = false; this.driver.changed(id); }
   }
   stop(id: string): void {
@@ -110,7 +113,7 @@ export class MessageQueue {
     const s = this.session(id);
     this.pause(id);
     s.items = s.items.filter(item => item.status !== "steering");
-    s.phase = "idle";
+    s.starting = false;
     s.inFlight = undefined;
     for (const item of s.items) if (item.status !== "queued") item.status = "queued";
     this.driver.changed(id);
@@ -118,17 +121,19 @@ export class MessageQueue {
   cancelEditors(): void {
     for (const [id, s] of this.sessions) if (s.editingId) this.pause(id);
   }
-  idle(id: string, outcome: "completed" | "interrupted" | "failed"): void {
+  /** `unknown`: the turn ended while this window was not receiving the session's events. */
+  idle(id: string, outcome: "completed" | "interrupted" | "failed" | "unknown"): void {
     const s = this.session(id);
     // A repeated completed idle must not finish the next pending prompt.
     // Preparation can fail/cancel after ACK but before AgentLoop emits agent_start.
-    if (s.phase === "idle" || (s.phase === "starting" && outcome === "completed")) return;
-    s.phase = "idle";
+    if (s.starting && (outcome === "completed" || outcome === "unknown")) return;
+    s.starting = false;
     if (outcome === "interrupted") this.stop(id);
     else {
       for (const item of s.items) if (item.status === "steering") item.status = "queued";
       if (s.inFlight?.kind === "steer") s.inFlight = undefined;
-      if (outcome === "failed") { s.paused = true; s.pauseVersion++; }
+      // Only a turn known to have succeeded may release the next message by itself.
+      if (outcome === "failed" || (outcome === "unknown" && s.items.length)) { s.paused = true; s.pauseVersion++; }
     }
     this.driver.changed(id); this.dispatch(id);
   }
@@ -155,7 +160,7 @@ export class MessageQueue {
   private async send(id: string, kind: "prompt" | "steer", content: QueueContent, explicit: boolean, item?: QueueItem): Promise<boolean> {
     const s = this.session(id);
     const attempt: Attempt = { serial: ++this.serial, kind, stopAfterAck: false, pauseVersion: s.pauseVersion };
-    if (kind === "prompt" && s.phase === "idle") s.phase = "starting";
+    if (kind === "prompt") s.starting = true;
     s.inFlight = attempt;
     if (item) item.status = kind === "steer" ? "steering" : "prompt";
     this.driver.changed(id);
@@ -167,7 +172,7 @@ export class MessageQueue {
         if (item) item.status = "queued";
         if (!explicit && response.error === "busy") {
           // A report turn won admission. Keep the head queued until that turn goes idle.
-          if (s.phase === "starting") s.phase = "running";
+          if (s.starting) this.driver.busy(id);
         } else if (response.error !== "not_running") {
           s.paused = true; s.pauseVersion++;
           this.driver.failed(id, response.error ?? "Unable to send message");
@@ -189,7 +194,7 @@ export class MessageQueue {
       }
     } finally {
       if (this.sessions.get(id) === s && s.inFlight?.serial === attempt.serial) {
-        if (kind === "prompt" && !accepted && s.phase === "starting") s.phase = "idle";
+        if (kind === "prompt" && !accepted) s.starting = false;
         s.inFlight = undefined; this.driver.changed(id); this.dispatch(id);
       }
     }

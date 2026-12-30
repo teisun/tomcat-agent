@@ -11,24 +11,58 @@ function deferred<T>() {
 function fixture() {
   const conditions = { busy: true, commandPending: false, enabled: true };
   const send = vi.fn(async (_id: string, kind: string, _content: QueueContent): Promise<{ success: boolean; error?: string }> => {
-    if (kind === "prompt") queue.start(_id);
+    if (kind === "prompt") start();
     return { success: true };
   });
   const changed = vi.fn(), confirmed = vi.fn(), failed = vi.fn(), interrupt = vi.fn();
-  const queue = new MessageQueue({ conditions: () => conditions, send, changed, confirmed, failed, interrupt });
-  const idle = (outcome: "completed" | "interrupted" | "failed" = "completed") => { conditions.busy = false; queue.idle("s", outcome); };
-  return { queue, conditions, send, changed, confirmed, failed, interrupt, idle };
+  const queue = new MessageQueue({ conditions: () => conditions, send, busy: () => { conditions.busy = true; }, changed, confirmed, failed, interrupt });
+  // The session state records a start or an end before the queue hears about it.
+  const start = () => { conditions.busy = true; queue.start("s"); };
+  const idle = (outcome: Parameters<MessageQueue["idle"]>[1] = "completed") => { conditions.busy = false; queue.idle("s", outcome); };
+  return { queue, conditions, send, changed, confirmed, failed, interrupt, start, idle };
 }
 
 describe("MessageQueue: volatile content and one send lane", () => {
   it("release keeps ordinary items paused but clears running state so reopening accepts new input", async () => {
-    const f = fixture(); f.queue.start("s"); f.queue.enqueue("s", content("A"));
+    const f = fixture(); f.start(); f.queue.enqueue("s", content("A"));
     f.queue.release("s"); f.conditions.busy = false;
     expect(f.queue.view("s").paused).toBe(true);
-    expect(f.queue.isRunning("s")).toBe(false);
+    expect(f.queue.isStarting("s")).toBe(false);
     const next = f.queue.submit("s", content("C"));
     expect(next.queued).toBe(false); expect(await next.completion).toBe(true);
     expect(f.queue.view("s").items.map(item => item.text)).toEqual(["A"]);
+  });
+
+  it("an end with an unknown outcome keeps queued content without auto-sending it", async () => {
+    const f = fixture();
+    f.start();
+    f.queue.enqueue("s", content("A")); f.queue.enqueue("s", content("B"));
+    f.queue.sendNow("s", "A"); await flush();
+    f.idle("unknown"); f.queue.dispatch("s"); await flush();
+    expect(f.queue.view("s")).toMatchObject({ paused: true, items: [
+      { text: "A", status: "queued" }, { text: "B", status: "queued" },
+    ] });
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unknown end leaves an empty queue ready to send", async () => {
+    const f = fixture(); f.idle("unknown");
+    expect(f.queue.view("s").paused).toBe(false);
+    f.queue.enqueue("s", content("A")); await flush();
+    expect(f.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unknown end cannot retire our own prompt before its turn starts", async () => {
+    const f = fixture(), ack = deferred<{ success: boolean }>();
+    f.conditions.busy = false;
+    f.send.mockImplementationOnce(() => ack.promise);
+    const first = f.queue.submit("s", content("A"));
+    f.idle("unknown");
+    ack.resolve({ success: true }); await first.completion;
+    f.idle("unknown");
+    expect(f.queue.isStarting("s")).toBe(true);
+    expect(f.queue.submit("s", content("B")).queued).toBe(true);
+    expect(f.send).toHaveBeenCalledTimes(1);
   });
 
   it("document reload cancels row editors and pauses without dropping queued content", () => {
@@ -72,7 +106,7 @@ describe("MessageQueue: volatile content and one send lane", () => {
     f.idle(outcome);
     expect(f.queue.view("s").paused).toBe(true);
     f.changed.mockClear();
-    f.conditions.busy = true; f.queue.start("s");
+    f.start();
     expect(f.queue.view("s").paused).toBe(false);
     expect(f.changed).toHaveBeenCalledWith("s");
     f.queue.dispatch("s"); await flush();
@@ -138,7 +172,7 @@ describe("MessageQueue: volatile content and one send lane", () => {
     f.idle(); await flush();
     expect(f.send).toHaveBeenCalledTimes(1);
     expect(f.queue.view("s").paused).toBe(false);
-    f.queue.start("s"); f.idle(); await flush();
+    f.start(); f.idle(); await flush();
     expect(f.confirmed).toHaveBeenCalledTimes(1);
     expect(f.queue.view("s").items).toEqual([]);
   });
@@ -152,7 +186,7 @@ describe("MessageQueue: volatile content and one send lane", () => {
     expect(f.send).toHaveBeenCalledTimes(1);
     expect(f.queue.view("s").items.map(item => item.text)).toEqual(["B"]);
     f.idle(); await flush(); expect(f.send).toHaveBeenCalledTimes(1);
-    f.queue.start("s"); f.idle(); await flush(); expect(f.send).toHaveBeenCalledTimes(2);
+    f.start(); f.idle(); await flush(); expect(f.send).toHaveBeenCalledTimes(2);
   });
 
   it.each(["failed", "interrupted"] as const)("pre-start %s releases a starting prompt and keeps ordinary work paused", async outcome => {
@@ -164,7 +198,7 @@ describe("MessageQueue: volatile content and one send lane", () => {
       if (idleBeforeAck) f.idle(outcome);
       ack.resolve({success: true}); await first.completion;
       if (!idleBeforeAck) f.idle(outcome);
-      expect(f.queue.isRunning("s")).toBe(false);
+      expect(f.queue.isStarting("s")).toBe(false);
       expect(f.queue.view("s").paused).toBe(true);
       expect(f.queue.view("s").items.map(item => item.text)).toEqual(["B"]);
       expect(f.send).toHaveBeenCalledTimes(1);
@@ -186,7 +220,7 @@ describe("MessageQueue: volatile content and one send lane", () => {
     const ack = deferred<{success: boolean}>(); f.send.mockImplementationOnce(() => ack.promise);
     const first = f.queue.submit("s", content("A"));
     expect(f.queue.submit("s", content("B")).queued).toBe(true);
-    f.queue.start("s"); f.idle();
+    f.start(); f.idle();
     ack.resolve({success: true}); await first.completion; await flush();
     expect(f.send.mock.calls.map(c => c[2].text)).toEqual(["A", "B"]);
   });
@@ -198,7 +232,7 @@ describe("MessageQueue: volatile content and one send lane", () => {
     f.queue.stop("s"); ack.resolve({success: true}); await first.completion;
     expect(f.interrupt).toHaveBeenCalledWith("s"); expect(f.queue.view("s").paused).toBe(true);
     expect(f.queue.hasInFlight("s")).toBe(false);
-    f.queue.start("s");
+    f.start();
     expect(f.queue.view("s").paused).toBe(true);
   });
 

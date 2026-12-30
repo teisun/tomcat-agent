@@ -67,6 +67,8 @@ type SessionRuntimeState = {
   dismissedErrorIds: Set<string>;
   localUserMessageIds: Set<string>;
   oldestHistoryCursor: string | null;
+  /** Value of the store's `turnClock` when a turn last started or ended here. */
+  turnChangedAt: number;
   turnHadAssistantText: boolean;
 };
 
@@ -2065,6 +2067,7 @@ function createSessionRuntime(): SessionRuntimeState {
     dismissedErrorIds: new Set<string>(),
     localUserMessageIds: new Set<string>(),
     oldestHistoryCursor: null,
+    turnChangedAt: 0,
     turnHadAssistantText: false,
   };
 }
@@ -2541,13 +2544,6 @@ function shouldRetainLiveTimelineItem(
   }
 }
 
-function effectiveBusy(
-  busy: boolean,
-  interrupted: boolean | null | undefined,
-): boolean {
-  return busy && interrupted !== true;
-}
-
 function messageExistsAtTail(
   session: WebviewSessionSnapshot,
   kind: WebviewMessageBlock["kind"],
@@ -2642,7 +2638,7 @@ function appendStreamingMessage(
 
 function mapSessionToTab(session: SessionSummary): WebviewSessionTab {
   return {
-    busy: effectiveBusy(session.busy, session.interrupted),
+    busy: session.busy,
     isCurrent: session.isCurrent,
     worktree: session.worktree,
     cwd: session.cwd,
@@ -2675,6 +2671,7 @@ export class WebviewStateStore {
   private state: WebviewStateSnapshot;
   private attachmentUriResolver: AttachmentUriResolver | null = null;
   private readonly runtimes = new Map<string, SessionRuntimeState>();
+  private turnClock = 0;
 
   constructor() {
     this.state = {
@@ -2833,10 +2830,47 @@ export class WebviewStateStore {
     }
   }
 
-  syncSessionList(payload: SessionListPayload): void {
+  /** Take this before requesting a snapshot, and pass it back when applying the reply. */
+  snapshotStart(): number { return this.turnClock; }
+
+  /** Record that a turn started or ended. Snapshots requested earlier can no longer change it. */
+  recordTurn(sessionId: string, busy: boolean): void {
+    this.ensureRuntime(sessionId).turnChangedAt = ++this.turnClock;
+    this.setBusy(sessionId, busy);
+  }
+
+  private busyFromSnapshot(
+    sessionId: string,
+    snapshot: { busy: boolean; interrupted?: boolean | null },
+    since: number,
+  ): boolean {
+    const outdated = (this.runtimes.get(sessionId)?.turnChangedAt ?? 0) > since;
+    // A stopping turn must not bring the Stop button back; its agent_idle will clear it.
+    const stopping = snapshot.busy && snapshot.interrupted === true;
+    if (!outdated && !stopping) return snapshot.busy;
+    return this.state.sessionViews[sessionId]?.busy
+      ?? this.state.sessions.find(tab => tab.sessionId === sessionId)?.busy ?? false;
+  }
+
+  /** The only writer of busy: an open view and its tab always agree. */
+  private setBusy(sessionId: string, busy: boolean): void {
+    const view = this.state.sessionViews[sessionId];
+    if (view) {
+      view.busy = busy;
+      if (!busy) {
+        delete view.requestRetry;
+        delete view.compacting;
+      }
+    }
+    this.syncTabBusy(sessionId, busy);
+  }
+
+  syncSessionList(payload: SessionListPayload, since = this.turnClock): void {
+    const busy = payload.sessions.map(session => this.busyFromSnapshot(session.sessionId, session, since));
     this.state.sessions = payload.sessions.map((session) =>
       mapSessionToTab(session),
     );
+    payload.sessions.forEach((session, index) => this.setBusy(session.sessionId, busy[index]));
     if (!this.state.activeSessionId && payload.activeSessionId) {
       this.setActiveSession(payload.activeSessionId);
     }
@@ -2862,18 +2896,12 @@ export class WebviewStateStore {
     payload: SessionStatePayload,
     options: {
       trustBusy?: boolean;
+      since?: number;
     } = {},
   ): void {
     const session = this.ensureSession(payload.sessionId);
-    const trustBusy = options.trustBusy ?? true;
-    const nextBusy = effectiveBusy(payload.busy, payload.interrupted);
-    if (trustBusy) {
-      session.busy = nextBusy;
-      if (!nextBusy) {
-        delete session.requestRetry;
-        delete session.compacting;
-      }
-      this.syncTabBusy(payload.sessionId, nextBusy);
+    if (options.trustBusy ?? true) {
+      this.setBusy(payload.sessionId, this.busyFromSnapshot(payload.sessionId, payload, options.since ?? this.turnClock));
     }
     session.model = payload.model ?? null;
     session.modelReady = payload.modelReady;
@@ -3349,8 +3377,7 @@ export class WebviewStateStore {
       case "agent_start":
         delete session.requestRetry;
         delete session.compacting;
-        session.busy = true;
-        this.syncTabBusy(session.sessionId, true);
+        this.recordTurn(session.sessionId, true);
         clearActiveAssistant(runtime);
         return sessionRenderMutation(session.sessionId);
       case "agent_end":
@@ -3386,10 +3413,7 @@ export class WebviewStateStore {
         }
         return sessionRenderMutation(session.sessionId);
       case "agent_idle":
-        delete session.requestRetry;
-        delete session.compacting;
-        session.busy = false;
-        this.syncTabBusy(session.sessionId, false);
+        this.recordTurn(session.sessionId, false);
         settleRunningTools(session);
         clearActiveAssistant(runtime);
         return sessionRenderMutation(session.sessionId);
