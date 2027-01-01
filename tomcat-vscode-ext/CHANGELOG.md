@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.56
+
+- Multica and other ACP clients can resume long chats faster, especially those with many tool calls. When you scroll back in VS Code, Tomcat keeps tool calls with their results across page breaks without rescanning the chat from the start.
+- When you reopen a chat in an ACP client, Tomcat skips retracted messages and replaced tool results. Tagged background notifications and automatic reminders no longer appear as your messages. Your input from a failed turn stays visible. Older chats without message tags may still show system prompts.
+- Platform-specific packages bundle CLI 0.2.36. If you use the pure extension, update your external CLI to 0.2.36 for these fixes. Let active tasks finish before restarting the shared service to pick up the new CLI.
+
 ## 0.2.55
 
 - If a Multica task or another chat you were watching finishes while you’re away, switching back now clears the running indicator and restores the Send button. You can send your next message without reloading the window.
