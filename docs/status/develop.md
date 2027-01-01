@@ -1,6 +1,6 @@
 | Owner | Update Time | State | Branch | Cov% |
 | :--- | :--- | :--- | :--- | :--- |
-| Tomcat Agent | 2026-12-30 15:29 +0800 | ACTIVE | develop | - |
+| Tomcat Agent | 2027-01-01 16:33 +0800 | ACTIVE | develop | - |
 
 ### 发版 · CLI 0.2.35 / EXT 0.2.55
 
@@ -174,7 +174,11 @@ R + 两个 tag → CLI 四包校验 → EXT 四平台原生验收 → GitHub 五
 - **市场逐渠道**：[VSCode Marketplace](https://marketplace.visualstudio.com/items?itemName=tomcat-agent.tomcat-vscode-ext) 的 darwin-arm64 / darwin-x64 / linux-x64 / win32-x64 0.2.15 于 21:38 +0800 公开 API 均为 `validated`；四份 CDN 包实际下载，SHA256 全部与 GitHub 对应包一致。初次未传播/未验证的快照保留，未重复上传。**OpenVSX 未发布**：仓库 secrets 未配 `OVSX_PAT`，发布 step `skipped`，版本 API `/api/tomcat-agent/tomcat-vscode-ext/0.2.15` 返回 404；四平台与纯包共五目标均未验收成功。保持该渠道在范围内，由 Mika 协调维护者另行授权凭据配置，不重跑整个发布 job 或覆盖已成功包。
 - **原生与验证边界**：四平台 exact-package job 全过，7 份现有 VSIX/CLI 回执（四平台与三平台旧版升级）与正式包哈希一致；14 张最终宽/窄 PNG、对应 ARIA 及全部 98 份 console 已读回。各平台 workbench 均记录一次测试 harness 市场更新查询 404，不是正式扩展下载；未捕获 JS exception/console.error，不宣称全系统零告警。升级 ARIA 还保留旧的 `Question waiting` live 文本，而回答、计划完成及实际执行断言通过；其持续性未定位，不扩成此次代码修复。本地版本工具 19/19 与版本/tag guards 的仍有效结果复用；仅补制品、渠道、文档与提交边界检查，不重跑无关全仓套件。下方历史失败、收费模型和 Multica 全链路待验仍保留。未强推、改旧 tag/资产、改凭据、安装或重启在用服务；原 `AGENTS.md` 不提交。Cov% 未测量，保持 `-`。
 
-### Multica 会话推理强度与 ACP 适配包
+### Multica 会话续接、推理强度与 ACP 适配包
+
+- **DONE**：ACP 改为顺序分批回放历史，原生分页按行位置补齐跨页工具声明。此前在 macOS 隔离服务上，28 MB 样本的四组加载中位数从 10.94～13.19 秒降至 0.87～1.08 秒；[复测数据与命令](../../tomcat/docs/architecture/shared-serve-and-acp-host-integration.md#sessionload-的历史回放与复测)。
+- **INTERFACE**：标准 ACP 与 Kiro 的 `session/load` 均在最后一批历史写出后返回。附件保留占位，不回传内联图片或 PDF 字节。原生分页游标和会话存储格式不变。
+- **BLOCKED**：无提交阻塞。线上 Multica 耗时待用户安装新版并重启共享服务后复验。
 
 - **DONE**：[Tomcat ACP 适配包](../../tomcat/docs/architecture/tomcat-acp-host-integrations/multica-tomcat-acp-integration/README.md) 基于 Multica v0.13.0（`35b54a374`）同步 [PR #10660](https://github.com/multica-ai/multica/pull/10660) 的 `30412b029`。续接且未指定模型时，由 Tomcat Adapter 在加载会话后校验推理强度，daemon 不再按名称判断。
 - **INTERFACE**：`agent.DeferThinkingLevelCheck` 默认返回 false，不改变其他后端的必需接口。最低 Tomcat CLI 版本仍为 `0.1.97`。原版首次接入的 `756` 迁移只扩展自定义运行时协议白名单；已执行旧版 `584` 的环境须先核对迁移记录和约束，不能直接改号重放。

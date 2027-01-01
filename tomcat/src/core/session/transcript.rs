@@ -369,7 +369,10 @@ pub struct MessageTextRewrite {
 /// 从路径流式读取首行并解析为 SessionHeader；文件不存在或空返回错误。
 pub fn read_header(path: &Path) -> Result<SessionHeader, AppError> {
     let f = std::fs::File::open(path).map_err(AppError::Io)?;
-    let mut reader = BufReader::new(f);
+    read_header_from(&mut BufReader::new(f))
+}
+
+fn read_header_from(reader: &mut impl BufRead) -> Result<SessionHeader, AppError> {
     let mut line = String::new();
     if reader.read_line(&mut line).map_err(AppError::Io)? == 0 {
         return Err(AppError::Config(crate::infra::i18n::tr(
@@ -386,6 +389,62 @@ pub fn read_header(path: &Path) -> Result<SessionHeader, AppError> {
     }
     let header: SessionHeader = serde_json::from_str(trimmed)?;
     Ok(header)
+}
+
+/// One forward pass over the opened file, excluding later appends and replacements.
+pub(crate) struct TranscriptReader {
+    reader: BufReader<std::io::Take<std::fs::File>>,
+    // A line crossing the byte budget belongs to the next batch, never re-read it.
+    pending: Vec<u8>,
+}
+
+impl TranscriptReader {
+    pub(crate) fn open(path: &Path, session_id: &str) -> Result<Self, AppError> {
+        let file = std::fs::File::open(path)?;
+        let len = file.metadata()?.len();
+        let mut reader = BufReader::new(file.take(len));
+        let header = read_header_from(&mut reader)?;
+        if header.r#type != "session" || header.id != session_id {
+            return Err(AppError::Config("invalid_session_header".into()));
+        }
+        Ok(Self {
+            reader,
+            pending: Vec::new(),
+        })
+    }
+
+    /// None means EOF. A batch containing only corrupt rows is empty, not EOF.
+    pub(crate) fn next_batch(&mut self) -> Result<Option<Vec<TranscriptEntry>>, AppError> {
+        const BUDGET: usize = 1024 * 1024;
+        let mut batch = Vec::new();
+        let mut bytes = 0;
+        let mut stats = TranscriptReadStats::default();
+        while bytes < BUDGET {
+            if self.pending.is_empty() && self.reader.read_until(b'\n', &mut self.pending)? == 0 {
+                if self.reader.get_ref().limit() != 0 {
+                    return Err(AppError::Io(std::io::ErrorKind::UnexpectedEof.into()));
+                }
+                break;
+            }
+            if bytes != 0 && self.pending.len() > BUDGET - bytes {
+                break;
+            }
+            bytes += self.pending.len();
+            match std::str::from_utf8(&self.pending) {
+                Ok(line) => {
+                    if let Some(entry) = parse_entry_line(line, &mut stats) {
+                        batch.push(entry);
+                    }
+                }
+                Err(error) => warn!(%error, "skipping non-utf8 JSONL entry during replay"),
+            }
+            self.pending.clear();
+            if self.pending.capacity() > BUDGET {
+                self.pending = Vec::new();
+            }
+        }
+        Ok((bytes != 0).then_some(batch))
+    }
 }
 
 /// 流式扫描 transcript 前 `max_lines` 行，返回首条 `role:user` message 的 content 文本。
@@ -432,57 +491,36 @@ fn parse_entry_line(line: &str, stats: &mut TranscriptReadStats) -> Option<Trans
             Some(entry)
         }
         Err(e) => {
-            warn!(line = trimmed, error = %e, "skipping unparseable JSONL entry");
+            warn!(error = %e, "skipping unparseable JSONL entry");
             None
         }
     }
 }
 
-/// 真 tail reader：从 `before` 位置之前反向分块读取最近 `cap` 条 entry。
-/// 返回的 Vec 顺序为从旧到新（与文件顺序一致）。
-pub(crate) fn read_entries_tail_before_with_stats(
+#[derive(Default)]
+pub(crate) struct PositionedPage {
+    pub(crate) entries: Vec<(u64, TranscriptEntry)>,
+    pub(crate) has_more: bool,
+    stats: TranscriptReadStats,
+}
+
+/// Read up to `cap` valid rows strictly before `before`, in file order.
+/// Keep each offset with its row until the caller chooses a page boundary.
+pub(crate) fn read_positioned_tail(
     path: &Path,
     cap: usize,
     before: Option<u64>,
-) -> Result<(TranscriptPage, TranscriptReadStats), AppError> {
+) -> Result<PositionedPage, AppError> {
     if cap == 0 {
-        return Ok((
-            TranscriptPage {
-                entries: Vec::new(),
-                has_more: false,
-                next_cursor_offset: None,
-            },
-            TranscriptReadStats::default(),
-        ));
+        return Ok(PositionedPage::default());
     }
-
-    let mut f = std::fs::File::open(path).map_err(AppError::Io)?;
-    let file_len = f.metadata().map_err(AppError::Io)?.len();
-    if file_len == 0 {
-        return Ok((
-            TranscriptPage {
-                entries: Vec::new(),
-                has_more: false,
-                next_cursor_offset: None,
-            },
-            TranscriptReadStats::default(),
-        ));
+    let mut f = std::fs::File::open(path)?;
+    let file_len = f.metadata()?.len();
+    let mut pos = before.unwrap_or(file_len).min(file_len);
+    if pos == 0 {
+        return Ok(PositionedPage::default());
     }
-
-    let before = before.unwrap_or(file_len).min(file_len);
-    if before == 0 {
-        return Ok((
-            TranscriptPage {
-                entries: Vec::new(),
-                has_more: false,
-                next_cursor_offset: None,
-            },
-            TranscriptReadStats::default(),
-        ));
-    }
-
     let mut stats = TranscriptReadStats::default();
-    let mut pos = before;
     let mut carry: Vec<u8> = Vec::new();
     let internal_cap = cap.saturating_add(1);
     let mut entries_rev = Vec::with_capacity(internal_cap);
@@ -533,19 +571,28 @@ pub(crate) fn read_entries_tail_before_with_stats(
         carry = chunk[..end].to_vec();
     }
 
-    entries_rev.reverse();
     let has_more = entries_rev.len() > cap;
-    let mut entries_page = if has_more {
-        entries_rev.into_iter().skip(1).collect::<Vec<_>>()
-    } else {
-        entries_rev
-    };
-    let next_cursor_offset = if has_more {
-        entries_page.first().map(|(line_start, _)| *line_start)
-    } else {
-        None
-    };
-    let entries = entries_page.drain(..).map(|(_, entry)| entry).collect();
+    entries_rev.truncate(cap);
+    entries_rev.reverse();
+    Ok(PositionedPage {
+        entries: entries_rev,
+        has_more,
+        stats,
+    })
+}
+
+pub(crate) fn read_entries_tail_before_with_stats(
+    path: &Path,
+    cap: usize,
+    before: Option<u64>,
+) -> Result<(TranscriptPage, TranscriptReadStats), AppError> {
+    let PositionedPage {
+        entries,
+        has_more,
+        stats,
+    } = read_positioned_tail(path, cap, before)?;
+    let next_cursor_offset = entries.first().filter(|_| has_more).map(|(pos, _)| *pos);
+    let entries = entries.into_iter().map(|(_, entry)| entry).collect();
     Ok((
         TranscriptPage {
             entries,

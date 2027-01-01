@@ -1036,12 +1036,39 @@ ACP Schema 以官方 SDK 为准，本文不复制整套类型。已查官方 [ag
 | `initialize.protocolVersion` | integer，必填，v1；capabilities 按 SDK 默认 | 返回实际能力；不宣告未实现的文件/终端代理 | 先协商会做什么。 |
 | `initialize.clientInfo.name` | 标准可选 clientInfo 内的 string | 服务记住创建方名称；session/new 时写入 origin.clientName，仅用于显示 | 记住谁开的会话，不拿名称当权限。 |
 | `session/new.cwd` | string，必填绝对路径；null/不存在拒绝 | detached 新建；绑定当前连接，保存 ACP 来源 | 不借服务进程的目录开会话。 |
-| `session/load.sessionId`、`cwd` | string，必填；校验原会话/作用域 | 等旧任务停止后回放持久历史；活控制者存在则拒绝 | 继续旧聊天，不恢复旧 RPC。 |
+| `session/load.sessionId`、`cwd` | string，必填；校验原会话/作用域 | 通过接手检查后按序回放持久对话，最后才响应；其他控制者仍在工作时拒绝 | 继续旧聊天，不恢复旧 RPC。 |
 | `mcpServers` | array，按 SDK 要求显式传；无服务器用 `[]` | 接入会话级 MCP；参数结构由 SDK 校验 | 每个会话带自己的临时工具。 |
 | `session/prompt.sessionId`、`prompt` | string + ContentBlock[]，必填非 null | 更新走 session/update；批次收口、报告续跑完成后由内部 session_settled 结算原 prompt，不新增 ACP 消息类型 | 提交一次交办。 |
 | `session/cancel.sessionId` | string，必填；notification 无 RPC 响应 | 停完后原 prompt 返回 cancelled；内部失败走标准 error | 发取消不等于已停，终态才说明结果。 |
 | 模型选择 | 采用 SDK v1 和两个宿主实际支持的会话模型/config 入口 | 只影响该会话；未支持的选项明确拒绝 | 不改全局默认模型。 |
 | `session/request_permission` | SDK 的 sessionId、toolCall、options 及 outcome | 路由当前控制者；optionId 校验并消费一次 | 批准不能串到另一个请求。 |
+
+#### `session/load` 的历史回放与复测
+
+```text
+恢复模型上下文 → 打开一次历史文件 → 按文件顺序分批写出 session/update → 返回加载成功
+```
+
+回放和模型上下文恢复是两件事。标准 ACP 与 Kiro 均回放打开时文件长度以内的对话，不按客户端名称跳过，也不走界面翻页。每批约 1 MiB（按输入计算，超大单条独占一批），等同一会话的输出队列写完这一批再继续。工具结果保留文本、附件占位和结构化内容，不回传内联 `image_b64` / `file_b64`。原生界面仍按需倒读，工具结果跨页时用行起点补齐声明；只有旧游标的边界位置失效时才按 ID 重新定位。
+
+在 `tomcat/` 运行以下命令。对照旧版时，保留相同的测试入口和 `tests/support/acp_history.rs`，只替换生产代码。
+
+```bash
+cargo test --release --locked --test acp_stdio_e2e acp_large_history_perf -- --ignored --nocapture --test-threads=1
+```
+
+本机 macOS x86_64 实测，基线 `0c2ad7ba`。每格为 5 次中位数，单位毫秒，箭头表示改动前 → 后。计时从发出 `session/load` 开始，不含启动与 `initialize`；最后一列含加载和紧随其后的指令抵达本地模拟模型的时间，不含模型生成。冷载指服务重启、索引已建；驻留指另一个连接接回内存中的同一会话。
+
+| 入口和样本 | 首条历史 | 加载成功 | 新指令到达模型 |
+| --- | ---: | ---: | ---: |
+| ACP 冷载 | 5970 → 189 | 13171 → 1037 | 13261 → 1132 |
+| ACP 驻留 | 5218 → 33 | 10940 → 872 | 11009 → 927 |
+| Kiro 冷载 | 6281 → 203 | 13188 → 1080 | 13278 → 1162 |
+| Kiro 驻留 | 5793 → 31 | 12756 → 889 | 12828 → 948 |
+| ACP 单轮 | 279 → 195 | 283 → 201 | 371 → 275 |
+| Kiro 单轮 | 283 → 199 | 283 → 200 | 371 → 281 |
+
+大样本是隔离服务生成的 28,057,783 字节历史，含 3,252 次工具调用及压缩摘要。每轮独立生成，先在计时外重建索引，再测冷载和驻留。用例校验工具结果数量、摘要、近期回复及新指令恰好出现一次。四组加载中位数目标均为 ≤ 3 秒，单轮退化不超过 50 毫秒。以上不是 Multica 线上耗时保证。
 
 标准请求/响应样例（省略的是其它独立消息，不是给 ACP 添加字段）：
 

@@ -70,6 +70,16 @@ python3 scripts/verify-multica-restart.py --repo ../../multica
 - **推理强度**：模型或档位设置失败后，本连接不能继续执行。未收到档位时保留原有会话设置；更换实际模型时按原逻辑清除不再适用的设置。Multica 可能在启动前按默认模型过滤档位，Tomcat 无法还原未送达的值。清空宿主选择不等于重置旧会话。
 - **续接**：保留相同项目、目录和会话 ID。更换目录、权限不足或会话忙时不能当作历史不存在。另一连接正在工作时可能返回 `busy` 或 `session_in_use`，不要用新会话强行覆盖。
 
+### 续接耗时与复测
+
+`compat kiro acp` 和标准入口都按文件顺序分批回放历史。宿主即使不展示旧消息，也要持续读取 `session/update`，等 `session/load` 成功再发送新指令。不要把回放通知当成新任务产出。
+
+在 28 MB 合成历史上，Kiro 入口冷载中位数从 13.19 秒降至 1.08 秒，驻留加载从 12.76 秒降至 0.89 秒。每组 5 次，从发送 `session/load` 开始计时，不含启动和初始化。现场 Daemon 的 `resuming session` → `kiro session created` 还包含启动等开销，不能直接等同。详见[测试条件和两入口对照](../shared-serve-and-acp-host-integration.md#sessionload-的历史回放与复测)。在 `tomcat/` 复测：
+
+```bash
+cargo test --release --locked --test acp_stdio_e2e acp_large_history_perf -- --ignored --nocapture --test-threads=1
+```
+
 ### 任务用量
 
 ```text

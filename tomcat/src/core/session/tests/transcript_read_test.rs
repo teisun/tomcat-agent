@@ -27,6 +27,54 @@ fn make_msg(id: &str, ts: &str, role: &str, content: String) -> TranscriptEntry 
 }
 
 #[test]
+fn forward_reader_keeps_the_opened_range_and_whole_rows() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("history.jsonl");
+    let row =
+        |id, size| serde_json::to_string(&make_msg(id, "ts", "user", "x".repeat(size))).unwrap();
+    for replace in [false, true] {
+        let mut file = std::fs::File::create(&path).unwrap();
+        writeln!(
+            file,
+            "{}",
+            serde_json::to_string(&make_header("sid")).unwrap()
+        )
+        .unwrap();
+        writeln!(file, "{}", row("first", 3)).unwrap();
+        writeln!(file, "{}", row("large", 1024 * 1024 + 1)).unwrap();
+        file.write_all(b"\ninvalid\n\xff\n").unwrap();
+        write!(file, "{}", row("last", 16000)).unwrap();
+        drop(file);
+        let mut reader = TranscriptReader::open(&path, "sid").unwrap();
+        let read_id = |reader: &mut TranscriptReader| {
+            let batch = reader.next_batch().unwrap().unwrap();
+            assert_eq!(batch.len(), 1);
+            entry_id(&batch[0]).unwrap().to_owned()
+        };
+        assert_eq!(read_id(&mut reader), "first");
+        if replace {
+            let other = dir.path().join("other");
+            std::fs::write(&other, row("replacement", 1)).unwrap();
+            std::fs::rename(other, &path).unwrap();
+        } else {
+            let mut file = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap();
+            writeln!(file, "\n{}", row("append", 1)).unwrap();
+        }
+        assert_eq!(read_id(&mut reader), "large");
+        assert_eq!(read_id(&mut reader), "last");
+        assert!(reader.next_batch().unwrap().is_none());
+    }
+    std::fs::write(&path, b"bad header\n").unwrap();
+    assert!(TranscriptReader::open(&path, "sid").is_err());
+    std::fs::write(&path, serde_json::to_vec(&make_header("other")).unwrap()).unwrap();
+    assert!(TranscriptReader::open(&path, "sid").is_err());
+}
+
+#[test]
 fn append_and_read_entries_tail() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("s2.jsonl");

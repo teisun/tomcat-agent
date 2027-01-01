@@ -12,6 +12,8 @@ use std::{process::Stdio, time::Duration};
 
 use common::acp::{close, initialize, new_session, ok, prompt, request, spawn, WAIT};
 
+#[path = "support/acp_history.rs"]
+mod history;
 #[path = "support/acp_kiro.rs"]
 mod kiro;
 #[path = "support/acp_skills.rs"]

@@ -4264,6 +4264,70 @@ async fn serve_get_messages_keeps_assistant_and_tool_result_atomic_by_tool_call_
 
 #[tokio::test]
 #[serial(env_lock)]
+async fn serve_get_messages_rejoins_siblings_at_middle_result_and_stops_at_head() {
+    let _api_key = install_test_api_key();
+    let (state, buffer, _temp, slot) = build_initialized_state_with_streams(vec![]).await;
+    let append = |message| {
+        slot.ctx
+            .session_runtime
+            .session
+            .try_append_message_to_session(&slot.session_id, message)
+            .unwrap()
+    };
+    let mut groups = Vec::new();
+    for group in ["older", "newer"] {
+        let calls = ["a", "b", "c"].map(|name| {
+            serde_json::json!({
+                "id":format!("{group}-{name}"),"type":"function",
+                "function":{"name":"read","arguments":"{}"}
+            })
+        });
+        let mut ids = vec![append(
+            serde_json::json!({"role":"assistant","content":"","tool_calls":calls}),
+        )];
+        for call in calls {
+            ids.push(append(
+                serde_json::json!({"role":"tool","tool_call_id":call["id"],"content":"done"}),
+            ));
+        }
+        groups.push(ids);
+    }
+    let mut cursor = None;
+    for (i, expected) in groups.iter().rev().enumerate() {
+        let id = format!("gm-siblings-{i}");
+        handle_command(
+            state.clone(),
+            ServeCommand::GetMessages {
+                id: Some(id.clone()),
+                session_id: Some(slot.session_id.clone()),
+                params: GetMessagesParams {
+                    limit: Some(2),
+                    cursor,
+                    ..Default::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+        let lines = wait_for_line(&buffer, |v| v["id"] == id).await;
+        let frame = lines.iter().find(|v| v["id"] == id).unwrap();
+        assert_eq!(&payload_message_ids(frame), expected);
+        let page = &frame["payload"];
+        assert_eq!(page["hasMore"], i == 0);
+        cursor = page["nextCursor"].as_str().map(str::to_owned);
+        if i == 0 {
+            assert_eq!(
+                decode_cursor(cursor.as_deref().unwrap())["boundaryId"],
+                expected[0]
+            );
+        } else {
+            assert!(cursor.is_none());
+        }
+    }
+}
+
+#[tokio::test]
+#[serial(env_lock)]
 async fn serve_get_messages_relocates_stale_cursor_by_boundary_id() {
     let _api_key = install_test_api_key();
     let (state, buffer, _temp, slot) = build_initialized_state_with_streams(vec![]).await;

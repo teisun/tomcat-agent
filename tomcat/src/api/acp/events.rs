@@ -112,8 +112,29 @@ pub(super) fn event_update(event: &Value) -> Option<acp::SessionUpdate> {
 
 /// Replay persisted chat messages; provider continuity blobs and internal session
 /// records are deliberately not presented as conversation content.
-pub(super) fn history_updates(entry: &Value) -> Vec<acp::SessionUpdate> {
-    let message = &entry["message"];
+pub(super) fn history_updates(mut message: Value) -> Vec<acp::SessionUpdate> {
+    // A tool's rawOutput carries the structured content too. Strip legacy
+    // inline bytes before rendering either form; no blob-store IO on replay.
+    let mut content = message
+        .get_mut("content")
+        .map(Value::take)
+        .unwrap_or_default();
+    if let Some(parts) = content.as_array_mut() {
+        for part in parts.iter_mut().filter_map(Value::as_object_mut) {
+            part.remove("image_b64");
+            part.remove("file_b64");
+            if part.get("type").and_then(Value::as_str) == Some("input_file") {
+                let name = crate::core::session::attachments::safe_filename(
+                    part.get("filename").and_then(Value::as_str),
+                    part.get("mime_type")
+                        .or_else(|| part.get("mimeType"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("application/pdf"),
+                );
+                part.insert("filename".into(), Value::String(name));
+            }
+        }
+    }
     let role = message["role"].as_str().unwrap_or("");
     let mut updates = Vec::new();
     if role == "assistant" {
@@ -121,7 +142,6 @@ pub(super) fn history_updates(entry: &Value) -> Vec<acp::SessionUpdate> {
             updates.push(text_update(thought.to_owned(), true));
         }
     }
-    let content = &message["content"];
     let text = if let Some(text) = content.as_str() {
         text.to_owned()
     } else if let Some(parts) = content.as_array() {
@@ -185,7 +205,7 @@ pub(super) fn history_updates(entry: &Value) -> Vec<acp::SessionUpdate> {
                 });
                 let fields = acp::ToolCallUpdateFields::new()
                     .status(status)
-                    .raw_output(content.clone())
+                    .raw_output(content)
                     .content(vec![acp::ToolCallContent::from(text)]);
                 updates.push(acp::SessionUpdate::ToolCallUpdate(
                     acp::ToolCallUpdate::new(id.to_owned(), fields),

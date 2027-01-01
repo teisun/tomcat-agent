@@ -40,8 +40,8 @@ use crate::core::session::attachments::{
 };
 use crate::core::session::tool_display_sidecar::read_tool_displays_for_calls;
 use crate::core::session::transcript::{
-    entry_id, find_entry_line_offset, read_entries_tail_before, read_entry_at_offset, MessageEntry,
-    TranscriptEntry, TranscriptPage,
+    entry_id, find_entry_line_offset, read_entries_tail_before, read_entry_at_offset,
+    read_positioned_tail, MessageEntry, TranscriptEntry, TranscriptPage,
 };
 use crate::infra::config::AppConfig;
 use crate::infra::events::{AgentEvent, WireEvent};
@@ -202,52 +202,29 @@ fn complete_leading_tool_companions(
     if message_role(first) != Some("tool") {
         return Ok(page);
     }
-    let Some(first_id) = entry_id(first) else {
-        return Ok(page);
-    };
     let Some(expected_tool_call_id) = tool_call_id(first) else {
         return Ok(page);
     };
-
-    let Some(first_offset) = find_entry_line_offset(transcript_path, first_id)? else {
+    let Some(first_offset) = page.next_cursor_offset else {
         return Ok(page);
     };
-    // Tool calls from one assistant message are bounded by the runtime catalog, so a bounded reverse
-    // read recovers the declaration and any earlier sibling results without loading the transcript.
-    let preceding = read_entries_tail_before(transcript_path, 256, Some(first_offset))?;
+    // This read ends strictly before the page: the two ranges cannot overlap.
+    let preceding = read_positioned_tail(transcript_path, 256, Some(first_offset))?;
     let Some(owner_index) = preceding
         .entries
         .iter()
-        .rposition(|entry| assistant_declares_tool_call(entry, expected_tool_call_id))
+        .rposition(|(_, entry)| assistant_declares_tool_call(entry, expected_tool_call_id))
     else {
         return Ok(page);
     };
-    let owner_id = entry_id(&preceding.entries[owner_index]).map(ToOwned::to_owned);
-    let existing_ids = page
-        .entries
-        .iter()
-        .filter_map(entry_id)
-        .map(ToOwned::to_owned)
-        .collect::<std::collections::HashSet<String>>();
-    let mut companions = preceding
+    page.has_more = owner_index > 0 || preceding.has_more;
+    page.next_cursor_offset = page.has_more.then_some(preceding.entries[owner_index].0);
+    let companions = preceding
         .entries
         .into_iter()
         .skip(owner_index)
-        .filter(|entry| entry_id(entry).is_none_or(|id| !existing_ids.contains(id)))
-        .collect::<Vec<_>>();
-    if companions.is_empty() {
-        return Ok(page);
-    }
-    companions.append(&mut page.entries);
-    page.entries = companions;
-
-    if let Some(owner_id) = owner_id {
-        if let Some(owner_offset) = find_entry_line_offset(transcript_path, &owner_id)? {
-            let preceding = read_entries_tail_before(transcript_path, 1, Some(owner_offset))?;
-            page.has_more = !preceding.entries.is_empty();
-            page.next_cursor_offset = page.has_more.then_some(owner_offset);
-        }
-    }
+        .map(|(_, entry)| entry);
+    page.entries.splice(..0, companions);
     Ok(page)
 }
 

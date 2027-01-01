@@ -472,9 +472,18 @@ impl Adapter {
             .command_id()
             .ok_or_else(|| failed("missing_internal_request_id"))?
             .to_owned();
+        self.await_response(id, || self.input.send(command).is_ok())
+            .await
+    }
+
+    async fn await_response(
+        &self,
+        id: String,
+        enqueue: impl FnOnce() -> bool,
+    ) -> acp::Result<ResponseFrame> {
         let (sender, response) = oneshot::channel();
         self.replies.commands.lock().insert(id.clone(), sender);
-        if self.input.send(command).is_err() {
+        if !enqueue() {
             self.replies.commands.lock().remove(&id);
             return Err(failed("connection_closed"));
         }
@@ -690,63 +699,68 @@ impl Adapter {
         ])
     }
 
-    async fn history_page(&self, session_id: &str, cursor: Option<String>) -> acp::Result<Value> {
-        Ok(self
-            .call(|id| ServeCommand::GetMessages {
-                id: Some(id),
-                session_id: Some(session_id.into()),
-                params: GetMessagesParams {
-                    limit: Some(64),
-                    cursor,
-                    attachment_mode: AttachmentMode::Reference,
-                    ..Default::default()
-                },
-            })
-            .await?
-            .payload
-            .unwrap_or_default())
-    }
-
     async fn replay(&self, session_id: &str) -> acp::Result<()> {
-        // Native history pages backwards. Keep only its cursors, then reread oldest
-        // first; never hold a second full transcript or bypass its existing filters.
-        let mut cursors = vec![None];
+        use crate::core::session::transcript::{TranscriptEntry, TranscriptReader};
+
+        let slot = self
+            .state
+            .registry
+            .get(session_id)
+            .ok_or_else(|| failed("unknown_session"))?;
+        let path = slot
+            .ctx
+            .session_runtime
+            .session
+            .transcript_path(&slot.session_id);
+        let id = slot.session_id.clone();
+        let mut reader = tokio::task::spawn_blocking(move || TranscriptReader::open(&path, &id))
+            .await
+            .map_err(|e| failed(e.to_string()))?
+            .map_err(|e| failed(e.to_string()))?;
         loop {
-            let page = self
-                .history_page(session_id, cursors.last().cloned().flatten())
-                .await?;
-            if page["hasMore"] != true {
-                break;
+            self.ready()?;
+            let id = session_id.to_owned();
+            let (next, lines) =
+                tokio::task::spawn_blocking(move || -> Result<_, crate::AppError> {
+                    let Some(entries) = reader.next_batch()? else {
+                        return Ok((reader, None));
+                    };
+                    let mut lines = Vec::new();
+                    for entry in entries {
+                        if let TranscriptEntry::Message(entry) = entry {
+                            for update in events::history_updates(entry.message) {
+                                lines.push(events::notification(&id, update)?);
+                            }
+                        }
+                    }
+                    Ok((reader, Some(lines)))
+                })
+                .await
+                .map_err(|e| failed(e.to_string()))?
+                .map_err(|e| failed(e.to_string()))?;
+            reader = next;
+            let Some(lines) = lines else { return Ok(()) };
+            if lines.is_empty() {
+                continue;
             }
-            let next = page["nextCursor"]
-                .as_str()
-                .ok_or_else(|| failed("missing_history_cursor"))?
-                .to_owned();
-            cursors.push(Some(next));
-        }
-        for cursor in cursors.into_iter().rev() {
-            let page = self.history_page(session_id, cursor).await?;
-            for entry in page["messages"]
-                .as_array()
-                .ok_or_else(|| failed("missing_history_messages"))?
-            {
-                for update in events::history_updates(entry) {
-                    let line = events::notification(session_id, update)
-                        .map_err(|e| failed(e.to_string()))?;
-                    self.state
-                        .writer
-                        .send(OutFrame::Acp {
-                            session_id: Some(session_id.into()),
-                            line,
-                        })
-                        .map_err(|e| failed(e.to_string()))?;
-                }
+            for line in lines {
+                self.state
+                    .writer
+                    .send(OutFrame::Acp {
+                        session_id: Some(session_id.into()),
+                        line,
+                    })
+                    .map_err(|e| failed(e.to_string()))?;
             }
-            // The next native page response uses this same session queue: it waits
-            // behind this page's replay bytes, bounding output to one page. The final
-            // GetState in config_options supplies that barrier for the last page.
+            // A session-scoped response is consumed internally by the single writer.
+            // Even the last batch must drain before the SDK queues a global reply.
+            let id = uuid::Uuid::new_v4().to_string();
+            let marker = ResponseFrame::ok(Some(id.clone()), Some(session_id.into()), None);
+            self.await_response(id, || {
+                self.state.writer.send(OutFrame::Response(marker)).is_ok()
+            })
+            .await?;
         }
-        Ok(())
     }
 }
 
