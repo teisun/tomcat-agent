@@ -1,6 +1,7 @@
 //! Translate native events only after the connection writer applies backpressure.
 //! Native lifecycle/control frames never become ACP extension notifications.
 
+use crate::core::llm::MessageKind;
 use agent_client_protocol::schema::v1 as acp;
 use serde_json::Value;
 
@@ -113,6 +114,23 @@ pub(super) fn event_update(event: &Value) -> Option<acp::SessionUpdate> {
 /// Replay persisted chat messages; provider continuity blobs and internal session
 /// records are deliberately not presented as conversation content.
 pub(super) fn history_updates(mut message: Value) -> Vec<acp::SessionUpdate> {
+    // Failed inputs stay visible on reconnect. Recovery can also mark synthetic
+    // user rows as failed, so they must still pass the kind check below.
+    let is_user = message["role"] == "user";
+    if message["superseded"] == true && (!is_user || message["turn_failed"] != true) {
+        return Vec::new();
+    }
+    if is_user {
+        match MessageKind::from_persisted(message["kind"].as_str()) {
+            MessageKind::Normal | MessageKind::Steering | MessageKind::PlanBuild => {}
+            MessageKind::Nudge
+            | MessageKind::Signal
+            | MessageKind::ToolMedia
+            | MessageKind::CompactionSummary
+            | MessageKind::EphemeralTail => return Vec::new(),
+        }
+    }
+
     // A tool's rawOutput carries the structured content too. Strip legacy
     // inline bytes before rendering either form; no blob-store IO on replay.
     let mut content = message
@@ -235,3 +253,7 @@ fn tool_kind(name: &str) -> acp::ToolKind {
         _ => acp::ToolKind::Other,
     }
 }
+
+#[cfg(test)]
+#[path = "tests/events_test.rs"]
+mod tests;
