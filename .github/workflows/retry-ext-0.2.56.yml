@@ -1,0 +1,28 @@
+name: Retry extension 0.2.56 Apple Silicon acceptance
+on:
+  push:
+    tags: [retry-ext-0.2.56-53131188615]
+permissions:
+  actions: write
+jobs:
+  retry:
+    if: github.repository == 'teisun/tomcat-agent' && github.actor == 'teisun' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Requeue the unassigned macOS arm64 job on the original release run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api=repos/teisun/tomcat-agent/actions
+          gh api "$api/runs/53131188615" | jq -e '
+            .head_sha == "5b43c1b82f865426c571b1f136108a1de5616fca" and
+            .head_branch == "ext-v0.2.56" and .event == "push" and
+            .path == ".github/workflows/release-ext.yml" and
+            .run_attempt == 1 and .conclusion == "failure"'
+          gh api "$api/jobs/164528972917" | jq -e '
+            .run_id == 53131188615 and .run_attempt == 1 and
+            .name == "native bundle acceptance (darwin-arm64)" and
+            .conclusion == "cancelled" and (.steps | length) == 0'
+          gh api --method POST "$api/jobs/164528972917/rerun"
